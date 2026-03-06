@@ -33,12 +33,12 @@ dependencies:
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
-  permission_handler: ^11.3.1  # 카메라, 위치 권한 요청
+  permission_handler: ^12.0.1  # 카메라, 위치 권한 요청
   google_maps_flutter: ^2.6.1  # 지도 표시
   provider: ^6.1.2             # 상태 관리 (개인화 설정 저장)
-  camera: ^0.10.5+9            # AR 뷰 구현을 위한 카메라 제어
-  geolocator: ^11.0.0          # 실시간 위치 정보 수신
-  vibration: ^1.8.4            # 진동 알림 기능
+  camera: ^0.12.0            # AR 뷰 구현을 위한 카메라 제어
+  geolocator: ^14.0.2          # 실시간 위치 정보 수신
+  vibration: ^3.1.8            # 진동 알림 기능
 
 dev_dependencies:
   flutter_test:
