@@ -1,7 +1,41 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:kakao_map_plugin/kakao_map_plugin.dart';
 import 'permission_screen.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  const bool useHardcodedKakaoJsKeyForDebug = true;                      
+  const String hardcodedKakaoJsKey = '545a941948da1f771f0750a8d262b52b';
+
+  String kakaoApiKey = '';
+  String kakaoBaseUrl = 'https://localhost:8080/';
+
+  try {
+    await dotenv.load(fileName: '.env');
+    kakaoApiKey = (dotenv.env['KAKAO_JS_KEY'] ?? '').trim();
+    kakaoBaseUrl = (dotenv.env['KAKAO_BASE_URL'] ?? kakaoBaseUrl).trim();
+    if (kakaoBaseUrl.startsWith('http://')) {
+      kakaoBaseUrl = kakaoBaseUrl.replaceFirst('http://', 'https://');
+    }
+    if (kakaoBaseUrl.isNotEmpty && !kakaoBaseUrl.endsWith('/')) {
+      kakaoBaseUrl = '$kakaoBaseUrl/';
+    }
+
+  } catch (_) {
+    // Keep app startup alive even if .env is missing/misconfigured.
+    kakaoApiKey = '';
+  }
+
+  if (useHardcodedKakaoJsKeyForDebug) {
+    kakaoApiKey = hardcodedKakaoJsKey;
+  }
+
+  AuthRepository.initialize(
+    appKey: kakaoApiKey,
+    baseUrl: kakaoBaseUrl,
+  );
+
   runApp(const MyApp());
 }
 

@@ -39,6 +39,10 @@ dependencies:
   camera: ^0.12.0            # AR 뷰 구현을 위한 카메라 제어
   geolocator: ^14.0.2          # 실시간 위치 정보 수신
   vibration: ^3.1.8            # 진동 알림 기능
+  kakao_map_plugin: ^0.4.0  # 카카오맵 API 연동
+  flutter_dotenv: ^5.2.1
+  webview_flutter: ^4.13.0
+  webview_flutter_android: ^4.10.5
 
 dev_dependencies:
   flutter_test:
@@ -61,6 +65,8 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+  assets:
+    - .env
 
   # To add assets to your application, add an assets section, like this:
   # assets:
