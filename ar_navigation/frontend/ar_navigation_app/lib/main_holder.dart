@@ -6,6 +6,7 @@ import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
+import 'screens/ar/outdoor_ar_screen.dart';
 
 // -----------------------------------------------------------------
 // 1. 메인 화면 틀 (하단 탭바 및 화면 전환)
@@ -21,11 +22,11 @@ class _MainHolderState extends State<MainHolder> {
   int _selectedIndex = 2; // 초기값 Home
 
   // 탭바 index와 매핑되는 화면 목록
-  final List<Widget> _screens = const [
-    _SimplePage(title: 'AR 목적지'),
-    _SimplePage(title: '설정'),
-    HomePage(),
-    _SimplePage(title: 'AR 둘러보기'),
+  final List<Widget> _screens = [
+    const _SimplePage(title: 'AR 목적지'),
+    const _SimplePage(title: '설정'),
+    const HomePage(),
+    OutdoorArScreen(),
   ];
 
   @override
