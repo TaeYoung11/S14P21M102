@@ -1,9 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:camera/camera.dart';
 import '../../css_style.dart';
-// AR 및 지도 관련 패키지는 프로젝트 설정(pubspec.yaml)에 따라 임포트 필요
-// 예: ar_flutter_plugin, google_maps_flutter 등
 
 class OutdoorArScreen extends StatefulWidget {
+  final String? destination;
+  final Position? destinationPosition;
+
+  const OutdoorArScreen({super.key, this.destination, this.destinationPosition});
+
   @override
   _OutdoorArScreenState createState() => _OutdoorArScreenState();
 }
@@ -12,21 +21,214 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> {
   double remainingDistance = 450.5; // 남은 거리 예시
   String directionMessage = "지하철역 입구로 이동하세요";
 
+  Position? _currentPosition;
+  WebViewController? _miniMapController;
+  bool _isMapReady = false;
+  String? _destination;
+  Position? _destinationPosition;
+
+  // camera
+  CameraController? _cameraController;
+  bool _cameraInitialized = false;
+  bool _cameraPermissionDenied = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _destination = widget.destination;
+    _destinationPosition = widget.destinationPosition;
+    _initializeMiniMap();
+    _updateCurrentLocation();
+    _prepareCamera();
+  }
+
+  Future<void> _updateCurrentLocation() async {
+    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    if (!serviceEnabled) {
+      return;
+    }
+
+    LocationPermission permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+
+    if (permission == LocationPermission.denied ||
+        permission == LocationPermission.deniedForever) {
+      return;
+    }
+
+    try {
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+        ),
+      );
+
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        _currentPosition = position;
+      });
+
+      _updateMiniMap();
+    } catch (_) {
+      // 에러 처리
+    }
+  }
+
+  Future<void> _initializeMiniMap() async {
+    final kakaoApiKey = dotenv.env['KAKAO_JS_KEY'] ?? '';
+    if (kakaoApiKey.isEmpty) return;
+
+    final controller = WebViewController();
+    controller.setJavaScriptMode(JavaScriptMode.unrestricted);
+    controller.setBackgroundColor(const Color(0x00000000));
+    if (controller.platform is AndroidWebViewController) {
+      final androidController = controller.platform as AndroidWebViewController;
+      androidController.setMixedContentMode(MixedContentMode.alwaysAllow);
+    }
+    controller.setNavigationDelegate(
+      NavigationDelegate(
+        onPageFinished: (_) async {
+          if (!mounted) return;
+          setState(() {
+            _isMapReady = true;
+          });
+          _updateMiniMap();
+        },
+      ),
+    );
+
+    setState(() {
+      _miniMapController = controller;
+    });
+
+    controller.loadHtmlString(_buildMiniMapHtml(kakaoApiKey));
+  }
+
+  String _buildMiniMapHtml(String apiKey) {
+    return '''
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script type="text/javascript" src="https://dapi.kakao.com/v2/maps/sdk.js?autoload=false&appkey=$apiKey"></script>
+    <style>
+      html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; }
+    </style>
+  </head>
+  <body>
+    <div id="map"></div>
+    <script>
+      let map = null;
+      let currentMarker = null;
+      let destinationMarker = null;
+
+      function initMap() {
+        const container = document.getElementById('map');
+        const options = {
+          center: new kakao.maps.LatLng(37.5665, 126.9780),
+          level: 3
+        };
+        map = new kakao.maps.Map(container, options);
+      }
+
+      function updateMarkers(currentLat, currentLng, destLat, destLng) {
+        if (!map) return;
+
+        // 현재 위치 마커
+        if (currentMarker) {
+          currentMarker.setMap(null);
+        }
+        currentMarker = new kakao.maps.Marker({
+          position: new kakao.maps.LatLng(currentLat, currentLng),
+          map: map
+        });
+
+        // 목적지 마커
+        if (destLat && destLng) {
+          if (destinationMarker) {
+            destinationMarker.setMap(null);
+          }
+          destinationMarker = new kakao.maps.Marker({
+            position: new kakao.maps.LatLng(destLat, destLng),
+            map: map
+          });
+        }
+
+        // 지도 중심을 현재 위치로
+        map.setCenter(new kakao.maps.LatLng(currentLat, currentLng));
+      }
+
+      kakao.maps.load(() => {
+        initMap();
+      });
+    </script>
+  </body>
+</html>
+''';
+  }
+
+  Future<void> _updateMiniMap() async {
+    if (!_isMapReady || _miniMapController == null || _currentPosition == null) return;
+
+    double destLat = _destinationPosition?.latitude ?? _currentPosition!.latitude + 0.01;
+    double destLng = _destinationPosition?.longitude ?? _currentPosition!.longitude + 0.01;
+
+    await _miniMapController!.runJavaScript(
+      'updateMarkers(${_currentPosition!.latitude}, ${_currentPosition!.longitude}, $destLat, $destLng);'
+    );
+  }
+
+  Future<void> _prepareCamera() async {
+    final status = await Permission.camera.status;
+    if (!status.isGranted) {
+      final result = await Permission.camera.request();
+      if (!result.isGranted) {
+        setState(() {
+          _cameraPermissionDenied = true;
+        });
+        return;
+      }
+    }
+
+    try {
+      final cameras = await availableCameras();
+      if (cameras.isNotEmpty) {
+        _cameraController = CameraController(cameras.first, ResolutionPreset.medium);
+        await _cameraController!.initialize();
+        if (!mounted) return;
+        setState(() {
+          _cameraInitialized = true;
+        });
+      }
+    } catch (e) {
+      // camera init error
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: Stack(
         children: [
           // 1. AR 카메라 화면 (바탕)
-          Container(
-            color: Colors.black, // 실제 구현 시 AR 카메라 위젯 배치
-            child: Center(
-              child: const Text(
-                "AR Camera Stream",
-                style: AppTextStyles.white16,
-              ),
-            ),
-          ),
+          _cameraPermissionDenied
+              ? Container(
+                  color: Colors.black,
+                  child: const Center(
+                    child: Text('카메라 권한이 필요합니다.', style: AppTextStyles.white16),
+                  ),
+                )
+              : (_cameraInitialized && _cameraController != null
+                  ? CameraPreview(_cameraController!)
+                  : Container(color: Colors.black,
+                      child: const Center(child: CircularProgressIndicator()),
+                    )),
 
           // 2. AR 오버레이 (화살표 및 마커 렌더링 층)
           _buildArOverlay(),
@@ -94,9 +296,9 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> {
       decoration: AppDecorations.miniMapBox,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(13),
-        child: Center(
-          child: Icon(Icons.map, color: Colors.blue),
-        ), // 실제 Google Map 위젯 대체
+        child: _miniMapController == null
+            ? const Center(child: CircularProgressIndicator())
+            : WebViewWidget(controller: _miniMapController!),
       ),
     );
   }
