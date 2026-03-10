@@ -43,6 +43,8 @@ dependencies:
   kakao_map_plugin: ^0.4.0  # 카카오맵 API 연동
   flutter_dotenv: ^5.2.1
   shared_preferences: ^2.3.2
+  flutter_local_notifications: ^17.2.2
+  flutter_background_service: ^5.1.0
   webview_flutter: ^4.13.0
   webview_flutter_android: ^4.10.5
 

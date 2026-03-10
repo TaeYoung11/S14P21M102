@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:kakao_map_plugin/kakao_map_plugin.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'app_settings.dart';
+import 'background_navigation_service.dart';
 import 'css_style.dart';
 import 'router.dart'; 
 import 'main_holder.dart';
+import 'notification_service.dart';
 import 'permission_screen.dart';
 
 const String kPermissionApprovedKey = 'permission_approved_once';
@@ -37,6 +40,19 @@ Future<void> main() async {
   }
 
   AuthRepository.initialize(appKey: kakaoApiKey, baseUrl: kakaoBaseUrl);
+  try {
+    await AppNotificationService.instance.initialize();
+    await BackgroundNavigationService.configure();
+
+    final backgroundEnabled =
+        await AppSettingsStorage.getBackgroundPlaybackEnabled();
+    if (backgroundEnabled) {
+      await BackgroundNavigationService.start();
+    }
+  } catch (e) {
+    // Never block app launch because of optional notification feature.
+    print('⚠️ Notification init skipped: $e');
+  }
 
   final prefs = await SharedPreferences.getInstance();
   final isPermissionApproved =
