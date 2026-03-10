@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'css_style.dart';
 import 'main_holder.dart'; // 메인 화면 임포트
 
 class PermissionScreen extends StatelessWidget {
@@ -63,7 +64,7 @@ class PermissionScreen extends StatelessWidget {
           // 배경: 블러 처리된 가상 지도 레이아웃
           Positioned.fill(
             child: Image.network(
-              'https://images.unsplash.com/photo-1526778548025-fa2f459cd5c1?q=80&w=2000', 
+              'https://images.unsplash.com/photo-1526778548025-fa2f459cd5c1?q=80&w=2000',
               fit: BoxFit.cover,
             ),
           ),
@@ -76,18 +77,23 @@ class PermissionScreen extends StatelessWidget {
             child: Container(
               width: MediaQuery.of(context).size.width * 0.85,
               padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(28),
-              ),
+              decoration: AppDecorations.permissionCard,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text("권한 안내", style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                  const Text("권한 안내", style: AppTextStyles.title20Bold),
                   const SizedBox(height: 20),
-                  _buildIconTile(Icons.camera_alt_outlined, "카메라", "AR 길 안내 및 주변 인식"),
+                  _buildIconTile(
+                    Icons.camera_alt_outlined,
+                    "카메라",
+                    "AR 길 안내 및 주변 인식",
+                  ),
                   const SizedBox(height: 12),
-                  _buildIconTile(Icons.location_on_outlined, "위치", "현재 위치 실시간 경로 안내"),
+                  _buildIconTile(
+                    Icons.location_on_outlined,
+                    "위치",
+                    "현재 위치 실시간 경로 안내",
+                  ),
                   const SizedBox(height: 32),
                   SizedBox(
                     width: double.infinity,
@@ -95,11 +101,16 @@ class PermissionScreen extends StatelessWidget {
                     child: ElevatedButton(
                       onPressed: () => _handlePermissions(context),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF0351C1),
+                        backgroundColor: AppColors.primaryBlue,
                         foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
                       ),
-                      child: const Text("확인 및 시작", style: TextStyle(fontSize: 16)),
+                      child: const Text(
+                        "확인 및 시작",
+                        style: AppTextStyles.white16,
+                      ),
                     ),
                   ),
                 ],
@@ -114,13 +125,13 @@ class PermissionScreen extends StatelessWidget {
   Widget _buildIconTile(IconData icon, String title, String sub) {
     return Row(
       children: [
-        Icon(icon, color: const Color(0xFF0351C1), size: 28),
+        Icon(icon, color: AppColors.primaryBlue, size: 28),
         const SizedBox(width: 16),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
-            Text(sub, style: TextStyle(color: Colors.grey[600], fontSize: 13)),
+            Text(title, style: AppTextStyles.body15Bold),
+            Text(sub, style: AppTextStyles.muted13),
           ],
         ),
       ],

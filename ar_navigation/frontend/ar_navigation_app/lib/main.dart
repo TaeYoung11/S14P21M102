@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:kakao_map_plugin/kakao_map_plugin.dart';
+import 'css_style.dart';
 import 'permission_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  const bool useHardcodedKakaoJsKeyForDebug = true;                      
+  const bool useHardcodedKakaoJsKeyForDebug = true;
   const String hardcodedKakaoJsKey = '545a941948da1f771f0750a8d262b52b';
 
   String kakaoApiKey = '';
@@ -21,7 +22,6 @@ Future<void> main() async {
     if (kakaoBaseUrl.isNotEmpty && !kakaoBaseUrl.endsWith('/')) {
       kakaoBaseUrl = '$kakaoBaseUrl/';
     }
-
   } catch (_) {
     // Keep app startup alive even if .env is missing/misconfigured.
     kakaoApiKey = '';
@@ -31,10 +31,7 @@ Future<void> main() async {
     kakaoApiKey = hardcodedKakaoJsKey;
   }
 
-  AuthRepository.initialize(
-    appKey: kakaoApiKey,
-    baseUrl: kakaoBaseUrl,
-  );
+  AuthRepository.initialize(appKey: kakaoApiKey, baseUrl: kakaoBaseUrl);
 
   runApp(const MyApp());
 }
@@ -47,11 +44,7 @@ class MyApp extends StatelessWidget {
     return MaterialApp(
       title: 'AR Navigation',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF8ECFA8)),
-        scaffoldBackgroundColor: const Color(0xFFEFF8F1),
-      ),
+      theme: AppTheme.light,
       // 최초 실행 시 권한 설정 화면 노출
       home: const PermissionScreen(),
     );

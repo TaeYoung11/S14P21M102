@@ -6,6 +6,7 @@ import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
+import 'css_style.dart';
 import 'screens/ar/outdoor_ar_screen.dart';
 
 // -----------------------------------------------------------------
@@ -32,21 +33,9 @@ class _MainHolderState extends State<MainHolder> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: IndexedStack(
-        index: _selectedIndex,
-        children: _screens,
-      ),
+      body: IndexedStack(index: _selectedIndex, children: _screens),
       bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.08),
-              blurRadius: 16,
-              offset: const Offset(0, -2),
-            ),
-          ],
-        ),
+        decoration: AppDecorations.topRoundedNav,
         child: ClipRRect(
           borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
           child: BottomNavigationBar(
@@ -54,10 +43,10 @@ class _MainHolderState extends State<MainHolder> {
             onTap: (index) => setState(() => _selectedIndex = index),
             type: BottomNavigationBarType.fixed,
             backgroundColor: Colors.white,
-            selectedItemColor: const Color(0xFF2E8C63),
-            unselectedItemColor: const Color(0xFF7A7A7A),
-            selectedLabelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
-            unselectedLabelStyle: const TextStyle(fontSize: 12),
+            selectedItemColor: AppColors.primary,
+            unselectedItemColor: AppColors.muted,
+            selectedLabelStyle: AppTextStyles.navSelected,
+            unselectedLabelStyle: AppTextStyles.navUnselected,
             items: const [
               BottomNavigationBarItem(
                 icon: Icon(Icons.place_outlined),
@@ -132,10 +121,11 @@ class _HomePageState extends State<HomePage> {
 
   // WebView 기반 카카오맵 초기화 + Flutter/JS 브릿지 채널 연결
   Future<void> _initializeWebMap() async {
-    final configuredBaseUrl = dotenv.env['KAKAO_BASE_URL'] ?? 'https://localhost:8080/';
+    final configuredBaseUrl =
+        dotenv.env['KAKAO_BASE_URL'] ?? 'https://localhost:8080/';
     final baseUrl = configuredBaseUrl.startsWith('http://')
-      ? configuredBaseUrl.replaceFirst('http://', 'https://')
-      : configuredBaseUrl;
+        ? configuredBaseUrl.replaceFirst('http://', 'https://')
+        : configuredBaseUrl;
     final initialLat = _currentPosition?.latitude ?? _fallbackLat;
     final initialLng = _currentPosition?.longitude ?? _fallbackLng;
 
@@ -588,7 +578,8 @@ class _HomePageState extends State<HomePage> {
       permission = await Geolocator.requestPermission();
     }
 
-    if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
+    if (permission == LocationPermission.denied ||
+        permission == LocationPermission.deniedForever) {
       setState(() {
         _isLocating = false;
         _locationError = '위치 권한이 필요합니다.';
@@ -656,9 +647,13 @@ class _HomePageState extends State<HomePage> {
       final composed = buildingName ?? roadAddress ?? areaFallback;
 
       setState(() {
-        _nearbyPlaceLabel = (composed == null || composed.trim().isEmpty) ? null : composed;
+        _nearbyPlaceLabel = (composed == null || composed.trim().isEmpty)
+            ? null
+            : composed;
         // 출발지를 사용자가 바꾸지 않았다면 GPS 기반 실제 위치명으로 동기화.
-        if (!_isStartCustomized && composed != null && composed.trim().isNotEmpty) {
+        if (!_isStartCustomized &&
+            composed != null &&
+            composed.trim().isNotEmpty) {
           _startLabel = composed;
         }
       });
@@ -725,14 +720,18 @@ class _HomePageState extends State<HomePage> {
 
       final ok = decoded['ok'] == true;
       if (!ok) {
-        final target = (decoded['target'] as String?) == 'start' ? '출발지점' : '도착지점';
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$target 검색 결과가 없습니다.')),
-        );
+        final target = (decoded['target'] as String?) == 'start'
+            ? '출발지점'
+            : '도착지점';
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$target 검색 결과가 없습니다.')));
         return;
       }
 
-      final target = (decoded['target'] as String?) == 'start' ? 'start' : 'destination';
+      final target = (decoded['target'] as String?) == 'start'
+          ? 'start'
+          : 'destination';
       final candidatesRaw = decoded['candidates'];
       if (candidatesRaw is! List || candidatesRaw.isEmpty) {
         return;
@@ -824,31 +823,33 @@ class _HomePageState extends State<HomePage> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
                 child: Row(
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-                    ),
-                  ],
+                  children: [Text(title, style: AppTextStyles.title16Bold)],
                 ),
               ),
               Flexible(
                 child: ListView.separated(
                   shrinkWrap: true,
                   itemCount: candidates.length,
-                  separatorBuilder: (context, index) => const Divider(height: 1),
+                  separatorBuilder: (context, index) =>
+                      const Divider(height: 1),
                   itemBuilder: (context, index) {
                     final item = candidates[index];
                     final name = item['name'] ?? '';
                     final detail = item['detail'];
                     final distance = item['distance'];
                     final subtitleParts = [
-                      if (detail != null && detail.trim().isNotEmpty) detail.trim(),
-                      if (distance != null && distance.trim().isNotEmpty) '약 ${distance.trim()}m',
+                      if (detail != null && detail.trim().isNotEmpty)
+                        detail.trim(),
+                      if (distance != null && distance.trim().isNotEmpty)
+                        '약 ${distance.trim()}m',
                     ];
 
                     return ListTile(
-                      title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      title: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                       subtitle: subtitleParts.isEmpty
                           ? null
                           : Text(
@@ -904,14 +905,17 @@ class _HomePageState extends State<HomePage> {
       if (!mounted) {
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('건물 검색 요청 중 오류가 발생했습니다.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('건물 검색 요청 중 오류가 발생했습니다.')));
     }
   }
 
   // 검색어를 입력받는 다이얼로그
-  Future<String?> _askPlaceKeyword({required String title, required String hint}) async {
+  Future<String?> _askPlaceKeyword({
+    required String title,
+    required String hint,
+  }) async {
     String draft = '';
 
     final result = await showDialog<String>(
@@ -922,9 +926,7 @@ class _HomePageState extends State<HomePage> {
           content: TextField(
             autofocus: true,
             textInputAction: TextInputAction.search,
-            decoration: InputDecoration(
-              hintText: hint,
-            ),
+            decoration: InputDecoration(hintText: hint),
             onChanged: (value) {
               draft = value;
             },
@@ -964,7 +966,10 @@ class _HomePageState extends State<HomePage> {
     }
 
     // 주소 문장 형태는 POI로 쓰지 않고 아래 주소 fallback 로직에 맡긴다.
-    if (trimmed.contains('특별시') || trimmed.contains('광역시') || trimmed.contains('로 ') || trimmed.contains('길 ')) {
+    if (trimmed.contains('특별시') ||
+        trimmed.contains('광역시') ||
+        trimmed.contains('로 ') ||
+        trimmed.contains('길 ')) {
       return null;
     }
 
@@ -1047,7 +1052,8 @@ class _HomePageState extends State<HomePage> {
     final subLocality = place.subLocality?.trim().toLowerCase();
     final admin = place.subAdministrativeArea?.trim().toLowerCase();
 
-    final isGeneric = lowerCandidate == '대한민국' ||
+    final isGeneric =
+        lowerCandidate == '대한민국' ||
         lowerCandidate == locality ||
         lowerCandidate == subLocality ||
         lowerCandidate == admin ||
@@ -1134,7 +1140,9 @@ class _HomePageState extends State<HomePage> {
 
   // 지도 중심/마커를 현재 GPS 좌표로 이동
   Future<void> _moveToCurrentPosition() async {
-    if (!_isMapReady || _webViewController == null || _currentPosition == null) {
+    if (!_isMapReady ||
+        _webViewController == null ||
+        _currentPosition == null) {
       return;
     }
 
@@ -1165,14 +1173,16 @@ class _HomePageState extends State<HomePage> {
       children: [
         Positioned.fill(
           child: !_supportsKakaoMap || _kakaoApiKey.isEmpty
-              ? Container(color: const Color(0xFFE9F4EE))
+              ? Container(color: AppColors.locationTint)
               : _webViewController == null
-                  ? Container(color: const Color(0xFFE9F4EE))
-                  : WebViewWidget(controller: _webViewController!),
+              ? Container(color: AppColors.locationTint)
+              : WebViewWidget(controller: _webViewController!),
         ),
         Positioned.fill(
           child: IgnorePointer(
-            child: Container(color: const Color(0xFFE9F4EE).withValues(alpha: 0.14)),
+            child: Container(
+              color: AppColors.locationTint.withValues(alpha: 0.14),
+            ),
           ),
         ),
         SafeArea(
@@ -1195,7 +1205,7 @@ class _HomePageState extends State<HomePage> {
             heroTag: 'gps_location',
             backgroundColor: Colors.white,
             onPressed: _updateCurrentLocation,
-            child: const Icon(Icons.my_location, color: Color(0xFF2E8C63)),
+            child: const Icon(Icons.my_location, color: AppColors.primary),
           ),
         ),
         if (!_supportsKakaoMap || _kakaoApiKey.isEmpty)
@@ -1205,15 +1215,12 @@ class _HomePageState extends State<HomePage> {
             bottom: 190,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.68),
-                borderRadius: BorderRadius.circular(12),
-              ),
+              decoration: AppDecorations.notice,
               child: Text(
                 _supportsKakaoMap
                     ? '.env의 KAKAO_JS_KEY가 비어 있어 지도가 보이지 않을 수 있습니다.'
                     : '웹에서는 kakao_map_plugin(WebView 기반)을 지원하지 않아 지도가 비활성화됩니다.',
-                style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                style: AppTextStyles.white12SemiBold,
                 textAlign: TextAlign.center,
               ),
             ),
@@ -1226,40 +1233,24 @@ class _HomePageState extends State<HomePage> {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.96),
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
+      decoration: AppDecorations.card(radius: 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Center(
-            child: Text(
-              '경로 찾기',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-            ),
-          ),
+          const Center(child: Text('경로 찾기', style: AppTextStyles.title20Bold)),
           const SizedBox(height: 12),
           _buildInputRow(
             label: '출발지점',
             value: _startLabel,
             onSearch: () => _onSearchPlacePressed(isStart: true),
           ),
-          
+
           const SizedBox(height: 8),
           _buildInputRow(
             label: '도착지점',
             value: _destinationLabel,
             onSearch: () => _onSearchPlacePressed(isStart: false),
           ),
-          
         ],
       ),
     );
@@ -1274,27 +1265,20 @@ class _HomePageState extends State<HomePage> {
       children: [
         SizedBox(
           width: 100,
-          child: Text(
-            label,
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-          ),
+          child: Text(label, style: AppTextStyles.body15Bold),
         ),
         const SizedBox(width: 5),
         Expanded(
           child: Container(
             height: 40,
             padding: const EdgeInsets.symmetric(horizontal: 14),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF3F6F3),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFE3E7E3)),
-            ),
+            decoration: AppDecorations.input,
             child: Row(
               children: [
                 Expanded(
                   child: Text(
                     value,
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                    style: AppTextStyles.body13Bold,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
@@ -1304,7 +1288,11 @@ class _HomePageState extends State<HomePage> {
                   borderRadius: BorderRadius.circular(20),
                   child: const Padding(
                     padding: EdgeInsets.all(2),
-                    child: Icon(Icons.search_rounded, size: 28, color: Color(0xFF5C605C)),
+                    child: Icon(
+                      Icons.search_rounded,
+                      size: 28,
+                      color: AppColors.iconMuted,
+                    ),
                   ),
                 ),
               ],
@@ -1319,29 +1307,16 @@ class _HomePageState extends State<HomePage> {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.96),
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
+      decoration: AppDecorations.card(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Text(
-            '현재 위치',
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-          ),
+          const Text('현재 위치', style: AppTextStyles.body15Bold),
           const SizedBox(height: 2),
           Text(
             _locationDetailText(),
-            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800),
+            style: AppTextStyles.caption10Bold,
             overflow: TextOverflow.ellipsis,
           ),
         ],
@@ -1361,15 +1336,11 @@ class _SimplePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: const Color(0xFFEFF8F1),
+      color: AppColors.scaffoldBg,
       child: Center(
         child: Text(
           title,
-          style: const TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-            color: Color(0xFF2E8C63),
-          ),
+          style: AppTextStyles.body15Bold.copyWith(color: AppColors.primary),
         ),
       ),
     );
