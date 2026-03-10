@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../../app_settings.dart';
 import '../../background_navigation_service.dart';
@@ -35,6 +36,21 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _toggleBackgroundPlayback(bool enabled) async {
+    if (enabled) {
+      final notificationAllowed = await _ensureNotificationPermission();
+      if (!notificationAllowed) {
+        if (!mounted) {
+          return;
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('알림 권한이 없어 백그라운드 알림을 표시할 수 없습니다.')),
+        );
+        return;
+      }
+
+      await _ensureBatteryOptimizationException();
+    }
+
     setState(() => _isBackgroundPlaybackEnabled = enabled);
     await AppSettingsStorage.setBackgroundPlaybackEnabled(enabled);
     if (enabled) {
@@ -52,6 +68,82 @@ class _SettingsPageState extends State<SettingsPage> {
               ? '백그라운드 재생이 켜졌습니다.'
               : '백그라운드 재생이 꺼졌습니다.',
         ),
+      ),
+    );
+  }
+
+  Future<bool> _ensureNotificationPermission() async {
+    final status = await Permission.notification.status;
+    if (status.isGranted) {
+      return true;
+    }
+
+    final result = await Permission.notification.request();
+    if (result.isGranted) {
+      return true;
+    }
+
+    if (mounted) {
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('알림 권한 필요'),
+          content: const Text(
+            '백그라운드 길안내 알림을 표시하려면 알림 권한이 필요합니다.\n'
+            '설정에서 알림을 허용해 주세요.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('닫기'),
+            ),
+            TextButton(
+              onPressed: () async {
+                Navigator.of(context).pop();
+                await openAppSettings();
+              },
+              child: const Text('설정 열기'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return false;
+  }
+
+  Future<void> _ensureBatteryOptimizationException() async {
+    final status = await Permission.ignoreBatteryOptimizations.status;
+    if (status.isGranted) {
+      return;
+    }
+
+    final result = await Permission.ignoreBatteryOptimizations.request();
+    if (result.isGranted || !mounted) {
+      return;
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('배터리 최적화 제외 권장'),
+        content: const Text(
+          '삼성 기기에서는 배터리 정책으로 백그라운드 갱신이 중단될 수 있습니다.\n'
+          '설정에서 이 앱을 배터리 최적화 제외로 변경해 주세요.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('닫기'),
+          ),
+          TextButton(
+            onPressed: () async {
+              Navigator.of(context).pop();
+              await openAppSettings();
+            },
+            child: const Text('설정 열기'),
+          ),
+        ],
       ),
     );
   }

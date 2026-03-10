@@ -7,7 +7,6 @@ import 'background_navigation_service.dart';
 import 'css_style.dart';
 import 'router.dart'; 
 import 'main_holder.dart';
-import 'notification_service.dart';
 import 'permission_screen.dart';
 
 const String kPermissionApprovedKey = 'permission_approved_once';
@@ -41,7 +40,6 @@ Future<void> main() async {
 
   AuthRepository.initialize(appKey: kakaoApiKey, baseUrl: kakaoBaseUrl);
   try {
-    await AppNotificationService.instance.initialize();
     await BackgroundNavigationService.configure();
 
     final backgroundEnabled =
