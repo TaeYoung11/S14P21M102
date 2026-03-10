@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'css_style.dart';
 import 'screens/ar/outdoor_ar_screen.dart';
 import 'screens/home/home_page.dart';
+import 'screens/settings/settings_page.dart';
 
 // -----------------------------------------------------------------
 // 1. 메인 화면 틀 (하단 탭바 및 화면 전환)
@@ -20,7 +21,7 @@ class _MainHolderState extends State<MainHolder> {
   // 탭바 index와 매핑되는 화면 목록
   final List<Widget> _screens = [
     const _SimplePage(title: 'AR 목적지'),
-    const _SimplePage(title: '설정'),
+    const SettingsPage(),
     const HomePage(),
     OutdoorArScreen(),
   ];

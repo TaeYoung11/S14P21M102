@@ -33,7 +33,7 @@ class AppRouter {
         return MaterialPageRoute(builder: (_) => const IndoorArScreen());
       case Routes.outdoorAr:
         final destination = settings.arguments as String?;
-        return MaterialPageRoute(builder: (_) => OutdoorArScreen(destination: destination));
+        return MaterialPageRoute(builder: (_) => OutdoorArScreen());
       default:
         return MaterialPageRoute(
           builder: (_) => Scaffold(
