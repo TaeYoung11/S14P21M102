@@ -68,6 +68,32 @@ class AppTextStyles {
   );
 
   static const TextStyle white16 = TextStyle(fontSize: 16, color: Colors.white);
+
+  static const TextStyle guideHeaderSubtitle = TextStyle(
+    fontSize: 13,
+    fontWeight: FontWeight.w500,
+    color: AppColors.muted,
+    height: 1.4,
+  );
+
+  static const TextStyle guideSummaryLabel = TextStyle(
+    fontSize: 12,
+    fontWeight: FontWeight.w700,
+    color: AppColors.muted,
+  );
+
+  static const TextStyle guideSummaryValue = TextStyle(
+    fontSize: 16,
+    fontWeight: FontWeight.w800,
+    color: AppColors.primary,
+  );
+
+  static const TextStyle guideBullet = TextStyle(
+    fontSize: 13,
+    fontWeight: FontWeight.w500,
+    height: 1.45,
+    color: AppColors.iconMuted,
+  );
 }
 
 class AppDecorations {
@@ -129,6 +155,46 @@ class AppDecorations {
   static BoxDecoration proximityAlert = BoxDecoration(
     color: Colors.blue[800],
     borderRadius: BorderRadius.circular(15),
+  );
+
+  static BoxDecoration guideSummaryCard = BoxDecoration(
+    color: const Color(0xFFF7FBF8),
+    borderRadius: BorderRadius.circular(14),
+    border: Border.all(color: const Color(0xFFDDEBE2)),
+    boxShadow: [
+      BoxShadow(
+        color: Colors.black.withValues(alpha: 0.03),
+        blurRadius: 8,
+        offset: const Offset(0, 2),
+      ),
+    ],
+  );
+
+  static BoxDecoration guideSectionCard = BoxDecoration(
+    color: Colors.white,
+    borderRadius: BorderRadius.circular(14),
+    border: Border.all(color: const Color(0xFFE2EAE4)),
+    boxShadow: [
+      BoxShadow(
+        color: Colors.black.withValues(alpha: 0.04),
+        blurRadius: 10,
+        offset: const Offset(0, 3),
+      ),
+    ],
+  );
+
+  static BoxDecoration guideNumberBadge = BoxDecoration(
+    gradient: const LinearGradient(
+      colors: [Color(0xFF39A06B), Color(0xFF2E8C63)],
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+    ),
+    borderRadius: BorderRadius.circular(7),
+  );
+
+  static BoxDecoration guideBulletMarker = BoxDecoration(
+    color: AppColors.primary.withValues(alpha: 0.15),
+    borderRadius: BorderRadius.circular(99),
   );
 }
 

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-
 import 'permission_screen.dart';
 import 'main_holder.dart';
 import 'screens/transition/loading_screen.dart';
