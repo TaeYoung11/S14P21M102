@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 
 import 'css_style.dart';
 import 'screens/ar/outdoor_ar_screen.dart';
@@ -18,13 +19,25 @@ class MainHolder extends StatefulWidget {
 class _MainHolderState extends State<MainHolder> {
   int _selectedIndex = 2; // 초기값 Home
 
-  // 탭바 index와 매핑되는 화면 목록
-  final List<Widget> _screens = [
-    const _SimplePage(title: 'AR 목적지'),
-    const SettingsPage(),
-    const HomePage(),
-    OutdoorArScreen(),
-  ];
+  String _destinationLabel = '';
+  Position? _destinationPosition;
+
+  void _updateDestination(String label, Position? position) {
+    setState(() {
+      _destinationLabel = label;
+      _destinationPosition = position;
+    });
+  }
+
+  // 탭바 index와 매핑되는 화면 목록 - build에서 생성
+  List<Widget> get _screens => [
+        const _SimplePage(title: 'AR 목적지'),
+        const _SimplePage(title: '설정'),
+        HomePage(onDestinationChanged: _updateDestination),
+        OutdoorArScreen(
+            destination: _destinationLabel,
+            destinationPosition: _destinationPosition),
+      ];
 
   @override
   Widget build(BuildContext context) {

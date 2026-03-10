@@ -17,7 +17,9 @@ import 'widgets/place_selection_sheet.dart';
 import 'widgets/route_card.dart';
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  final Function(String, Position?)? onDestinationChanged;
+
+  const HomePage({super.key, this.onDestinationChanged});
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -35,6 +37,7 @@ class _HomePageState extends State<HomePage> {
   // 사용자가 출발지를 직접 검색해서 선택한 뒤에는 GPS 자동 갱신으로 덮어쓰지 않는다.
   bool _isStartCustomized = false;
   String _destinationLabel = '';
+  Position? _destinationPosition;
   late final String _kakaoApiKey;
   final bool _supportsKakaoMap = !kIsWeb;
 
@@ -326,6 +329,8 @@ class _HomePageState extends State<HomePage> {
             final roadAddress = (item['roadAddress'] as String?)?.trim();
             final lotAddress = (item['lotAddress'] as String?)?.trim();
             final distance = (item['distance'] as String?)?.trim();
+            final lat = (item['lat'] as String?)?.trim();
+            final lng = (item['lng'] as String?)?.trim();
 
             final resolvedName = AddressFormatter.firstNonEmpty([
               AddressFormatter.sanitizePoiName(placeName),
@@ -344,6 +349,8 @@ class _HomePageState extends State<HomePage> {
                 AddressFormatter.compressAddress(lotAddress),
               ]),
               'distance': distance,
+              'lat': lat,
+              'lng': lng,
             };
           })
           .whereType<Map<String, String?>>()
@@ -380,8 +387,32 @@ class _HomePageState extends State<HomePage> {
           _isStartCustomized = true;
         } else {
           _destinationLabel = selectedName;
+          final latStr = selected!['lat'] as String?;
+          final lngStr = selected!['lng'] as String?;
+          if (latStr != null && lngStr != null) {
+            final lat = double.tryParse(latStr);
+            final lng = double.tryParse(lngStr);
+            if (lat != null && lng != null) {
+              _destinationPosition = Position(
+                latitude: lat,
+                longitude: lng,
+                timestamp: DateTime.now(),
+                accuracy: 0,
+                altitude: 0,
+                altitudeAccuracy: 0,
+                heading: 0,
+                headingAccuracy: 0,
+                speed: 0,
+                speedAccuracy: 0,
+              );
+            }
+          }
         }
       });
+
+      if (target == 'destination') {
+        widget.onDestinationChanged?.call(_destinationLabel, _destinationPosition);
+      }
     } catch (_) {
       // Ignore malformed map payload.
     }
