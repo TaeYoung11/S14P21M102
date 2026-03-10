@@ -56,6 +56,7 @@ class MyApp extends StatelessWidget {
       title: 'AR Navigation',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
+      onGenerateRoute: AppRouter.generateRoute, 
       home: isPermissionApproved ? const MainHolder() : const PermissionScreen(),
     );
   }
