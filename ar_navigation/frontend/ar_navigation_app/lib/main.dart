@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:kakao_map_plugin/kakao_map_plugin.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'css_style.dart';
 import 'router.dart'; 
+import 'main_holder.dart';
 import 'permission_screen.dart';
+
+const String kPermissionApprovedKey = 'permission_approved_once';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -34,11 +38,17 @@ Future<void> main() async {
 
   AuthRepository.initialize(appKey: kakaoApiKey, baseUrl: kakaoBaseUrl);
 
-  runApp(const MyApp());
+  final prefs = await SharedPreferences.getInstance();
+  final isPermissionApproved =
+      prefs.getBool(kPermissionApprovedKey) ?? false;
+
+  runApp(MyApp(isPermissionApproved: isPermissionApproved));
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  const MyApp({super.key, required this.isPermissionApproved});
+
+  final bool isPermissionApproved;
 
   @override
   Widget build(BuildContext context) {
@@ -46,8 +56,7 @@ class MyApp extends StatelessWidget {
       title: 'AR Navigation',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
-      // 최초 실행 시 권한 설정 화면 노출
-      home: const PermissionScreen(),
+      home: isPermissionApproved ? const MainHolder() : const PermissionScreen(),
     );
   }
 }

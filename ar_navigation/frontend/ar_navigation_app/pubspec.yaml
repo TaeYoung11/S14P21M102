@@ -42,6 +42,7 @@ dependencies:
   vibration: ^3.1.8            # 진동 알림 기능
   kakao_map_plugin: ^0.4.0  # 카카오맵 API 연동
   flutter_dotenv: ^5.2.1
+  shared_preferences: ^2.3.2
   webview_flutter: ^4.13.0
   webview_flutter_android: ^4.10.5
 

@@ -10,7 +10,11 @@ import 'screens/settings/settings_page.dart';
 // 1. 메인 화면 틀 (하단 탭바 및 화면 전환)
 // -----------------------------------------------------------------
 class MainHolder extends StatefulWidget {
-  const MainHolder({super.key});
+  final bool isPreview;
+
+  const MainHolder({super.key}) : isPreview = false;
+
+  const MainHolder.preview({super.key}) : isPreview = true;
 
   @override
   State<MainHolder> createState() => _MainHolderState();
@@ -21,6 +25,7 @@ class _MainHolderState extends State<MainHolder> {
 
   String _destinationLabel = '';
   Position? _destinationPosition;
+  final Map<int, Widget> _screenCache = {};
 
   void _updateDestination(String label, Position? position) {
     setState(() {
@@ -29,18 +34,48 @@ class _MainHolderState extends State<MainHolder> {
     });
   }
 
-  // 탭바 index와 매핑되는 화면 목록 - build에서 생성
-  List<Widget> get _screens => [
-        const _SimplePage(title: 'AR 목적지'),
-        const _SimplePage(title: '설정'),
-        HomePage(onDestinationChanged: _updateDestination),
-        OutdoorArScreen(
-            destination: _destinationLabel,
-            destinationPosition: _destinationPosition),
-      ];
+  Widget _buildScreen(int index) {
+    if (widget.isPreview) {
+      switch (index) {
+        case 0:
+          return const _SimplePage(title: 'AR 목적지');
+        case 1:
+          return const _SimplePage(title: '설정');
+        case 2:
+          return const _SimplePage(title: 'Home');
+        case 3:
+          return const _SimplePage(title: 'AR 둘러보기');
+        default:
+          return const SizedBox.shrink();
+      }
+    }
+
+    switch (index) {
+      case 0:
+        return const _SimplePage(title: 'AR 목적지');
+      case 1:
+        return const SettingsPage();
+      case 2:
+        return HomePage(onDestinationChanged: _updateDestination);
+      case 3:
+        return OutdoorArScreen(
+          destination: _destinationLabel,
+          destinationPosition: _destinationPosition,
+        );
+      default:
+        return const SizedBox.shrink();
+    }
+  }
+
+  List<Widget> get _screens => List<Widget>.generate(
+        4,
+        (index) => _screenCache[index] ?? const SizedBox.shrink(),
+      );
 
   @override
   Widget build(BuildContext context) {
+    _screenCache[_selectedIndex] ??= _buildScreen(_selectedIndex);
+
     return Scaffold(
       body: IndexedStack(index: _selectedIndex, children: _screens),
       bottomNavigationBar: Container(
