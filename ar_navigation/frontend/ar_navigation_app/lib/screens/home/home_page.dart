@@ -9,7 +9,11 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../../css_style.dart';
+import 'map/kakao_map_html.dart';
+import 'utils/address_formatter.dart';
 import 'widgets/location_card.dart';
+import 'widgets/place_keyword_dialog.dart';
+import 'widgets/place_selection_sheet.dart';
 import 'widgets/route_card.dart';
 
 class HomePage extends StatefulWidget {
@@ -125,362 +129,13 @@ class _HomePageState extends State<HomePage> {
     });
 
     controller.loadHtmlString(
-      _buildMapHtml(lat: initialLat, lng: initialLng),
+      buildKakaoMapHtml(
+        kakaoApiKey: _kakaoApiKey,
+        lat: initialLat,
+        lng: initialLng,
+      ),
       baseUrl: baseUrl,
     );
-  }
-
-  String _buildMapHtml({required double lat, required double lng}) {
-    // 카카오맵 JS SDK를 직접 사용하는 인라인 HTML.
-    // Flutter <-> JS 채널(MapReady, MapError, NearbyPlace)로 상태를 교환한다.
-    return '''
-<!DOCTYPE html>
-<html>
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <script id="kakao-sdk" type="text/javascript" src="https://dapi.kakao.com/v2/maps/sdk.js?autoload=false&appkey=$_kakaoApiKey&libraries=services,clusterer,drawing"></script>
-    <style>
-      html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; }
-    </style>
-  </head>
-  <body>
-    <div id="map"></div>
-    <script>
-      let map = null;
-      let locationOverlay = null;
-      let mapInitRequested = false;
-      window.__mapReady = false;
-      const initialLat = $lat;
-      const initialLng = $lng;
-
-      function createLatLng(lat, lng) {
-        if (!window.kakao || !kakao.maps || !kakao.maps.LatLng) {
-          return null;
-        }
-        return new kakao.maps.LatLng(lat, lng);
-      }
-
-      function resolveNearbyPlace(lat, lng) {
-        try {
-          if (!window.kakao || !kakao.maps || !kakao.maps.services) {
-            return;
-          }
-
-          const sendNearbyPayload = function(payload) {
-            if (typeof NearbyPlace !== 'undefined') {
-              NearbyPlace.postMessage(JSON.stringify(payload));
-            }
-          };
-
-          const resolvePoiName = function(query, callback) {
-            try {
-              if (!query || !query.trim()) {
-                callback('');
-                return;
-              }
-
-              const places = new kakao.maps.services.Places();
-              const center = new kakao.maps.LatLng(lat, lng);
-
-              places.keywordSearch(
-                query,
-                function(data, status) {
-                  try {
-                    if (status !== kakao.maps.services.Status.OK || !data || data.length === 0) {
-                      callback('');
-                      return;
-                    }
-
-                    const nearest = data.find(function(item) {
-                      if (!item || !item.place_name) {
-                        return false;
-                      }
-                      const distance = Number(item.distance || 99999);
-                      // 너무 멀리 잡히는 오탐을 줄이기 위해 반경 120m 이내만 사용.
-                      return Number.isFinite(distance) && distance <= 120;
-                    });
-
-                    callback(nearest && nearest.place_name ? nearest.place_name : '');
-                  } catch (_) {
-                    callback('');
-                  }
-                },
-                {
-                  location: center,
-                  radius: 120,
-                  size: 5,
-                  sort: kakao.maps.services.SortBy.DISTANCE,
-                },
-              );
-            } catch (_) {
-              callback('');
-            }
-          };
-
-          const geocoder = new kakao.maps.services.Geocoder();
-          geocoder.coord2Address(lng, lat, function(result, status) {
-            try {
-              if (status !== kakao.maps.services.Status.OK || !result || result.length === 0) {
-                return;
-              }
-
-              const road = result[0].road_address || null;
-              const lot = result[0].address || null;
-              const roadAddress = road && road.address_name ? road.address_name : '';
-              const lotAddress = lot && lot.address_name ? lot.address_name : '';
-              const addressQuery = roadAddress || lotAddress;
-
-              resolvePoiName(addressQuery, function(poiName) {
-                const payload = {
-                  poiName: poiName || '',
-                  buildingName: road && road.building_name ? road.building_name : '',
-                  roadAddress: roadAddress,
-                  lotAddress: lotAddress,
-                };
-                sendNearbyPayload(payload);
-              });
-            } catch (e) {
-              if (typeof MapError !== 'undefined') {
-                MapError.postMessage(String(e));
-              }
-            }
-          });
-        } catch (e) {
-          if (typeof MapError !== 'undefined') {
-            MapError.postMessage(String(e));
-          }
-        }
-      }
-
-      window.__searchPlace = function(keyword, target) {
-        try {
-          if (!window.kakao || !kakao.maps || !kakao.maps.services) {
-            return;
-          }
-
-          const query = (keyword || '').trim();
-          if (!query) {
-            return;
-          }
-
-          const queryNorm = query.replace(/\s+/g, '').toLowerCase();
-          const isStationQuery = queryNorm.endsWith('역');
-
-          const places = new kakao.maps.services.Places();
-
-          // Kakao Local keywordSearch: 검색어 일치도 중심 검색
-          places.keywordSearch(
-            query,
-            function(data, status) {
-              try {
-                if (status !== kakao.maps.services.Status.OK || !data || data.length === 0) {
-                  if (typeof PlaceSearchResult !== 'undefined') {
-                    PlaceSearchResult.postMessage(JSON.stringify({ ok: false, target: target || 'destination' }));
-                  }
-                  return;
-                }
-
-                const normalized = function(value) {
-                  return (value || '').replace(/\s+/g, '').toLowerCase();
-                };
-
-                const scoreCandidate = function(item) {
-                  const nameNorm = normalized(item.place_name);
-                  const roadNorm = normalized(item.road_address_name);
-                  const lotNorm = normalized(item.address_name);
-                  const category = (item.category_name || '').toLowerCase();
-
-                  let score = 0;
-
-                  // 정확 일치 > 포함 > 주소 포함 순으로 점수를 부여.
-                  if (nameNorm === queryNorm) {
-                    score += 10000;
-                  }
-                  if (nameNorm.includes(queryNorm)) {
-                    score += 5000;
-                  }
-                  if (roadNorm.includes(queryNorm) || lotNorm.includes(queryNorm)) {
-                    score += 1200;
-                  }
-                  if (item.category_group_code === 'SW8' || category.includes('지하철역')) {
-                    score += 1800;
-                  }
-                  // 역 검색어일 때는 'n번 출구' 같은 결과를 더 우선.
-                  if (isStationQuery && nameNorm.includes(queryNorm) && nameNorm.includes('출구')) {
-                    score += 2600;
-                  }
-                  return score;
-                };
-
-                const hasStrongNameMatch = data.some(function(item) {
-                  const nameNorm = normalized(item.place_name);
-                  return nameNorm.includes(queryNorm);
-                });
-
-                // 이름 강한 매치가 있으면 해당 집합만 우선 정렬해 잡음 결과를 줄인다.
-                const pool = hasStrongNameMatch
-                    ? data.filter(function(item) {
-                        return normalized(item.place_name).includes(queryNorm);
-                      })
-                    : data;
-
-                const ranked = pool
-                    .slice()
-                    .sort(function(a, b) {
-                      return scoreCandidate(b) - scoreCandidate(a);
-                    });
-
-                const candidates = ranked.slice(0, 8).map(function(item) {
-                  return {
-                    placeName: item.place_name || '',
-                    roadAddress: item.road_address_name || '',
-                    lotAddress: item.address_name || '',
-                    distance: item.distance || '',
-                  };
-                });
-
-                if (typeof PlaceSearchResult !== 'undefined') {
-                  PlaceSearchResult.postMessage(JSON.stringify({
-                    ok: true,
-                    target: target || 'destination',
-                    candidates: candidates,
-                  }));
-                }
-              } catch (e) {
-                if (typeof MapError !== 'undefined') {
-                  MapError.postMessage(String(e));
-                }
-              }
-            },
-            {
-              size: 15,
-            },
-          );
-        } catch (e) {
-          if (typeof MapError !== 'undefined') {
-            MapError.postMessage(String(e));
-          }
-        }
-      };
-
-      function createOrMoveMarker(lat, lng) {
-        const position = createLatLng(lat, lng);
-        if (!position || !map) {
-          return;
-        }
-
-        if (!locationOverlay) {
-          const dot = '<div style="width:14px;height:14px;border-radius:50%;background:#1A73E8;border:2px solid #FFFFFF;box-shadow:0 0 0 3px rgba(26,115,232,0.25);"></div>';
-          locationOverlay = new kakao.maps.CustomOverlay({
-            position: position,
-            content: dot,
-            xAnchor: 0.5,
-            yAnchor: 0.5,
-            zIndex: 3,
-          });
-          locationOverlay.setMap(map);
-        } else {
-          locationOverlay.setMap(map);
-          locationOverlay.setPosition(position);
-        }
-      }
-
-      function initMap() {
-        try {
-          const center = createLatLng(initialLat, initialLng);
-          if (!center) {
-            return;
-          }
-          map = new kakao.maps.Map(document.getElementById('map'), {
-            center: center,
-            level: 4,
-          });
-          createOrMoveMarker(initialLat, initialLng);
-          resolveNearbyPlace(initialLat, initialLng);
-          window.__mapReady = true;
-          if (typeof MapReady !== 'undefined') {
-            MapReady.postMessage('ok');
-          }
-        } catch (e) {
-          if (typeof MapError !== 'undefined') {
-            MapError.postMessage(String(e));
-          }
-        }
-      }
-
-      window.__moveTo = function(lat, lng) {
-        try {
-          if (!map) return;
-          const position = createLatLng(lat, lng);
-          if (!position) {
-            return;
-          }
-          map.setCenter(position);
-          createOrMoveMarker(lat, lng);
-          resolveNearbyPlace(lat, lng);
-        } catch (e) {
-          if (typeof MapError !== 'undefined') {
-            MapError.postMessage(String(e));
-          }
-        }
-      };
-
-      window.__flutterInit = function() {
-        // 중복 초기화 시 마커/오버레이가 사라질 수 있어 1회 초기화만 허용.
-        if (mapInitRequested || window.__mapReady) {
-          return;
-        }
-        mapInitRequested = true;
-
-        let retryCount = 0;
-
-        function tryInit() {
-          try {
-            if (window.__mapReady) {
-              return;
-            }
-
-            if (typeof kakao === 'undefined' || !kakao.maps || !kakao.maps.load) {
-              retryCount += 1;
-              if (retryCount < 60) {
-                setTimeout(tryInit, 120);
-                return;
-              }
-              return;
-            }
-
-            kakao.maps.load(function() {
-              if (!window.__mapReady) {
-                initMap();
-              }
-            });
-
-            if (!window.__mapReady) {
-              retryCount += 1;
-              if (retryCount < 60) {
-                setTimeout(tryInit, 120);
-              }
-            }
-          } catch (e) {
-            if (typeof MapError !== 'undefined') {
-              MapError.postMessage(String(e));
-            }
-          }
-        }
-
-        tryInit();
-      };
-
-      window.onload = function() {
-        try {
-          window.__flutterInit();
-        } catch (e) {}
-      };
-    </script>
-  </body>
-</html>
-''';
   }
 
   // 디바이스 GPS로 현재 위치를 가져오고 지도/텍스트를 동기화
@@ -563,9 +218,9 @@ class _HomePageState extends State<HomePage> {
       }
 
       final place = places.first;
-      final buildingName = _pickBuildingName(place);
-      final roadAddress = _composeRoadAddress(place);
-      final areaFallback = _firstNonEmpty([
+      final buildingName = AddressFormatter.pickBuildingName(place);
+      final roadAddress = AddressFormatter.composeRoadAddress(place);
+      final areaFallback = AddressFormatter.firstNonEmpty([
         place.subAdministrativeArea,
         place.locality,
         place.subLocality,
@@ -611,12 +266,12 @@ class _HomePageState extends State<HomePage> {
       final roadAddress = (decoded['roadAddress'] as String?)?.trim();
       final lotAddress = (decoded['lotAddress'] as String?)?.trim();
 
-      final label = _firstNonEmpty([
+      final label = AddressFormatter.firstNonEmpty([
         // 우선순위: POI명 > 건물명 > 축약 주소
-        _sanitizePoiName(poiName),
-        _sanitizeBuildingName(buildingName),
-        _compressAddress(roadAddress),
-        _compressAddress(lotAddress),
+        AddressFormatter.sanitizePoiName(poiName),
+        AddressFormatter.sanitizeBuildingName(buildingName),
+        AddressFormatter.compressAddress(roadAddress),
+        AddressFormatter.compressAddress(lotAddress),
       ]);
 
       if (label == null) {
@@ -672,10 +327,10 @@ class _HomePageState extends State<HomePage> {
             final lotAddress = (item['lotAddress'] as String?)?.trim();
             final distance = (item['distance'] as String?)?.trim();
 
-            final resolvedName = _firstNonEmpty([
-              _sanitizePoiName(placeName),
-              _compressAddress(roadAddress),
-              _compressAddress(lotAddress),
+            final resolvedName = AddressFormatter.firstNonEmpty([
+              AddressFormatter.sanitizePoiName(placeName),
+              AddressFormatter.compressAddress(roadAddress),
+              AddressFormatter.compressAddress(lotAddress),
             ]);
 
             if (resolvedName == null) {
@@ -684,9 +339,9 @@ class _HomePageState extends State<HomePage> {
 
             return {
               'name': resolvedName,
-              'detail': _firstNonEmpty([
-                _compressAddress(roadAddress),
-                _compressAddress(lotAddress),
+              'detail': AddressFormatter.firstNonEmpty([
+                AddressFormatter.compressAddress(roadAddress),
+                AddressFormatter.compressAddress(lotAddress),
               ]),
               'distance': distance,
             };
@@ -703,7 +358,8 @@ class _HomePageState extends State<HomePage> {
       if (candidates.length == 1) {
         selected = candidates.first;
       } else {
-        selected = await _showPlaceSelectionSheet(
+        selected = await showPlaceSelectionSheet(
+          context: context,
           target: target,
           candidates: candidates,
         );
@@ -731,73 +387,6 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  // 검색 결과가 여러 개일 때 사용자 선택을 받는 바텀시트
-  Future<Map<String, String?>?> _showPlaceSelectionSheet({
-    required String target,
-    required List<Map<String, String?>> candidates,
-  }) {
-    // 검색 결과 목록을 하단 시트로 보여주고, 사용자가 탭한 항목을 반환한다.
-    final title = target == 'start' ? '출발지 선택' : '도착지 선택';
-
-    return showModalBottomSheet<Map<String, String?>>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheetContext) {
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                child: Row(
-                  children: [Text(title, style: AppTextStyles.title16Bold)],
-                ),
-              ),
-              Flexible(
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  itemCount: candidates.length,
-                  separatorBuilder: (context, index) =>
-                      const Divider(height: 1),
-                  itemBuilder: (context, index) {
-                    final item = candidates[index];
-                    final name = item['name'] ?? '';
-                    final detail = item['detail'];
-                    final distance = item['distance'];
-                    final subtitleParts = [
-                      if (detail != null && detail.trim().isNotEmpty)
-                        detail.trim(),
-                      if (distance != null && distance.trim().isNotEmpty)
-                        '약 ${distance.trim()}m',
-                    ];
-
-                    return ListTile(
-                      title: Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: subtitleParts.isEmpty
-                          ? null
-                          : Text(
-                              subtitleParts.join(' · '),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                      onTap: () {
-                        Navigator.of(sheetContext).pop(item);
-                      },
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
   // 출발지/도착지 검색 진입점: 키워드 입력 -> JS 검색 호출
   Future<void> _onSearchPlacePressed({required bool isStart}) async {
     if (_webViewController == null || !_isMapReady) {
@@ -807,7 +396,8 @@ class _HomePageState extends State<HomePage> {
       return;
     }
 
-    final keyword = await _askPlaceKeyword(
+    final keyword = await showPlaceKeywordDialog(
+      context: context,
       title: isStart ? '출발지 검색' : '도착지 검색',
       hint: isStart ? '예: 강남역, 삼성역' : '예: 멀티캠퍼스, 코엑스',
     );
@@ -836,233 +426,6 @@ class _HomePageState extends State<HomePage> {
         context,
       ).showSnackBar(const SnackBar(content: Text('건물 검색 요청 중 오류가 발생했습니다.')));
     }
-  }
-
-  // 검색어를 입력받는 다이얼로그
-  Future<String?> _askPlaceKeyword({
-    required String title,
-    required String hint,
-  }) async {
-    String draft = '';
-
-    final result = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: Text(title),
-          content: TextField(
-            autofocus: true,
-            textInputAction: TextInputAction.search,
-            decoration: InputDecoration(hintText: hint),
-            onChanged: (value) {
-              draft = value;
-            },
-            onSubmitted: (value) {
-              Navigator.of(dialogContext).pop(value.trim());
-            },
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('취소'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(draft.trim()),
-              child: const Text('검색'),
-            ),
-          ],
-        );
-      },
-    );
-    return result;
-  }
-
-  // -----------------------------------------------------------------
-  // 문자열/주소 유틸리티
-  // -----------------------------------------------------------------
-
-  // 주소 형태처럼 보이는 POI 이름은 걸러낸다.
-  String? _sanitizePoiName(String? value) {
-    if (value == null) {
-      return null;
-    }
-
-    final trimmed = value.trim();
-    if (trimmed.isEmpty || _looksLikeOnlyBuildingNumber(trimmed)) {
-      return null;
-    }
-
-    // 주소 문장 형태는 POI로 쓰지 않고 아래 주소 fallback 로직에 맡긴다.
-    if (trimmed.contains('특별시') ||
-        trimmed.contains('광역시') ||
-        trimmed.contains('로 ') ||
-        trimmed.contains('길 ')) {
-      return null;
-    }
-
-    return trimmed;
-  }
-
-  String? _sanitizeBuildingName(String? value) {
-    if (value == null) {
-      return null;
-    }
-
-    final trimmed = value.trim();
-    if (trimmed.isEmpty || _looksLikeOnlyBuildingNumber(trimmed)) {
-      return null;
-    }
-
-    return trimmed;
-  }
-
-  // 너무 긴 주소는 구/도로/번호 정도로 축약해서 표시한다.
-  String? _compressAddress(String? fullAddress) {
-    if (fullAddress == null) {
-      return null;
-    }
-
-    final tokens = fullAddress
-        .split(RegExp(r'\s+'))
-        .where((part) => part.trim().isNotEmpty)
-        .toList();
-
-    if (tokens.isEmpty) {
-      return null;
-    }
-
-    final filtered = tokens.where((token) {
-      return token != '대한민국' && token != '서울특별시';
-    }).toList();
-
-    if (filtered.isEmpty) {
-      return fullAddress.trim();
-    }
-
-    // 발표/표시 목적상 '강남구 테헤란로 212' 형태로 축약.
-    if (filtered.length >= 3) {
-      return filtered.sublist(filtered.length - 3).join(' ');
-    }
-
-    return filtered.join(' ');
-  }
-
-  // null/공백이 아닌 첫 값을 반환
-  String? _firstNonEmpty(List<String?> values) {
-    for (final value in values) {
-      if (value == null) {
-        continue;
-      }
-
-      final trimmed = value.trim();
-      if (trimmed.isNotEmpty) {
-        return trimmed;
-      }
-    }
-    return null;
-  }
-
-  // 역지오코딩 결과에서 건물명으로 사용 가능한 값만 추출
-  String? _pickBuildingName(Placemark place) {
-    final candidate = place.name?.trim();
-    if (candidate == null || candidate.isEmpty) {
-      return null;
-    }
-
-    if (_looksLikeOnlyBuildingNumber(candidate)) {
-      return null;
-    }
-
-    final lowerCandidate = candidate.toLowerCase();
-    final road = place.street?.trim().toLowerCase();
-    final locality = place.locality?.trim().toLowerCase();
-    final subLocality = place.subLocality?.trim().toLowerCase();
-    final admin = place.subAdministrativeArea?.trim().toLowerCase();
-
-    final isGeneric =
-        lowerCandidate == '대한민국' ||
-        lowerCandidate == locality ||
-        lowerCandidate == subLocality ||
-        lowerCandidate == admin ||
-        lowerCandidate == road;
-
-    return isGeneric ? null : candidate;
-  }
-
-  // 도로명 주소 형태(예: 강남구 테헤란로 212)로 조합
-  String? _composeRoadAddress(Placemark place) {
-    final district = _firstNonEmpty([
-      place.subAdministrativeArea,
-      place.locality,
-    ]);
-
-    final roadName = _firstNonEmpty([
-      place.thoroughfare,
-      _extractRoadNameFromStreet(place.street),
-    ]);
-
-    final roadNumber = _firstNonEmpty([
-      place.subThoroughfare,
-      _extractRoadNumberFromStreet(place.street, roadName),
-    ]);
-
-    if (roadName == null) {
-      return district;
-    }
-
-    final roadPart = [roadName, roadNumber]
-        .where((part) => part != null && part.trim().isNotEmpty)
-        .cast<String>()
-        .join(' ');
-
-    return [district, roadPart]
-        .where((part) => part != null && part.trim().isNotEmpty)
-        .cast<String>()
-        .join(' ');
-  }
-
-  bool _looksLikeOnlyBuildingNumber(String value) {
-    final normalized = value.trim();
-    return RegExp(r'^[0-9\-]+$').hasMatch(normalized);
-  }
-
-  String? _extractRoadNameFromStreet(String? street) {
-    if (street == null) {
-      return null;
-    }
-
-    final trimmed = street.trim();
-    if (trimmed.isEmpty) {
-      return null;
-    }
-
-    final match = RegExp(r'^(.+?)\s+[0-9\-]+$').firstMatch(trimmed);
-    if (match == null) {
-      return trimmed;
-    }
-
-    return match.group(1)?.trim();
-  }
-
-  String? _extractRoadNumberFromStreet(String? street, String? roadName) {
-    if (street == null) {
-      return null;
-    }
-
-    final trimmed = street.trim();
-    if (trimmed.isEmpty) {
-      return null;
-    }
-
-    if (roadName != null && trimmed.startsWith(roadName)) {
-      final tail = trimmed.substring(roadName.length).trim();
-      if (tail.isNotEmpty && RegExp(r'^[0-9\-]+$').hasMatch(tail)) {
-        return tail;
-      }
-    }
-
-    final match = RegExp(r'([0-9\-]+)$').firstMatch(trimmed);
-    return match?.group(1);
   }
 
   // 지도 중심/마커를 현재 GPS 좌표로 이동
