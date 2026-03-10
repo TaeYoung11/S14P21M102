@@ -94,6 +94,12 @@ class AppTextStyles {
     height: 1.45,
     color: AppColors.iconMuted,
   );
+
+  static const TextStyle body12Muted = TextStyle(
+    fontSize: 12,
+    color: AppColors.muted, // 혹은 Colors.grey
+    fontWeight: FontWeight.normal,
+  );
 }
 
 class AppDecorations {

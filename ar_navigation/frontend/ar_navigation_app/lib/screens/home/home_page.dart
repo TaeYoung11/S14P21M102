@@ -15,6 +15,7 @@ import 'widgets/location_card.dart';
 import 'widgets/place_keyword_dialog.dart';
 import 'widgets/place_selection_sheet.dart';
 import 'widgets/route_card.dart';
+import '../../router.dart';
 
 class HomePage extends StatefulWidget {
   final Function(String, Position?)? onDestinationChanged;
@@ -411,7 +412,16 @@ class _HomePageState extends State<HomePage> {
       });
 
       if (target == 'destination') {
+        // 1. 부모 위젯(MainHolder)에 목적지 변경 알림
         widget.onDestinationChanged?.call(_destinationLabel, _destinationPosition);
+
+        // 2. [수정] 목적지 선택이 완료되었으므로 목적지 변경 화면으로 이동
+        // 약간의 지연(Future.delayed)을 주면 UI가 더 자연스럽게 넘어갑니다.
+        Future.delayed(const Duration(milliseconds: 300), () {
+          if (mounted) {
+            Navigator.pushNamed(context, Routes.routeSelection);
+          }
+        });
       }
     } catch (_) {
       // Ignore malformed map payload.

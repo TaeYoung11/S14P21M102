@@ -21,12 +21,12 @@ class MainHolder extends StatefulWidget {
 }
 
 class _MainHolderState extends State<MainHolder> {
-  int _selectedIndex = 2; // 초기값 Home
+  int _selectedIndex = 2; // 초기값 Home (세 번째 탭)
 
   String _destinationLabel = '';
   Position? _destinationPosition;
-  final Map<int, Widget> _screenCache = {};
 
+  // 목적지 정보 업데이트 함수
   void _updateDestination(String label, Position? position) {
     setState(() {
       _destinationLabel = label;
@@ -34,57 +34,36 @@ class _MainHolderState extends State<MainHolder> {
     });
   }
 
-  Widget _buildScreen(int index) {
-    if (widget.isPreview) {
-      switch (index) {
-        case 0:
-          return const _SimplePage(title: 'AR 목적지');
-        case 1:
-          return const _SimplePage(title: '설정');
-        case 2:
-          return const _SimplePage(title: 'Home');
-        case 3:
-          return const _SimplePage(title: 'AR 둘러보기');
-        default:
-          return const SizedBox.shrink();
-      }
-    }
-
-    switch (index) {
-      case 0:
-        return const _SimplePage(title: 'AR 목적지');
-      case 1:
-        return const SettingsPage();
-      case 2:
-        return HomePage(onDestinationChanged: _updateDestination);
-      case 3:
-        return OutdoorArScreen(
-          destination: _destinationLabel,
-          destinationPosition: _destinationPosition,
-        );
-      default:
-        return const SizedBox.shrink();
-    }
-  }
-
-  List<Widget> get _screens => List<Widget>.generate(
-        4,
-        (index) => _screenCache[index] ?? const SizedBox.shrink(),
-      );
-
   @override
   Widget build(BuildContext context) {
-    _screenCache[_selectedIndex] ??= _buildScreen(_selectedIndex);
-
     return Scaffold(
-      body: IndexedStack(index: _selectedIndex, children: _screens),
+      // IndexedStack은 모든 자식 위젯을 유지하지만, 
+      // 현재 index에 해당하는 위젯만 보여줍니다.
+      body: IndexedStack(
+        index: _selectedIndex,
+        children: [
+          const _SimplePage(title: 'AR 목적지'),
+          const SettingsPage(),
+          HomePage(onDestinationChanged: _updateDestination),
+          // 핵심: 현재 선택된 인덱스가 3일 때만 isActive를 true로 보냅니다.
+          OutdoorArScreen(
+            destination: _destinationLabel,
+            destinationPosition: _destinationPosition,
+            isActive: _selectedIndex == 3, 
+          ),
+        ],
+      ),
       bottomNavigationBar: Container(
         decoration: AppDecorations.topRoundedNav,
         child: ClipRRect(
           borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
           child: BottomNavigationBar(
             currentIndex: _selectedIndex,
-            onTap: (index) => setState(() => _selectedIndex = index),
+            onTap: (index) {
+              setState(() {
+                _selectedIndex = index;
+              });
+            },
             type: BottomNavigationBarType.fixed,
             backgroundColor: Colors.white,
             selectedItemColor: AppColors.primary,
