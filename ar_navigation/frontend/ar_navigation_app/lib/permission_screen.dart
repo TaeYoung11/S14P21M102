@@ -2,6 +2,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'css_style.dart';
+import 'router.dart'; 
 import 'main_holder.dart'; // 메인 화면 임포트
 
 class PermissionScreen extends StatelessWidget {

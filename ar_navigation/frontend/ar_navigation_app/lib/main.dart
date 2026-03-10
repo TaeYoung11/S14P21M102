@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:kakao_map_plugin/kakao_map_plugin.dart';
 import 'css_style.dart';
+import 'router.dart'; 
 import 'permission_screen.dart';
 
 Future<void> main() async {
