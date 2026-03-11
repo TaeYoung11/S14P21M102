@@ -1,0 +1,27 @@
+stages:
+  - build
+  - deploy
+
+build:
+  stage: build
+  tags:
+    - shell
+  script:
+    - docker compose build
+  only:
+    - master
+    - backend
+
+deploy:
+  stage: deploy
+  tags:
+    - shell
+  script:
+    - docker compose down || true
+    - docker compose up -d
+    - sleep 30
+    - docker compose exec nginx curl -f http://backend:8080/health
+  only:
+    - master
+  environment:
+    name: production
