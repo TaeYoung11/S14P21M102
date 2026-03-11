@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'dart:async';
 import '../../css_style.dart';
-import 'alighting_notification_screen.dart'; // 새 화면 임포트
+import 'alighting_notification_screen.dart';
 
+/// 실시간 지하철 위치 및 이동 상태 화면
+/// 현재 탑승 중인 열차의 위치 정보와 에티켓 팁을 제공합니다.
 class SubwayStatusScreen extends StatefulWidget {
   const SubwayStatusScreen({super.key});
 
@@ -11,7 +13,9 @@ class SubwayStatusScreen extends StatefulWidget {
 }
 
 class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
-  int _tipIndex = 0;
+  int _tipIndex = 0; // 현재 표시 중인 에티켓 팁 인덱스
+
+  /// 화면 하단에 순환 표시될 팁 목록
   final List<Map<String, String>> _tips = [
     {"category": "지하철 에티켓", "content": "임산부 배려석은 비워두는 따뜻한 배려를 실천해 주세요."},
     {"category": "환승 안내", "content": "잠실역은 2호선과 8호선 환승역입니다. 환승 띠를 따라 이동하세요."},
@@ -20,6 +24,7 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
     {"category": "안전 안내", "content": "비상시에는 객차 양끝의 비상 인터폰으로 승무원에게 연락하세요."}
   ];
 
+  /// 전체 경로 타임라인 데이터
   final List<Map<String, dynamic>> _routeNodes = [
     {"name": "교대역", "type": "passed", "isPassed": true},
     {"name": "강남역", "type": "current", "isPassed": true},
@@ -30,11 +35,12 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
   ];
 
   late Timer _tipTimer;
-  final double _progressValue = 0.35; 
+  final double _progressValue = 0.35; // 현재 이동 진행도 시뮬레이션 값
 
   @override
   void initState() {
     super.initState();
+    // 20초마다 에티켓 팁 자동 변경
     _tipTimer = Timer.periodic(const Duration(seconds: 20), (timer) {
       if (mounted) {
         setState(() {
@@ -64,7 +70,6 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
         children: [
           _buildLiveStatusCard(),
           const SizedBox(height: 10),
-          // 버튼 영역 분리
           _buildActionButtons(),
           const Spacer(),
           _buildTipBanner(),
@@ -73,6 +78,7 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
     );
   }
 
+  /// 실시간 열차 이동 현황 카드 위젯
   Widget _buildLiveStatusCard() {
     return Container(
       padding: const EdgeInsets.all(24),
@@ -89,6 +95,7 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
             ],
           ),
           const SizedBox(height: 30),
+          // 커스텀 프로그레스 바 (열차 아이콘 포함)
           Stack(
             alignment: Alignment.centerLeft,
             children: [
@@ -122,16 +129,16 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
             ],
           ),
           const SizedBox(height: 16),
-          Row(
+          const Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const SizedBox(
+              SizedBox(
                 width: 12,
                 height: 12,
                 child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primary),
               ),
-              const SizedBox(width: 8),
-              const Text(
+              SizedBox(width: 8),
+              Text(
                 "역삼역으로 향하는 중 (약 2분 후 도착)", 
                 style: TextStyle(color: AppColors.primary, fontSize: 13, fontWeight: FontWeight.bold),
               ),
@@ -142,6 +149,7 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
     );
   }
 
+  /// 역 명칭 및 상태(현재/다음) 표시 박스
   Widget _stationBox(String name, {required bool isNext}) {
     return Column(
       children: [
@@ -166,6 +174,7 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
     );
   }
 
+  /// 전체 노선 확인 및 테스트용 버튼 그룹
   Widget _buildActionButtons() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -210,6 +219,7 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
     );
   }
 
+  /// 전체 운행 노선을 보여주는 바텀 시트 호출
   void _showFullRouteSheet() {
     showModalBottomSheet(
       context: context,
@@ -240,6 +250,7 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
     );
   }
 
+  /// 노선도의 각 역 노드를 렌더링
   Widget _buildTimelineNode(Map<String, dynamic> node, bool isLast) {
     final bool isCurrent = node['type'] == 'current';
     final bool isPassed = node['isPassed'];
@@ -290,6 +301,7 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
     );
   }
 
+  /// 하단 지하철 에티켓/안내 팁 배너 위젯
   Widget _buildTipBanner() {
     return Container(
       width: double.infinity,

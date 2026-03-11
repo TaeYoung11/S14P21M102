@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'dart:async';
 import '../../css_style.dart';
 
+/// 실내/실외 모드 전환 시의 대기 화면
+/// 전환 메시지를 표시하고 일정 시간 후 다음 화면으로 이동합니다.
 class ModeLoadingScreen extends StatefulWidget {
-  final String message;
-  final String nextRoute;
-  final dynamic nextRouteArguments; 
-  final bool showGpsRecovery; // GPS 복구 메시지 표시 여부 추가
+  final String message;            // 화면에 표시할 주 메시지
+  final String nextRoute;          // 전환 완료 후 이동할 라우트 명
+  final dynamic nextRouteArguments; // 다음 화면에 전달할 인자
+  final bool showGpsRecovery;      // GPS 신호 대기 메시지 표시 여부
 
   const ModeLoadingScreen({
     super.key, 
@@ -27,18 +29,17 @@ class _ModeLoadingScreenState extends State<ModeLoadingScreen> {
   void initState() {
     super.initState();
     _currentMessage = widget.message;
-
-    // 단계별 로딩 시뮬레이션
     _startLoadingSequence();
   }
 
+  /// 단계별 로딩 시뮬레이션 및 화면 전환 로직
   void _startLoadingSequence() async {
-    // 1. 기본 메시지 유지 (1.5초)
+    // 기본 로딩 대기
     await Future.delayed(const Duration(milliseconds: 1500));
     
     if (!mounted) return;
 
-    // 2. GPS 신호 복구 단계 (실외 전환 시에만)
+    // 실외 전환 시 GPS 신호 복구 단계 추가
     if (widget.showGpsRecovery) {
       setState(() => _currentMessage = "GPS 신호를 복구하고 있습니다...");
       await Future.delayed(const Duration(milliseconds: 1500));
@@ -46,7 +47,7 @@ class _ModeLoadingScreenState extends State<ModeLoadingScreen> {
 
     if (!mounted) return;
 
-    // 3. 전환 완료 및 이동
+    // 대상 화면으로 전환
     Navigator.pushReplacementNamed(
       context, 
       widget.nextRoute, 

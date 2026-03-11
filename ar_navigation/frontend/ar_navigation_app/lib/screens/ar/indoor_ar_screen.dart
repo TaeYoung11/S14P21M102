@@ -5,9 +5,11 @@ import 'package:permission_handler/permission_handler.dart';
 import '../../css_style.dart';
 import '../transport/subway_check_dialogs.dart';
 
+/// 실내 AR 네비게이션 화면
+/// 카메라 프리뷰 위에 AR 안내 화살표와 목적지 정보를 표시합니다.
 class IndoorArScreen extends StatefulWidget {
-  final String? entranceName;
-  final String? mode; 
+  final String? entranceName; // 진입한 입구 이름
+  final String? mode;         // 'exit_transfer' 등 특정 안내 모드
 
   const IndoorArScreen({super.key, this.entranceName, this.mode});
 
@@ -20,7 +22,7 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
   bool _isCameraInitialized = false;
   bool _cameraPermissionDenied = false;
   bool _isInitializing = false;
-  String? _currentSubTarget; 
+  String? _currentSubTarget; // 현재 안내 중인 세부 목적지
 
   @override
   void initState() {
@@ -36,6 +38,7 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
     super.dispose();
   }
 
+  /// 앱 생명주기에 따른 카메라 자원 관리
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
@@ -45,6 +48,7 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
     }
   }
 
+  /// 카메라 초기화 및 설정
   Future<void> _prepareCamera() async {
     if (_isInitializing || (_cameraController != null && _cameraController!.value.isInitialized)) {
       return;
@@ -74,6 +78,7 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
       await _cameraController!.initialize();
       if (!mounted) return;
 
+      // 카메라 하드웨어 설정 고정 (노출, 포커스 등)
       try {
         await _cameraController!.setFlashMode(FlashMode.off);
         await _cameraController!.setExposureMode(ExposureMode.auto);
@@ -102,6 +107,7 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
     }
   }
 
+  /// 카메라 자원 해제
   Future<void> _stopCamera() async {
     if (_cameraController != null) {
       try {
@@ -114,6 +120,7 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
     }
   }
 
+  /// 카메라 설정 재보정 (화면이 흐리거나 어두울 때 사용)
   Future<void> _refreshCamera() async {
     if (_cameraController == null || !_cameraController!.value.isInitialized) return;
     try {
@@ -158,6 +165,7 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
     Navigator.pop(context);
   }
 
+  /// 상단 안내 오버레이 (목적지 정보 표시)
   Widget _buildTopOverlay() => Positioned(
     top: 60, left: 20, right: 20, 
     child: Row(
@@ -187,6 +195,7 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
     )
   );
 
+  /// 화면 중앙 AR 방향 지시 화살표
   Widget _buildArArrow() => Center(
     child: Icon(
       Icons.navigation_rounded, 
@@ -196,6 +205,7 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
     ),
   );
 
+  /// 우측 상단 유틸리티 버튼 (카메라 재설정 등)
   Widget _buildActionButtons() => Positioned(
     top: 130, right: 20,
     child: Column(
@@ -216,6 +226,7 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
     ),
   );
 
+  /// 카메라 프리뷰 렌더링
   Widget _buildCameraView() {
     if (_cameraPermissionDenied) return _errorView('카메라 권한이 필요합니다');
     if (_isCameraInitialized && _cameraController != null && _cameraController!.value.isInitialized) {
@@ -236,6 +247,7 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
     return const Center(child: CircularProgressIndicator(color: AppColors.primary));
   }
 
+  /// 하단 목적지 정보 및 제어 패널
   Widget _buildInfoPanel() => Container(
     padding: const EdgeInsets.all(24),
     decoration: AppDecorations.infoPanel,
@@ -257,10 +269,8 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
               ElevatedButton(
                 onPressed: () {
                   if (widget.mode == 'exit_transfer') {
-                    // 출구/환승 모드일 때는 실외 모드로 전환하기 위해 실외 로딩 화면으로 이동
                     _goToOutdoorLoading();
                   } else {
-                    // 일반 실내 모드일 때는 '탑승 확인' 다이얼로그 표시
                     _showBoardingConfirmDialog();
                   }
                 },
@@ -315,6 +325,7 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
     );
   }
 
+  /// 수동 출구 입력 다이얼로그
   void _showManualExitInput() {
     final TextEditingController controller = TextEditingController();
     showDialog(
@@ -363,6 +374,7 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
     );
   }
 
+  /// 특정 지점으로의 안내 시작
   void _startSpecificGuidance(String target) {
     setState(() => _currentSubTarget = target);
     ScaffoldMessenger.of(context).showSnackBar(
@@ -375,6 +387,7 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
     );
   }
 
+  /// 열차 탑승 확인 다이얼로그 표시
   void _showBoardingConfirmDialog() {
     showDialog(
       context: context,
@@ -399,6 +412,7 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
   );
 }
 
+/// 하단 퀵 가이드 아이템 위젯
 class _QuickGuideItem extends StatelessWidget {
   final IconData icon;
   final String label;

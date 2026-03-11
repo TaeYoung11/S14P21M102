@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
-import '../../../css_style.dart'; // 경로 주의: 점 3개
+import '../../../css_style.dart';
 
+/// AR 안내 중 발생하는 상태 변경 및 확인을 위한 모달 클래스
 class StatusModal {
-  // 입구 진입 확인 다이얼로그
+  /// 사용자가 특정 입구(출구)에 도달했을 때 실내 모드 전환을 확인하는 다이얼로그
   static void showEntranceConfirm({
     required BuildContext context,
     required String entranceName,
@@ -39,7 +40,7 @@ class StatusModal {
     );
   }
 
-  // 입구 직접 입력 바텀시트
+  /// 사용자가 현재 위치한 입구 번호를 직접 입력할 수 있는 바텀시트
   static void showEntranceInputPicker({
     required BuildContext context,
     required Function(String) onSubmitted,
@@ -49,7 +50,7 @@ class StatusModal {
     showModalBottomSheet(
       context: context,
       useSafeArea: true,
-      isScrollControlled: true, // 키보드 대응
+      isScrollControlled: true, // 키보드 노출 시 시트 높이 조절
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(25))),
       builder: (context) => Padding(
         padding: EdgeInsets.only(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../css_style.dart';
 import '../../router.dart';
 
+/// 경로 선택 화면으로 전달되는 인자 클래스
 class RouteSelectionArguments {
   const RouteSelectionArguments({
     this.initialStart = '',
@@ -12,6 +13,7 @@ class RouteSelectionArguments {
   final String initialDestination;
 }
 
+/// 단일 경로 정보를 담는 데이터 모델
 class RouteInfo {
   const RouteInfo({
     required this.totalFare,
@@ -30,6 +32,7 @@ class RouteInfo {
   final String label;
 }
 
+/// 출발지와 목적지 간의 다양한 경로 리스트를 보여주는 화면
 class RouteSelectionScreen extends StatefulWidget {
   const RouteSelectionScreen({
     super.key,
@@ -50,6 +53,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
 
   bool _showRouteList = false;
 
+  /// 서버 연동 전 테스트용 더미 데이터
   final List<RouteInfo> _dummyRoutes = const [
     RouteInfo(
       totalFare: 1250,
@@ -91,6 +95,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
     super.dispose();
   }
 
+  /// 경로 검색 버튼 클릭 핸들러
   void _onSearchPressed() {
     setState(() {
       _showRouteList = true;
@@ -146,7 +151,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
                           },
                         )
                       : Center(
-                          key: ValueKey('route-empty'),
+                          key: const ValueKey('route-empty'),
                           child: Text(
                             '출발지와 목적지를 입력하고 경로를 찾아보세요.',
                             style: AppTextStyles.muted13,
@@ -162,6 +167,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
     );
   }
 
+  /// 출발지 및 목적지 입력 필드 영역
   Widget _buildLocationFields() {
     return Container(
       padding: const EdgeInsets.all(14),
@@ -191,11 +197,13 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
   }
 }
 
+/// 검색 결과 중 단일 경로 요약 정보를 보여주는 카드 위젯
 class RouteInfoCard extends StatelessWidget {
   const RouteInfoCard({super.key, required this.route});
 
   final RouteInfo route;
 
+  /// 요금을 천 단위 콤마 형식으로 변환
   String _fareText(int value) {
     final numberText = value.toString().replaceAllMapped(
       RegExp(r'\B(?=(\d{3})+(?!\d))'),

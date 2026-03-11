@@ -3,8 +3,10 @@ import 'package:vibration/vibration.dart';
 import '../../css_style.dart';
 import '../../router.dart';
 
+/// 하차 알림 화면
+/// 목적지 도착 시 진동 알림과 함께 하차 여부를 확인합니다.
 class AlightingNotificationScreen extends StatefulWidget {
-  final String destination;
+  final String destination; // 목적지 역 이름
 
   const AlightingNotificationScreen({
     super.key, 
@@ -22,7 +24,9 @@ class _AlightingNotificationScreenState extends State<AlightingNotificationScree
   @override
   void initState() {
     super.initState();
-    _triggerVibration();
+    _triggerVibration(); // 알림 발생 시 진동 시작
+    
+    // 알림 아이콘 애니메이션 설정
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 800),
@@ -33,6 +37,7 @@ class _AlightingNotificationScreenState extends State<AlightingNotificationScree
     );
   }
 
+  /// 기기 진동 발생 로직
   Future<void> _triggerVibration() async {
     if (await Vibration.hasVibrator() ?? false) {
       Vibration.vibrate(pattern: [500, 1000, 500, 1000]);
@@ -81,15 +86,14 @@ class _AlightingNotificationScreenState extends State<AlightingNotificationScree
                 ),
                 const SizedBox(height: 60),
                 
-                // 버튼 영역
                 Row(
                   children: [
-                    // 아니오 버튼: 다시 열차 상태 화면으로 (다음 역 안내 모드)
+                    // 취소 버튼: 이전 상태(열차 위치 추적) 화면으로 복귀
                     Expanded(
                       child: OutlinedButton(
                         onPressed: () {
                           Vibration.cancel();
-                          Navigator.pop(context); // 이전 상태 화면으로 복귀
+                          Navigator.pop(context);
                         },
                         style: OutlinedButton.styleFrom(
                           side: const BorderSide(color: Colors.white24, width: 2),
@@ -100,19 +104,18 @@ class _AlightingNotificationScreenState extends State<AlightingNotificationScree
                       ),
                     ),
                     const SizedBox(width: 16),
-                    // 하차 버튼: 실내 AR (출구/환승 안내)로 이동
+                    // 확인 버튼: 실내 모드(출구 안내)로 전환
                     Expanded(
                       child: ElevatedButton(
                         onPressed: () {
                           Vibration.cancel();
-                          // 실내 AR 화면으로 이동하되, '출구 안내' 모드로 설정
                           Navigator.pushReplacementNamed(
                             context, 
                             Routes.loadingIndoor,
                             arguments: {
                               'message': "출구 및 환승 안내 모드로 전환 중...",
                               'entranceName': "${widget.destination} 하차 완료",
-                              'mode': 'exit_transfer', // 특별 모드 전달
+                              'mode': 'exit_transfer',
                             }
                           );
                         },

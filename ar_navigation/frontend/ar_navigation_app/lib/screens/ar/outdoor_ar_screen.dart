@@ -5,52 +5,15 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:camera/camera.dart';
 
-// 반드시 프로젝트 구조에 맞는 css_style.dart 경로로 수정해주세요.
 import '../../css_style.dart'; 
-import '../transport/subway_check_dialogs.dart'; // 입구 확인 다이얼로그 추가
+import '../transport/subway_check_dialogs.dart';
 
-/// ============================================================================
-/// 📡 OutdoorArScreen - 실외 AR 네비게이션 (Android 최적화 버전)
-/// ============================================================================
-/// 
-/// 🎯 핵심 요구사항 6가지 완벽 반영:
-/// 
-/// [1️⃣] 카메라 초기화 및 가림 방지
-///   - 카메라 센서 가림(Blooming) 방지
-///   - 초기 자동 조절을 생략하고 즉시 노출 고정
-///   - FlashMode.off로 간섭 제거
-///
-/// [2️⃣] 노출 및 밝기 고정 (Exposure Control)
-///   - 어두운 환경에서 Auto Gain 과도 증폭 차단
-///   - setExposureMode(ExposureMode.locked) + setExposureOffset(0.0)
-///   - 기본 고정 밝기 유지 및 깜빡임 방지
-///
-/// [3️⃣] 생명주기 및 모드 전환 최적화
-///   - WidgetsBindingObserver로 앱 상태 감지
-///   - 백그라운드 진입 시 즉시 카메라 해제
-///   - 포그라운드 복귀 시 안정적 재시작
-///   - 실내/실외 카메라 세션 충돌 방지
-///
-/// [4️⃣] AR 화살표 UI 고정
-///   - Geolocator heading 값 기반 회전 로직 제거
-///   - 화면 중앙에 항상 정면 향하도록 고정
-///   - 실제 방향 전환은 Mini Map에서 시각화
-///
-/// [5️⃣] 프레임 끊김 개선 (Streaming Mode)
-///   - 사진 촬영 모드 X → 동영상 프리뷰 모드 O
-///   - ResolutionPreset.high
-///   - ImageFormatGroup.bgra8888 (Android 최적화)
-///
-/// [6️⃣] 포커스(AF) 비활성화
-///   - setFocusMode(FocusMode.locked)
-///   - 움직임에 따른 AF 울렁임(Jitter) 방지
-///   - 사용자 인물 검출 시 포커스 변동 제거
-///
-/// ============================================================================
+/// 실외 AR 네비게이션 화면
+/// 카메라 프리뷰 기반의 AR 가이드와 실시간 미니맵을 제공합니다.
 class OutdoorArScreen extends StatefulWidget {
-  final String? destination;
-  final Position? destinationPosition;
-  final bool isActive;
+  final String? destination;              // 목적지 이름
+  final Position? destinationPosition;    // 목적지 위경도 좌표
+  final bool isActive;                   // 활성화 여부
 
   const OutdoorArScreen({
     super.key,
@@ -64,10 +27,10 @@ class OutdoorArScreen extends StatefulWidget {
 }
 
 class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingObserver {
-  double remainingDistance = 45.0;
-  String _targetEntrance = "역삼역 2번";
-  Position? _currentPosition;
-  WebViewController? _miniMapController;
+  double remainingDistance = 45.0;         // 남은 거리 (단위: m)
+  String _targetEntrance = "역삼역 2번";     // 목표 입구 명칭
+  Position? _currentPosition;              // 실시간 현재 위치
+  WebViewController? _miniMapController;   // 카카오맵 컨트롤러
   bool _isMapReady = false;
 
   CameraController? _cameraController;
@@ -78,7 +41,6 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
   @override
   void initState() {
     super.initState();
-    // [3번] WidgetsBindingObserver 등록: 백그라운드 ↔ 포그라운드 전환 감지
     WidgetsBinding.instance.addObserver(this);
     _initializeMiniMap();
     _startLocationTracking();
@@ -87,37 +49,25 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
 
   @override
   void dispose() {
-    // [3번] 리소스 해제 순서 엄격 준수 (백그라운드 충돌 방지)
-    // 1. Observer 등록 해제
-    // 2. 카메라 세션 정리
-    // 3. 상위 클래스 dispose 호출
     WidgetsBinding.instance.removeObserver(this);
     _stopCamera(); 
     super.dispose();
   }
 
+  /// 앱 상태 변화에 따른 카메라 자원 관리 (백그라운드 진입 시 해제)
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // [3번] 앱 상태 변화 감지 및 카메라 세션 관리
     if (state == AppLifecycleState.resumed) {
-      // 앱이 포그라운드로 복귀: 안정적으로 카메라 재시작 및 환경 재보정
       if (widget.isActive) {
         _prepareCamera().then((_) => _refreshCamera());
       }
     } else if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
-      // 앱이 백그라운드로 진입: 카메라 즉시 해제 (중요!)
-      // → 다른 앱의 카메라 접근을 위한 리소스 해제
       _stopCamera();
     }
   }
 
-  /// ========== [요구사항 1~6 통합 적용] ==========
-  /// [1번] 카메라 초기화 및 가림 방지
-  /// [2번] 노출 및 밝기 고정 (어두운 환경에서 Auto Gain 차단)
-  /// [5번] 프레임 끊김 개선 (Video Mode 최적화)
-  /// [6번] 포커스 비활성화 (AF 울렁임 방지)
+  /// 실외 환경에 최적화된 카메라 설정 (노출 및 포커스 고정으로 울렁임 방지)
   Future<void> _prepareCamera() async {
-    // 중복 초기화 방지 및 기존 카메라 세션 충돌 방지
     if (_isInitializing || (_cameraController != null && _cameraController!.value.isInitialized)) {
       return;
     }
@@ -130,9 +80,6 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
     
     try {
       _isInitializing = true;
-      
-      // 이전 AR 화면의 카메라 해제 시간을 충분히 주기 위한 미세 지연 추가
-      // (세션 충돌로 인한 카메라 먹통 현상 방지)
       await Future.delayed(const Duration(milliseconds: 150));
       
       if (!mounted) return;
@@ -140,42 +87,32 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
       final cameras = await availableCameras();
       if (cameras.isEmpty) return;
 
-      // [5번] 프레임 끊김 개선: bgra8888(안드로이드 최적화) 포맷 사용
       _cameraController = CameraController(
         cameras.first, 
         ResolutionPreset.high, 
         enableAudio: false,
-        imageFormatGroup: ImageFormatGroup.bgra8888,
+        imageFormatGroup: ImageFormatGroup.bgra8888, // Android 성능 최적화 포맷
       );
 
       await _cameraController!.initialize();
       if (!mounted) return;
 
-      // ========== 실외 환경 최적화 카메라 초기화 시퀀스 ==========
       try {
-        // [1번] 카메라 가림 방지: 플래시 OFF 및 초기 상태 강제 리셋
-        // → 카메라가 가려진 상태에서 실행되어도 센서가 기본 상태를 유지하도록 보장
         await _cameraController!.setFlashMode(FlashMode.off);
-        
-        // 가려진 상태에서의 센서 "먹통" 현상(화면 뿌옇게 나옴) 방지를 위해 아주 짧은 초기화 대기
         await _cameraController!.setExposureMode(ExposureMode.auto);
         await _cameraController!.setFocusMode(FocusMode.auto);
         await Future.delayed(const Duration(milliseconds: 50));
 
         if (!mounted) return;
 
-        // [2번] 노출 및 밝기 고정: 자동 조절 중단 후 즉시 표준값으로 고정
-        // → 어두운 환경(가려짐 포함)에서의 과도한 Gain 및 영상 미출력 현상 차단
+        // 노출 및 포커스 고정: 이동 중 급격한 밝기 변화 및 초점 흐려짐 방지
         await _cameraController!.setExposureOffset(0.0);
         await _cameraController!.setExposureMode(ExposureMode.locked);
-
-        // [6번] 포커스 고정: 움직임에 따른 AF 울렁임 방지
         await _cameraController!.setFocusMode(FocusMode.locked);
-      } catch (e) {        debugPrint("⚠️ Camera Hardware Lock Error: $e");
-        // 하드웨어 제약이 있어도 계속 진행하도록 설정
+      } catch (e) {
+        debugPrint("⚠️ Camera Hardware Lock Error: $e");
       }
 
-      // 카메라 초기화 성공
       if (!mounted) return;
       setState(() {
         _cameraInitialized = true;
@@ -183,18 +120,13 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
       });
     } catch (e) {
       debugPrint("❌ Camera Initialization Error: $e");
-      if (mounted) {
-        setState(() => _cameraPermissionDenied = true);
-      }
+      if (mounted) setState(() => _cameraPermissionDenied = true);
     } finally {
       _isInitializing = false;
     }
   }
 
-  /// [3번] 카메라 리소스 해제 (세션 충돌 방지)
-  /// 생명주기 및 모드 전환 최적화:
-  /// - 세션 충돌 방지를 위해 엄격한 순서 준수
-  /// - _cameraController.dispose() → null 할당 → UI 업데이트
+  /// 카메라 자원 해제
   Future<void> _stopCamera() async {
     if (_cameraController != null) {
       try {
@@ -203,15 +135,12 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
         debugPrint("⚠️ Camera Disposal Error: $e");
       }
       _cameraController = null;
-      if (mounted) {
-        setState(() => _cameraInitialized = false);
-      }
+      if (mounted) setState(() => _cameraInitialized = false);
     }
   }
 
+  /// GPS 위치 추적 시작
   void _startLocationTracking() {
-    // 위치 변화 스트림: 1m 이상 이동 시 업데이트
-    // Mini Map 좌표 동기화 및 남은 거리 계산
     Geolocator.getPositionStream(
       locationSettings: const LocationSettings(
         accuracy: LocationAccuracy.high,
@@ -232,6 +161,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
     });
   }
 
+  /// 카카오맵 API를 활용한 미니맵 초기화
   Future<void> _initializeMiniMap() async {
     final kakaoApiKey = dotenv.env['KAKAO_JS_KEY'] ?? '';
     final controller = WebViewController()
@@ -247,6 +177,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
     setState(() => _miniMapController = controller);
   }
 
+  /// 미니맵용 HTML 스트링 생성
   String _buildFixedMapHtml(String apiKey) {
     return '''
 <!DOCTYPE html>
@@ -281,31 +212,26 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
 </html>''';
   }
 
+  /// 지도 위 현재 위치 마커 동기화
   Future<void> _updateMarkerPosition() async {
     if (!_isMapReady || _miniMapController == null || _currentPosition == null) return;
     await _miniMapController!.runJavaScript('updateLocation(${_currentPosition!.latitude}, ${_currentPosition!.longitude});');
   }
 
-  /// [리프레시] 화면이 뿌옇거나 노출이 비정상적일 때 카메라 재보정
+  /// 카메라 설정 재보정
   Future<void> _refreshCamera() async {
     if (_cameraController == null || !_cameraController!.value.isInitialized) return;
 
     try {
-      // 1. 일시적으로 자동 모드로 전환하여 현재 환경에 적응
       await _cameraController!.setExposureMode(ExposureMode.auto);
       await _cameraController!.setFocusMode(FocusMode.auto);
-      
-      // 2. 센서가 환경을 파악할 짧은 시간 대기
       await Future.delayed(const Duration(milliseconds: 500));
 
       if (!mounted) return;
 
-      // 3. 다시 표준값으로 고정
       await _cameraController!.setExposureOffset(0.0);
       await _cameraController!.setExposureMode(ExposureMode.locked);
       await _cameraController!.setFocusMode(FocusMode.locked);
-      
-      debugPrint("✅ Camera settings refreshed and re-locked.");
     } catch (e) {
       debugPrint("⚠️ Refresh Error: $e");
     }
@@ -319,7 +245,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
           _buildCameraView(),
           _buildArOverlay(),
           _buildTopNav(),
-          _buildActionButtons(), // 추가: 수동 재보정 버튼
+          _buildActionButtons(),
           Positioned(bottom: 120, left: 20, child: IgnorePointer(child: _buildMiniMap())),
           Positioned(bottom: 0, left: 0, right: 0, child: _buildInfoPanel()),
           if (remainingDistance < 50)
@@ -337,7 +263,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
     );
   }
 
-  /// 수동 카메라 재설정(리프레시) 버튼 UI
+  /// 수동 카메라 재설정 버튼 UI
   Widget _buildActionButtons() => Positioned(
     top: 110, right: 20,
     child: Column(
@@ -358,8 +284,8 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
     ),
   );
 
+  /// 카메라 프리뷰 위젯
   Widget _buildCameraView() {
-    // 카메라 권한 거부 시 에러 표시
     if (_cameraPermissionDenied) {
       return Container(
         color: Colors.black,
@@ -369,10 +295,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
       );
     }
 
-    // [5번] 카메라 프리뷰: bgra8888 포맷으로 프레임 드롭 최소화
-    if (_cameraInitialized && 
-        _cameraController != null && 
-        _cameraController!.value.isInitialized) {
+    if (_cameraInitialized && _cameraController != null && _cameraController!.value.isInitialized) {
       return GestureDetector(
         onTap: _refreshCamera,
         child: SizedBox.expand(
@@ -388,7 +311,6 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
       );
     }
 
-    // 초기화 중 로딩 표시
     return Container(
       color: Colors.black,
       child: const Center(
@@ -397,22 +319,17 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
     );
   }
 
+  /// AR 화살표 및 거리 정보 오버레이
   Widget _buildArOverlay() {
-    // [4번] AR 화살표 고정: Geolocator의 heading 값에 의한 회전 로직 제거
-    // → 화살표는 항상 화면 중앙 정면을 향하도록 고정
-    // → 실제 방향 전환은 맵에서 시각화 (미니맵 활용)
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // 고정된 네비게이션 아이콘: 회전 값(Transform.rotate) 미사용
           Icon(
             Icons.navigation, 
             size: 100, 
             color: AppColors.primaryBlue.withOpacity(0.85),
-            shadows: const [
-              Shadow(color: Colors.black26, blurRadius: 8),
-            ],
+            shadows: const [Shadow(color: Colors.black26, blurRadius: 8)],
           ),
           const SizedBox(height: 10),
           Container(
@@ -428,6 +345,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
     );
   }
 
+  /// 상단 네비게이션 바
   Widget _buildTopNav() {
     return Positioned(
       top: 50, left: 20, right: 20,
@@ -449,6 +367,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
     );
   }
 
+  /// 미니맵 위젯
   Widget _buildMiniMap() => Container(
     width: 140, height: 140, 
     decoration: AppDecorations.miniMapBox, 
@@ -458,6 +377,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
     )
   );
 
+  /// 하단 안내 정보 요약 패널
   Widget _buildInfoPanel() => Container(
     height: 100, 
     decoration: AppDecorations.infoPanel, 
@@ -476,6 +396,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
     children: [Text(label, style: AppTextStyles.body12Muted), Text(value, style: AppTextStyles.title20Bold)]
   );
 
+  /// 입구 진입 확인 다이얼로그 표시
   void _showEntranceConfirm() {
     showDialog(
       context: context,
@@ -495,6 +416,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
     );
   }
 
+  /// 수동 입구 입력 다이얼로그
   void _showManualEntranceInput() {
     final TextEditingController controller = TextEditingController();
     showDialog(
@@ -542,13 +464,11 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
     );
   }
 
+  /// 실내 전환을 위한 상태 변화 및 이동
   Future<void> _transitionToIndoor(String entranceName) async {
-    // 카메라 리소스 충돌 방지를 위해 먼저 해제 대기
     await _stopCamera();
-    
     if (!mounted) return;
     
-    // 실내 모드로 전환하기 위해 로딩 화면으로 이동
     Navigator.pushReplacementNamed(
       context, 
       '/loading_indoor', 

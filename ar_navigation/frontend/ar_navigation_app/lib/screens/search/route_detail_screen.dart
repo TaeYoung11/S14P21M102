@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../../css_style.dart';
 import '../../router.dart';
 
+/// 경로 상세 정보 화면
+/// 선택한 경로의 세부 타임라인과 이동 수단을 시각적으로 표시합니다.
 class RouteDetailScreen extends StatelessWidget {
   const RouteDetailScreen({super.key});
 
@@ -37,7 +39,7 @@ class RouteDetailScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 20),
                 
-                // 타임라인 섹션 (위젯 분리 권장)
+                // 이동 경로 타임라인
                 _buildTimelineStep(
                   icon: Icons.my_location,
                   iconColor: Colors.grey,
@@ -64,11 +66,12 @@ class RouteDetailScreen extends StatelessWidget {
                   description: "교대역",
                   isLast: true,
                 ),
-                SizedBox(height: 120 + bottomInset), // 하단 버튼 + 시스템 바 여백
+                SizedBox(height: 120 + bottomInset), 
               ],
             ),
           ),
 
+          // 하단 AR 안내 시작 버튼
           Align(
             alignment: Alignment.bottomCenter,
             child: SafeArea(
@@ -114,7 +117,7 @@ class RouteDetailScreen extends StatelessWidget {
     );
   }
 
-  // 타임라인 빌더 위젯
+  /// 타임라인의 각 단계를 구성하는 위젯
   Widget _buildTimelineStep({
     required IconData icon,
     required Color iconColor,
