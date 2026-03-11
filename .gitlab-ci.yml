@@ -19,7 +19,7 @@ deploy:
     - docker compose down || true
     - docker compose up -d
     - sleep 30
-    - docker compose exec ai curl -f http://localhost:8000/health
+    - docker compose exec ai curl -f http://localhost:8000/health || exit 1
   only:
     - master
   environment:
