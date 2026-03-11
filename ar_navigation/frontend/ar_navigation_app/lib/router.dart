@@ -16,11 +16,12 @@ class Routes {
   static const String permission = '/';
   static const String mainHolder = '/main';
   static const String loadingIndoor = '/loading_indoor';
+  static const String loadingOutdoor = '/loading_outdoor'; // 실외 로딩 추가
   static const String indoorAr = '/indoor_ar';
   static const String outdoorAr = '/outdoor_ar';
-  static const String subwayStatus = '/subway_status'; // 지하철 이동 상태 경로
+  static const String subwayStatus = '/subway_status'; 
   static const String routeSelection = '/route_selection';
-static const String routeDetail = '/route_detail';
+  static const String routeDetail = '/route_detail';
 }
 
 class AppRouter {
@@ -33,16 +34,49 @@ class AppRouter {
         return MaterialPageRoute(builder: (_) => const MainHolder());
         
       case Routes.loadingIndoor:
-        final message = settings.arguments as String?;
+        final args = settings.arguments as dynamic;
+        String? message;
+        dynamic nextArgs;
+        String? mode;
+        
+        if (args is Map<String, dynamic>) {
+          message = args['message'];
+          nextArgs = args['entranceName'];
+          mode = args['mode']; 
+        } else if (args is String) {
+          message = args;
+        }
+
         return MaterialPageRoute(
           builder: (_) => ModeLoadingScreen(
             message: message ?? "실내 모드로 전환 중...",
-            nextRoute: Routes.indoorAr, // 로딩 완료 후 이동할 경로 지정
+            nextRoute: Routes.indoorAr,
+            nextRouteArguments: {
+              'entranceName': nextArgs,
+              'mode': mode,
+            },
+          ),
+        );
+
+      case Routes.loadingOutdoor:
+        final message = settings.arguments as String?;
+        return MaterialPageRoute(
+          builder: (_) => ModeLoadingScreen(
+            message: message ?? "실외 모드로 전환 중...",
+            nextRoute: Routes.outdoorAr,
+            nextRouteArguments: "역삼역", // 기본값
+            showGpsRecovery: true, // GPS 복구 시뮬레이션 활성화
           ),
         );
         
       case Routes.indoorAr:
-        return MaterialPageRoute(builder: (_) => const IndoorArScreen());
+        final args = settings.arguments as Map<String, dynamic>?;
+        return MaterialPageRoute(
+          builder: (_) => IndoorArScreen(
+            entranceName: args?['entranceName'],
+            mode: args?['mode'], // 모드 전달
+          ),
+        );
         
       case Routes.outdoorAr:
         final destination = settings.arguments as String?;
