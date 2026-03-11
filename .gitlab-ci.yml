@@ -16,6 +16,7 @@ deploy:
   tags:
     - shell
   script:
+    - cp /var/net/S14P21M102/.env .env
     - docker compose down || true
     - docker compose up -d
     - sleep 30
