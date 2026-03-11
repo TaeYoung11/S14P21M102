@@ -1,0 +1,26 @@
+stages:
+  - build
+  - deploy
+
+build:
+  stage: build
+  tags:
+    - shell
+  script:
+    - docker compose build
+  only:
+    - master
+
+deploy:
+  stage: deploy
+  tags:
+    - shell
+  script:
+    - docker compose down || true
+    - docker compose up -d
+    - sleep 30
+    - docker compose exec ai curl -f http://localhost:8000/health
+  only:
+    - master
+  environment:
+    name: production
