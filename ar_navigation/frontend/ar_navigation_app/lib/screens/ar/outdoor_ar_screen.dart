@@ -20,7 +20,7 @@ class OutdoorArScreen extends StatefulWidget {
   });
 
   @override
-  _OutdoorArScreenState createState() => _OutdoorArScreenState();
+  State<OutdoorArScreen> createState() => _OutdoorArScreenState();
 }
 
 // WidgetsBindingObserver를 추가하여 앱의 생명주기(백그라운드 전환 등)를 감지합니다.
@@ -275,7 +275,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
           GestureDetector(
             onTap: () => Navigator.maybePop(context),
             child: CircleAvatar(
-              backgroundColor: Colors.white.withOpacity(0.8),
+              backgroundColor: Colors.white.withValues(alpha: 0.8),
               child: const Icon(Icons.arrow_back, color: Colors.black),
             ),
           ),
@@ -285,7 +285,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
             child: Text(widget.destination ?? "목적지 안내", style: AppTextStyles.white16),
           ),
           CircleAvatar(
-            backgroundColor: Colors.white.withOpacity(0.8),
+            backgroundColor: Colors.white.withValues(alpha: 0.8),
             child: const Icon(Icons.settings, color: Colors.black),
           ),
         ],
@@ -298,7 +298,11 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.navigation, size: 100, color: Colors.blueAccent.withOpacity(0.7)),
+          Icon(
+            Icons.navigation,
+            size: 100,
+            color: Colors.blueAccent.withValues(alpha: 0.7),
+          ),
           const Text("300m 앞 우회전", style: AppTextStyles.white20Bold),
         ],
       ),

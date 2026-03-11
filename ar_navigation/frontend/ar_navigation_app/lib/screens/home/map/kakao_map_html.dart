@@ -19,6 +19,7 @@ String buildKakaoMapHtml({
     <script>
       let map = null;
       let locationOverlay = null;
+      let destinationOverlay = null;
       let mapInitRequested = false;
       window.__mapReady = false;
       const initialLat = $lat;
@@ -202,6 +203,8 @@ String buildKakaoMapHtml({
                     roadAddress: item.road_address_name || '',
                     lotAddress: item.address_name || '',
                     distance: item.distance || '',
+                    lat: item.y || '',
+                    lng: item.x || '',
                   };
                 });
 
@@ -251,6 +254,29 @@ String buildKakaoMapHtml({
         }
       }
 
+      function createOrMoveDestinationMarker(lat, lng) {
+        const position = createLatLng(lat, lng);
+        if (!position || !map) {
+          return;
+        }
+
+        const pin = '<div style="display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50% 50% 50% 0;background:#E53935;transform:rotate(-45deg);box-shadow:0 4px 12px rgba(229,57,53,0.28);"><div style="width:9px;height:9px;border-radius:50%;background:#FFFFFF;transform:rotate(45deg);"></div></div>';
+
+        if (!destinationOverlay) {
+          destinationOverlay = new kakao.maps.CustomOverlay({
+            position: position,
+            content: pin,
+            xAnchor: 0.32,
+            yAnchor: 1,
+            zIndex: 4,
+          });
+          destinationOverlay.setMap(map);
+        } else {
+          destinationOverlay.setMap(map);
+          destinationOverlay.setPosition(position);
+        }
+      }
+
       function initMap() {
         try {
           const center = createLatLng(initialLat, initialLng);
@@ -284,6 +310,22 @@ String buildKakaoMapHtml({
           map.setCenter(position);
           createOrMoveMarker(lat, lng);
           resolveNearbyPlace(lat, lng);
+        } catch (e) {
+          if (typeof MapError !== 'undefined') {
+            MapError.postMessage(String(e));
+          }
+        }
+      };
+
+      window.__showDestination = function(lat, lng) {
+        try {
+          if (!map) return;
+          const position = createLatLng(lat, lng);
+          if (!position) {
+            return;
+          }
+          map.setCenter(position);
+          createOrMoveDestinationMarker(lat, lng);
         } catch (e) {
           if (typeof MapError !== 'undefined') {
             MapError.postMessage(String(e));

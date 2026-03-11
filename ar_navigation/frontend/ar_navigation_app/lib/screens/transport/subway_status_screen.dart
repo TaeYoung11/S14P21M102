@@ -86,7 +86,7 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(16),
-            color: AppColors.primaryBlue.withOpacity(0.1),
+            color: AppColors.primaryBlue.withValues(alpha: 0.1),
             child: Row(
               children: [
                 const Icon(Icons.info_outline, color: AppColors.primaryBlue),

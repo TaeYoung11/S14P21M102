@@ -4,97 +4,113 @@ import '../../../css_style.dart';
 class RouteCard extends StatelessWidget {
   const RouteCard({
     super.key,
-    required this.startLabel,
     required this.destinationLabel,
-    required this.onSearchStart,
     required this.onSearchDestination,
+    required this.onOpenRouteSelection,
   });
 
-  final String startLabel;
   final String destinationLabel;
-  final VoidCallback onSearchStart;
   final VoidCallback onSearchDestination;
+  final VoidCallback onOpenRouteSelection;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      decoration: AppDecorations.card(radius: 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Center(child: Text('경로 찾기', style: AppTextStyles.title20Bold)),
-          const SizedBox(height: 12),
-          _InputRow(
-            label: '출발지점',
-            value: startLabel,
-            onSearch: onSearchStart,
+    final displayDestination = destinationLabel.trim().isEmpty
+        ? '강남구 역삼동'
+        : destinationLabel;
+
+    return Row(
+      children: [
+        Expanded(
+          child: _SearchBar(
+            value: displayDestination,
+            onTap: onSearchDestination,
           ),
-          const SizedBox(height: 8),
-          _InputRow(
-            label: '도착지점',
-            value: destinationLabel,
-            onSearch: onSearchDestination,
+        ),
+        const SizedBox(width: 10),
+        _DirectionButton(onPressed: onOpenRouteSelection),
+      ],
+    );
+  }
+}
+
+class _SearchBar extends StatelessWidget {
+  const _SearchBar({required this.value, required this.onTap});
+
+  final String value;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0xFFE9E9E9),
+      borderRadius: BorderRadius.circular(13),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(13),
+        child: Container(
+          height: 39,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Row(
+            children: [
+              const Icon(Icons.search_rounded, size: 21, color: Colors.black87),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF646464),
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
 }
 
-class _InputRow extends StatelessWidget {
-  const _InputRow({
-    required this.label,
-    required this.value,
-    required this.onSearch,
-  });
+class _DirectionButton extends StatelessWidget {
+  const _DirectionButton({required this.onPressed});
 
-  final String label;
-  final String value;
-  final VoidCallback onSearch;
+  final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        SizedBox(
-          width: 100,
-          child: Text(label, style: AppTextStyles.body15Bold),
+    return SizedBox(
+      width: 56,
+      height: 39,
+      child: ElevatedButton(
+        onPressed: onPressed,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: const Color(0xFF2D6FDE),
+          foregroundColor: Colors.white,
+          elevation: 0,
+          minimumSize: Size.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
         ),
-        const SizedBox(width: 5),
-        Expanded(
-          child: Container(
-            height: 40,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            decoration: AppDecorations.input,
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    value,
-                    style: AppTextStyles.body13Bold,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                InkWell(
-                  onTap: onSearch,
-                  borderRadius: BorderRadius.circular(20),
-                  child: const Padding(
-                    padding: EdgeInsets.all(2),
-                    child: Icon(
-                      Icons.search_rounded,
-                      size: 28,
-                      color: AppColors.iconMuted,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+        child: const FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.turn_right_rounded, size: 15),
+              SizedBox(height: 1),
+              Text(
+                '길찾기',
+                style: TextStyle(fontSize: 7, fontWeight: FontWeight.w800),
+              ),
+            ],
           ),
         ),
-      ],
+      ),
     );
   }
 }

@@ -2,8 +2,100 @@ import 'package:flutter/material.dart';
 import '../../css_style.dart';
 import '../../router.dart';
 
-class RouteSelectionScreen extends StatelessWidget {
-  const RouteSelectionScreen({super.key});
+class RouteSelectionArguments {
+  const RouteSelectionArguments({
+    this.initialStart = '',
+    this.initialDestination = '',
+  });
+
+  final String initialStart;
+  final String initialDestination;
+}
+
+class RouteInfo {
+  const RouteInfo({
+    required this.totalFare,
+    required this.duration,
+    required this.transferCount,
+    required this.busCount,
+    required this.subwayCount,
+    required this.label,
+  });
+
+  final int totalFare;
+  final String duration;
+  final int transferCount;
+  final int busCount;
+  final int subwayCount;
+  final String label;
+}
+
+class RouteSelectionScreen extends StatefulWidget {
+  const RouteSelectionScreen({
+    super.key,
+    this.initialStart = '',
+    this.initialDestination = '',
+  });
+
+  final String initialStart;
+  final String initialDestination;
+
+  @override
+  State<RouteSelectionScreen> createState() => _RouteSelectionScreenState();
+}
+
+class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
+  final TextEditingController _startController = TextEditingController();
+  final TextEditingController _destinationController = TextEditingController();
+
+  bool _showRouteList = false;
+
+  final List<RouteInfo> _dummyRoutes = const [
+    RouteInfo(
+      totalFare: 1250,
+      duration: '25분',
+      transferCount: 1,
+      busCount: 1,
+      subwayCount: 0,
+      label: '최단 시간',
+    ),
+    RouteInfo(
+      totalFare: 1150,
+      duration: '31분',
+      transferCount: 1,
+      busCount: 0,
+      subwayCount: 1,
+      label: '최소 요금',
+    ),
+    RouteInfo(
+      totalFare: 1400,
+      duration: '28분',
+      transferCount: 2,
+      busCount: 1,
+      subwayCount: 1,
+      label: '균형 추천',
+    ),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _startController.text = widget.initialStart;
+    _destinationController.text = widget.initialDestination;
+  }
+
+  @override
+  void dispose() {
+    _startController.dispose();
+    _destinationController.dispose();
+    super.dispose();
+  }
+
+  void _onSearchPressed() {
+    setState(() {
+      _showRouteList = true;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -17,102 +109,155 @@ class RouteSelectionScreen extends StatelessWidget {
           onPressed: () => Navigator.pop(context),
         ),
       ),
-      body: Column(
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            children: [
+              _buildLocationFields(),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: _onSearchPressed,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size.fromHeight(52),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  child: const Text('경로 찾기', style: AppTextStyles.body15Bold),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Expanded(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 250),
+                  child: _showRouteList
+                      ? ListView.separated(
+                          key: const ValueKey('route-list'),
+                          itemCount: _dummyRoutes.length,
+                          separatorBuilder: (_, index) =>
+                              const SizedBox(height: 12),
+                          itemBuilder: (context, index) {
+                            return RouteInfoCard(route: _dummyRoutes[index]);
+                          },
+                        )
+                      : Center(
+                          key: ValueKey('route-empty'),
+                          child: Text(
+                            '출발지와 목적지를 입력하고 경로를 찾아보세요.',
+                            style: AppTextStyles.muted13,
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLocationFields() {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: AppDecorations.card(),
+      child: Column(
         children: [
-          // 정렬 옵션 칩 (Horizontal Scroll)
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: Row(
-              children: [
-                _buildSortChip("최단 시간", isSelected: true),
-                _buildSortChip("최소 환승"),
-                _buildSortChip("최소 도보"),
-                _buildSortChip("맞춤 추천"),
-              ],
+          TextField(
+            controller: _startController,
+            decoration: const InputDecoration(
+              labelText: '출발지',
+              prefixIcon: Icon(Icons.trip_origin),
+              border: OutlineInputBorder(),
             ),
           ),
-          
-          // 경로 리스트
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                _buildRouteCard(
-                  context, 
-                  time: "15분", 
-                  transfer: "0회", 
-                  method: "지하철 2호선", 
-                  totalWalk: "300m",
-                  lineColor: Colors.green
-                ),
-                _buildRouteCard(
-                  context, 
-                  time: "22분", 
-                  transfer: "1회", 
-                  method: "버스 341 + 지하철 2호선", 
-                  totalWalk: "150m",
-                  lineColor: Colors.blue
-                ),
-              ],
+          const SizedBox(height: 10),
+          TextField(
+            controller: _destinationController,
+            decoration: const InputDecoration(
+              labelText: '목적지',
+              prefixIcon: Icon(Icons.place),
+              border: OutlineInputBorder(),
             ),
           ),
         ],
       ),
     );
   }
+}
 
-  Widget _buildSortChip(String label, {bool isSelected = false}) {
-    return Container(
-      margin: const EdgeInsets.only(right: 8),
-      child: FilterChip(
-        label: Text(label),
-        selected: isSelected,
-        onSelected: (val) {},
-        selectedColor: AppColors.locationTint,
-        checkmarkColor: AppColors.primary,
-        labelStyle: TextStyle(
-          color: isSelected ? AppColors.primary : AppColors.muted,
-          fontSize: 13
-        ),
-      ),
+class RouteInfoCard extends StatelessWidget {
+  const RouteInfoCard({super.key, required this.route});
+
+  final RouteInfo route;
+
+  String _fareText(int value) {
+    final numberText = value.toString().replaceAllMapped(
+      RegExp(r'\B(?=(\d{3})+(?!\d))'),
+      (match) => ',',
     );
+    return '$numberText원';
   }
 
-  Widget _buildRouteCard(BuildContext context, {
-    required String time, 
-    required String transfer, 
-    required String method, 
-    required String totalWalk,
-    required Color lineColor
-  }) {
+  @override
+  Widget build(BuildContext context) {
     return GestureDetector(
-      // 클릭 시 상세 화면으로 이동
       onTap: () => Navigator.pushNamed(context, Routes.routeDetail),
       child: Container(
-        margin: const EdgeInsets.only(bottom: 16),
         padding: const EdgeInsets.all(20),
-        decoration: AppDecorations.card(),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF1F8F5),
+          borderRadius: BorderRadius.circular(16),
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Text(
+              route.label,
+              style: AppTextStyles.body13Bold.copyWith(color: AppColors.primary),
+            ),
+            const SizedBox(height: 10),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(time, style: AppTextStyles.title20Bold.copyWith(color: AppColors.primaryBlue)),
-                Text("환승 $transfer | 도보 $totalWalk", style: AppTextStyles.muted13),
+                Text(
+                  route.duration,
+                  style: AppTextStyles.title20Bold.copyWith(fontSize: 28),
+                ),
+                Text(_fareText(route.totalFare), style: AppTextStyles.body15Bold),
               ],
             ),
-            const Divider(height: 24),
+            const SizedBox(height: 12),
             Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Icon(Icons.directions_subway, size: 18, color: lineColor),
-                const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    method, 
-                    style: AppTextStyles.body15Bold,
-                    overflow: TextOverflow.ellipsis,
+                  child: Row(
+                    children: [
+                      const Icon(Icons.directions_bus, size: 18),
+                      const SizedBox(width: 4),
+                      Text('${route.busCount}', style: AppTextStyles.body13Bold),
+                      const SizedBox(width: 14),
+                      const Icon(Icons.subway, size: 18),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${route.subwayCount}',
+                        style: AppTextStyles.body13Bold,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          '총 환승 횟수: ${route.transferCount}회',
+                          style: AppTextStyles.muted13,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 const Icon(Icons.chevron_right, color: AppColors.muted),

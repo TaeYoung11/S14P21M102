@@ -56,7 +56,13 @@ class AppRouter {
         return MaterialPageRoute(builder: (_) => const SubwayStatusScreen());
         
       case Routes.routeSelection:
-        return MaterialPageRoute(builder: (_) => const RouteSelectionScreen());
+        final args = settings.arguments as RouteSelectionArguments?;
+        return MaterialPageRoute(
+          builder: (_) => RouteSelectionScreen(
+            initialStart: args?.initialStart ?? '',
+            initialDestination: args?.initialDestination ?? '',
+          ),
+        );
       
       case Routes.routeDetail:
         return MaterialPageRoute(builder: (_) => const RouteDetailScreen());

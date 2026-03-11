@@ -49,7 +49,7 @@ Future<void> main() async {
     }
   } catch (e) {
     // Never block app launch because of optional notification feature.
-    print('⚠️ Notification init skipped: $e');
+    debugPrint('Notification init skipped: $e');
   }
 
   final prefs = await SharedPreferences.getInstance();

@@ -15,6 +15,7 @@ import 'widgets/location_card.dart';
 import 'widgets/place_keyword_dialog.dart';
 import 'widgets/place_selection_sheet.dart';
 import 'widgets/route_card.dart';
+import '../search/route_selection_screen.dart';
 import '../../router.dart';
 
 class HomePage extends StatefulWidget {
@@ -202,6 +203,30 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  Future<void> _moveToPosition(Position position) async {
+    if (!_isMapReady || _webViewController == null) {
+      return;
+    }
+
+    try {
+      await _webViewController!.runJavaScript(
+        'window.__showDestination(${position.latitude}, ${position.longitude});',
+      );
+    } catch (_) {
+      // Ignore transient bridge timing issues.
+    }
+  }
+
+  void _openRouteSelection() {
+    Navigator.pushNamed(
+      context,
+      Routes.routeSelection,
+      arguments: RouteSelectionArguments(
+        initialStart: _startLabel,
+        initialDestination: _destinationLabel,
+      ),
+    );
+  }
   Future<void> _resolveNearbyPlace(Position position) async {
     // JS POI 조회가 실패한 경우를 대비한 Dart 측 fallback 역지오코딩.
     try {
@@ -377,7 +402,9 @@ class _HomePageState extends State<HomePage> {
         return;
       }
 
-      final selectedName = selected['name'];
+      final picked = selected;
+
+      final selectedName = picked['name'];
       if (selectedName == null || selectedName.trim().isEmpty) {
         return;
       }
@@ -388,8 +415,8 @@ class _HomePageState extends State<HomePage> {
           _isStartCustomized = true;
         } else {
           _destinationLabel = selectedName;
-          final latStr = selected!['lat'] as String?;
-          final lngStr = selected!['lng'] as String?;
+          final latStr = picked['lat'];
+          final lngStr = picked['lng'];
           if (latStr != null && lngStr != null) {
             final lat = double.tryParse(latStr);
             final lng = double.tryParse(lngStr);
@@ -412,16 +439,11 @@ class _HomePageState extends State<HomePage> {
       });
 
       if (target == 'destination') {
-        // 1. 부모 위젯(MainHolder)에 목적지 변경 알림
         widget.onDestinationChanged?.call(_destinationLabel, _destinationPosition);
 
-        // 2. [수정] 목적지 선택이 완료되었으므로 목적지 변경 화면으로 이동
-        // 약간의 지연(Future.delayed)을 주면 UI가 더 자연스럽게 넘어갑니다.
-        Future.delayed(const Duration(milliseconds: 300), () {
-          if (mounted) {
-            Navigator.pushNamed(context, Routes.routeSelection);
-          }
-        });
+        if (_destinationPosition != null) {
+          await _moveToPosition(_destinationPosition!);
+        }
       }
     } catch (_) {
       // Ignore malformed map payload.
@@ -522,11 +544,10 @@ class _HomePageState extends State<HomePage> {
             child: Column(
               children: [
                 RouteCard(
-                  startLabel: _startLabel,
                   destinationLabel: _destinationLabel,
-                  onSearchStart: () => _onSearchPlacePressed(isStart: true),
                   onSearchDestination: () =>
                       _onSearchPlacePressed(isStart: false),
+                  onOpenRouteSelection: _openRouteSelection,
                 ),
                 const Spacer(),
                 LocationCard(locationText: _locationDetailText()),

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_background_service/flutter_background_service.dart';
 
 const Duration _kInterval = Duration(seconds: 10);
@@ -24,11 +25,9 @@ Future<void> _backgroundServiceOnStart(ServiceInstance service) async {
   Future<void> tick() async {
     try {
       await ensureForegroundMode();
-
-      final now = DateTime.now();
       const message = '현재 백그라운드에서 길 안내 중입니다';
 
-      print('✅ 백그라운드 작동 중: $now');
+
 
       if (service is AndroidServiceInstance) {
         await service.setForegroundNotificationInfo(
@@ -37,7 +36,7 @@ Future<void> _backgroundServiceOnStart(ServiceInstance service) async {
         );
       }
     } catch (e) {
-      print('⚠️ 알림 갱신 실패: $e');
+      debugPrint('알림 갱신 실패: $e');
     }
   }
 
@@ -129,7 +128,7 @@ class BackgroundNavigationService {
         }
         _service.invoke('tick-now');
       } catch (e) {
-        print('⚠️ 워치독 복구 실패: $e');
+        debugPrint('워치독 복구 실패: $e');
       } finally {
         _watchdogBusy = false;
       }
