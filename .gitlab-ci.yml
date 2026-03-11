@@ -10,7 +10,6 @@ build:
     - docker compose build
   only:
     - master
-    - backend
 
 deploy:
   stage: deploy
@@ -20,7 +19,7 @@ deploy:
     - docker compose down || true
     - docker compose up -d
     - sleep 30
-    - docker compose exec nginx curl -f http://backend:8080/health
+    - docker compose exec ai curl -f http://localhost:8000/health
   only:
     - master
   environment:
