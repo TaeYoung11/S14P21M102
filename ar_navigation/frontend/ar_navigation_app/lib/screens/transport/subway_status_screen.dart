@@ -22,14 +22,14 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
   @override
   void initState() {
     super.initState();
-    // 20초마다 팁 변경 (9번 기능)
+    // 20초마다 팁 변경
     _tipTimer = Timer.periodic(const Duration(seconds: 20), (timer) {
       setState(() {
         _tipIndex = (_tipIndex + 1) % _tips.length;
       });
     });
 
-    // 10초 후 하차 알림 시뮬레이션 (10번 기능)
+    // 10초 후 하차 알림 시뮬레이션
     Future.delayed(const Duration(seconds: 10), () => _showArrivalAlert());
   }
 
@@ -46,7 +46,7 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
         content: "강남역에 도착했습니다. 하차하셨나요?",
         onConfirm: () {
           Navigator.pop(context);
-          // 하차 후 다시 실내 AR로 전환 (11번 -> 12번 기능)
+          // 하차 후 다시 실내 AR로 전환
           Navigator.pushNamed(context, '/loading_indoor', arguments: "출구 안내를 위해 전환 중...");
         },
         onCancel: () => Navigator.pop(context),
@@ -67,7 +67,7 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
       body: Column(
         children: [
           const SizedBox(height: 40),
-          // 열차 위치 표시 영역 (9번)
+          // 열차 위치 표시 영역
           Container(
             padding: const EdgeInsets.all(20),
             margin: const EdgeInsets.symmetric(horizontal: 20),
@@ -82,7 +82,7 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
             ),
           ),
           const Spacer(),
-          // Tip 배너 (9번)
+          // Tip 배너
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(16),

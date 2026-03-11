@@ -13,7 +13,7 @@ class IndoorArScreen extends StatelessWidget {
           // 배경: 실제로는 AR 카메라 뷰가 위치함
           Container(color: Colors.black26, child: const Center(child: Text("AR Camera Active"))),
           
-          // 상단 상태 표시 (7번)
+          // 상단 상태 표시
           Positioned(
             top: 50,
             left: 20,
@@ -31,7 +31,7 @@ class IndoorArScreen extends StatelessWidget {
             child: Icon(Icons.navigation, size: 100, color: AppColors.primary),
           ),
 
-          // 하단 목적지 정보 패널 (7, 12번)
+          // 하단 목적지 정보 패널
           Positioned(
             bottom: 0,
             left: 0,
@@ -46,7 +46,7 @@ class IndoorArScreen extends StatelessWidget {
                   const SizedBox(height: 10),
                   ElevatedButton(
                     onPressed: () {
-                      // 도착 시 탑승 확인 팝업 (8번 기능 연결)
+                      // 도착 시 탑승 확인 팝업
                       _showBoardingCheck(context);
                     },
                     child: const Text("열차 도착 확인"),

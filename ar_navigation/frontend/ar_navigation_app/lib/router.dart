@@ -7,10 +7,9 @@ import 'main_holder.dart';
 import 'screens/transition/loading_screen.dart';
 import 'screens/ar/indoor_ar_screen.dart';
 import 'screens/ar/outdoor_ar_screen.dart';
-import 'screens/transport/subway_status_screen.dart'; // 새로 추가된 화면
+import 'screens/transport/subway_status_screen.dart';
 
 /// 중앙 집중형 라우터 및 경로 상수 모음
-///
 /// 네비게이션을 모두 `Navigator.pushNamed` / `pushReplacementNamed` 형태로 바꿔
 /// 화면 단위로 경로를 관리할 수 있도록 도와줍니다.
 class Routes {

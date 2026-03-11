@@ -5,7 +5,10 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:camera/camera.dart';
+
 import '../../css_style.dart';
+import './widgets/status_modal.dart';
+import '../transition/loading_screen.dart'; // 로딩 화면 경로 확인
 
 class OutdoorArScreen extends StatefulWidget {
   final String? destination;
@@ -23,16 +26,17 @@ class OutdoorArScreen extends StatefulWidget {
   State<OutdoorArScreen> createState() => _OutdoorArScreenState();
 }
 
-// WidgetsBindingObserver를 추가하여 앱의 생명주기(백그라운드 전환 등)를 감지합니다.
 class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingObserver {
-  double remainingDistance = 450.5;
-  String directionMessage = "지하철역 입구로 이동하세요";
+  // 상태 변수
+  double remainingDistance = 45.0; // 50m 미만으로 초기 설정 (테스트용)
+  String _targetEntrance = "역삼역 2번";
+  double? _destLat;
+  double? _destLng;
 
   Position? _currentPosition;
   WebViewController? _miniMapController;
   bool _isMapReady = false;
 
-  // Camera 관련 변수
   CameraController? _cameraController;
   bool _cameraInitialized = false;
   bool _cameraPermissionDenied = false;
@@ -40,50 +44,22 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
   @override
   void initState() {
     super.initState();
-    // 생명주기 관찰자 등록
     WidgetsBinding.instance.addObserver(this);
     
+    // 초기 목적지 좌표 설정
+    _destLat = widget.destinationPosition?.latitude;
+    _destLng = widget.destinationPosition?.longitude;
+
     _initializeMiniMap();
     _updateCurrentLocation();
     
-    // 초기 진입 시 활성화 상태라면 카메라 준비
     if (widget.isActive) {
       _prepareCamera();
     }
   }
 
-  // 앱의 상태가 변할 때 호출 (홈 화면으로 나가거나 다시 돌아올 때)
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (_cameraController == null || !_cameraController!.value.isInitialized) return;
-
-    if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
-      // 앱이 백그라운드로 가면 카메라 해제
-      _stopCamera();
-    } else if (state == AppLifecycleState.resumed) {
-      // 앱으로 돌아왔을 때 이 탭이 활성화 상태라면 카메라 재시작
-      if (widget.isActive) {
-        _prepareCamera();
-      }
-    }
-  }
-
-  // 상위 위젯(MainHolder)에서 isActive 값이 변경될 때 호출
-  @override
-  void didUpdateWidget(OutdoorArScreen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.isActive != oldWidget.isActive) {
-      if (widget.isActive) {
-        _prepareCamera();
-      } else {
-        _stopCamera();
-      }
-    }
-  }
-
   @override
   void dispose() {
-    // 관찰자 해제 및 카메라 자원 반납
     WidgetsBinding.instance.removeObserver(this);
     _stopCamera();
     super.dispose();
@@ -91,24 +67,16 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
 
   // --- 카메라 제어 로직 ---
   Future<void> _prepareCamera() async {
-    if (_cameraController != null) return; // 이미 초기화됨
-
+    if (_cameraController != null) return;
     final status = await Permission.camera.request();
     if (!status.isGranted) {
-      setState(() {
-        _cameraPermissionDenied = true;
-      });
+      setState(() => _cameraPermissionDenied = true);
       return;
     }
-
     try {
       final cameras = await availableCameras();
       if (cameras.isNotEmpty) {
-        _cameraController = CameraController(
-          cameras.first,
-          ResolutionPreset.medium, // 배터리 효율을 위해 중간 화질 권장
-          enableAudio: false,      // 오디오 미사용으로 불필요한 권한 방지
-        );
+        _cameraController = CameraController(cameras.first, ResolutionPreset.medium, enableAudio: false);
         await _cameraController!.initialize();
         if (!mounted) return;
         setState(() {
@@ -125,25 +93,12 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
     if (_cameraController != null) {
       await _cameraController!.dispose();
       _cameraController = null;
-      if (mounted) {
-        setState(() {
-          _cameraInitialized = false;
-        });
-      }
+      if (mounted) setState(() => _cameraInitialized = false);
     }
   }
 
-  // --- 위치 및 미니맵 로직 (기존 유지) ---
+  // --- 위치 및 지도 연동 로직 ---
   Future<void> _updateCurrentLocation() async {
-    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
-    if (!serviceEnabled) return;
-
-    LocationPermission permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-    }
-    if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) return;
-
     try {
       final position = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
@@ -156,20 +111,13 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
 
   Future<void> _initializeMiniMap() async {
     final kakaoApiKey = dotenv.env['KAKAO_JS_KEY'] ?? '';
-    if (kakaoApiKey.isEmpty) return;
-
     final controller = WebViewController();
     controller.setJavaScriptMode(JavaScriptMode.unrestricted);
     controller.setBackgroundColor(const Color(0x00000000));
     
-    if (controller.platform is AndroidWebViewController) {
-      final androidController = controller.platform as AndroidWebViewController;
-      androidController.setMixedContentMode(MixedContentMode.alwaysAllow);
-    }
-    
     controller.setNavigationDelegate(
       NavigationDelegate(
-        onPageFinished: (_) async {
+        onPageFinished: (_) {
           if (!mounted) return;
           setState(() => _isMapReady = true);
           _updateMiniMap();
@@ -217,34 +165,74 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
 
   Future<void> _updateMiniMap() async {
     if (!_isMapReady || _miniMapController == null || _currentPosition == null) return;
-    double destLat = widget.destinationPosition?.latitude ?? _currentPosition!.latitude + 0.005;
-    double destLng = widget.destinationPosition?.longitude ?? _currentPosition!.longitude + 0.005;
-    await _miniMapController!.runJavaScript('updateMarkers(${_currentPosition!.latitude}, ${_currentPosition!.longitude}, $destLat, $destLng);');
+    // 목적지 좌표가 없으면 현재 위치 근처 임의 지점 설정
+    double dLat = _destLat ?? _currentPosition!.latitude + 0.002;
+    double dLng = _destLng ?? _currentPosition!.longitude + 0.002;
+    
+    await _miniMapController!.runJavaScript(
+      'updateMarkers(${_currentPosition!.latitude}, ${_currentPosition!.longitude}, $dLat, $dLng);'
+    );
   }
 
-  // --- UI 구성 ---
+  // --- 이벤트 핸들러 ---
+  // 진입하기 버튼 클릭 시 호출될 함수
+  void _enterSubway() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const ModeLoadingScreen(
+          message: "실내 위치 시스템으로 전환 중입니다...",
+          nextRoute: '/indoor_ar', // router.dart에 정의된 실내 AR 경로
+        ),
+      ),
+    );
+  }
+
+  // 변경하기 버튼 클릭 시 호출될 함수
+  void _handleEntranceChange() {
+    StatusModal.showEntranceInputPicker(
+      context: context,
+      onSubmitted: (newEntrance) {
+        setState(() {
+          _targetEntrance = "역삼역 $newEntrance";
+        });
+        // 직접 입력 시에는 임의의 좌표로 지도 마커를 살짝 이동 (시뮬레이션)
+        _updateMiniMap(); 
+      },
+    );
+  }
+
+  // --- UI 빌드 ---
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: Stack(
         children: [
-          // 1. AR 카메라 프리뷰
           _buildCameraView(),
-
-          // 2. AR 오버레이 가이드
           _buildArOverlay(),
-
-          // 3. 상단 내비게이션
           _buildTopNav(),
-
-          // 4. 미니맵
           Positioned(bottom: 120, left: 20, child: _buildMiniMap()),
-
-          // 5. 하단 정보 패널
           Positioned(bottom: 0, left: 0, right: 0, child: _buildInfoPanel()),
 
-          // 6. 목적지 근접 알림
-          if (remainingDistance < 50) _buildProximityAlert(),
+          // 입구 진입 버튼
+          if (remainingDistance < 50)
+            Positioned(
+              bottom: 110,
+              right: 20,
+              child: FloatingActionButton.extended(
+                onPressed: () => StatusModal.showEntranceConfirm(
+                  context: context,
+                  entranceName: _targetEntrance,
+                  onConfirm: _enterSubway, // 진입하기 클릭 시 로딩 화면으로!
+                  onChange: _handleEntranceChange, // 변경하기 클릭 시 입력창으로!
+                ),
+                backgroundColor: AppColors.primary,
+                icon: const Icon(Icons.login, color: Colors.white),
+                label: Text("$_targetEntrance 진입", style: const TextStyle(color: Colors.white)),
+              ),
+            ),
+
+          if (remainingDistance < 10) _buildGpsWeakOverlay(),
         ],
       ),
     );
@@ -252,18 +240,12 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
 
   Widget _buildCameraView() {
     if (_cameraPermissionDenied) {
-      return Container(
-        color: Colors.black,
-        child: const Center(child: Text('카메라 권한이 필요합니다.', style: AppTextStyles.white16)),
-      );
+      return Container(color: Colors.black, child: const Center(child: Text('카메라 권한 필요', style: AppTextStyles.white16)));
     }
     if (_cameraInitialized && widget.isActive && _cameraController != null) {
       return SizedBox.expand(child: CameraPreview(_cameraController!));
     }
-    return Container(
-      color: Colors.black,
-      child: const Center(child: CircularProgressIndicator(color: AppColors.primary)),
-    );
+    return Container(color: Colors.black, child: const Center(child: CircularProgressIndicator(color: AppColors.primary)));
   }
 
   Widget _buildTopNav() {
@@ -274,20 +256,14 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
         children: [
           GestureDetector(
             onTap: () => Navigator.maybePop(context),
-            child: CircleAvatar(
-              backgroundColor: Colors.white.withValues(alpha: 0.8),
-              child: const Icon(Icons.arrow_back, color: Colors.black),
-            ),
+            child: CircleAvatar(backgroundColor: Colors.white.withOpacity(0.8), child: const Icon(Icons.arrow_back, color: Colors.black)),
           ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
             decoration: AppDecorations.arBadge,
             child: Text(widget.destination ?? "목적지 안내", style: AppTextStyles.white16),
           ),
-          CircleAvatar(
-            backgroundColor: Colors.white.withValues(alpha: 0.8),
-            child: const Icon(Icons.settings, color: Colors.black),
-          ),
+          CircleAvatar(backgroundColor: Colors.white.withOpacity(0.8), child: const Icon(Icons.settings, color: Colors.black)),
         ],
       ),
     );
@@ -298,12 +274,8 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            Icons.navigation,
-            size: 100,
-            color: Colors.blueAccent.withValues(alpha: 0.7),
-          ),
-          const Text("300m 앞 우회전", style: AppTextStyles.white20Bold),
+          Icon(Icons.navigation, size: 100, color: Colors.blueAccent.withOpacity(0.7)),
+          const Text("150m 앞 목적지", style: AppTextStyles.white20Bold),
         ],
       ),
     );
@@ -332,7 +304,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
         children: [
           _infoColumn("남은 거리", "${remainingDistance}m"),
           const VerticalDivider(indent: 30, endIndent: 30),
-          _infoColumn("예상 시간", "약 6분"),
+          _infoColumn("안내 입구", _targetEntrance.split(' ').last),
         ],
       ),
     );
@@ -348,13 +320,20 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
     );
   }
 
-  Widget _buildProximityAlert() {
-    return Center(
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 40),
-        padding: const EdgeInsets.all(20),
-        decoration: AppDecorations.proximityAlert,
-        child: const Text("50m 이내 진입!\n지하철역 입구로 내려가세요.", textAlign: TextAlign.center, style: AppTextStyles.white18),
+  Widget _buildGpsWeakOverlay() {
+    return Container(
+      color: Colors.black.withOpacity(0.6),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.location_off, color: Colors.white, size: 60),
+            const SizedBox(height: 20),
+            const Text("GPS 신호가 약합니다.\n표지판을 확인하세요.", textAlign: TextAlign.center, style: AppTextStyles.white18),
+            const SizedBox(height: 30),
+            ElevatedButton(onPressed: () => setState(() => remainingDistance = 45), child: const Text("확인"))
+          ],
+        ),
       ),
     );
   }
