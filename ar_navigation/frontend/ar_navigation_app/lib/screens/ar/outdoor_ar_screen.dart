@@ -204,19 +204,26 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
   // --- UI 빌드 ---
   @override
   Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+
     return Scaffold(
       body: Stack(
         children: [
           _buildCameraView(),
           _buildArOverlay(),
           _buildTopNav(),
-          Positioned(bottom: 120, left: 20, child: _buildMiniMap()),
-          Positioned(bottom: 0, left: 0, right: 0, child: _buildInfoPanel()),
+          Positioned(bottom: 120 + bottomInset, left: 20, child: _buildMiniMap()),
+          Positioned(
+            bottom: 0,
+            left: 0,
+            right: 0,
+            child: _buildInfoPanel(bottomInset),
+          ),
 
           // 입구 진입 버튼
           if (remainingDistance < 50)
             Positioned(
-              bottom: 110,
+              bottom: 110 + bottomInset,
               right: 20,
               child: FloatingActionButton.extended(
                 onPressed: () => StatusModal.showEntranceConfirm(
@@ -303,18 +310,20 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
     );
   }
 
-  Widget _buildInfoPanel() {
+  Widget _buildInfoPanel(double bottomInset) {
     return Container(
-      height: 100,
+      padding: EdgeInsets.fromLTRB(20, 0, 20, bottomInset),
       decoration: AppDecorations.infoPanel,
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: [
-          _infoColumn("남은 거리", "${remainingDistance}m"),
-          const VerticalDivider(indent: 30, endIndent: 30),
-          _infoColumn("안내 입구", _targetEntrance.split(' ').last),
-        ],
+      child: SizedBox(
+        height: 100,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceAround,
+          children: [
+            _infoColumn("남은 거리", "${remainingDistance}m"),
+            const VerticalDivider(indent: 30, endIndent: 30),
+            _infoColumn("안내 입구", _targetEntrance.split(' ').last),
+          ],
+        ),
       ),
     );
   }

@@ -39,12 +39,6 @@ class _SettingsPageState extends State<SettingsPage> {
     if (enabled) {
       final notificationAllowed = await _ensureNotificationPermission();
       if (!notificationAllowed) {
-        if (!mounted) {
-          return;
-        }
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('알림 권한이 없어 백그라운드 알림을 표시할 수 없습니다.')),
-        );
         return;
       }
 
@@ -58,18 +52,6 @@ class _SettingsPageState extends State<SettingsPage> {
     } else {
       await BackgroundNavigationService.stop();
     }
-    if (!mounted) {
-      return;
-    }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          enabled
-              ? '백그라운드 재생이 켜졌습니다.'
-              : '백그라운드 재생이 꺼졌습니다.',
-        ),
-      ),
-    );
   }
 
   Future<bool> _ensureNotificationPermission() async {
@@ -149,9 +131,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   void _showPlaceholder(BuildContext context, String title) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$title 항목은 준비 중입니다.')),
-    );
+    return;
   }
 
   Widget _settingItem({

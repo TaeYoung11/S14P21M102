@@ -20,8 +20,13 @@ import '../../router.dart';
 
 class HomePage extends StatefulWidget {
   final Function(String, Position?)? onDestinationChanged;
+  final Function(bool)? onShowBottomNav;
 
-  const HomePage({super.key, this.onDestinationChanged});
+  const HomePage({
+    super.key,
+    this.onDestinationChanged,
+    this.onShowBottomNav,
+  });
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -218,6 +223,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _openRouteSelection() {
+    widget.onShowBottomNav?.call(false);
     Navigator.pushNamed(
       context,
       Routes.routeSelection,
@@ -225,7 +231,9 @@ class _HomePageState extends State<HomePage> {
         initialStart: _startLabel,
         initialDestination: _destinationLabel,
       ),
-    );
+    ).then((_) {
+      widget.onShowBottomNav?.call(true);
+    });
   }
   Future<void> _resolveNearbyPlace(Position position) async {
     // JS POI 조회가 실패한 경우를 대비한 Dart 측 fallback 역지오코딩.
@@ -331,12 +339,6 @@ class _HomePageState extends State<HomePage> {
 
       final ok = decoded['ok'] == true;
       if (!ok) {
-        final target = (decoded['target'] as String?) == 'start'
-            ? '출발지점'
-            : '도착지점';
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('$target 검색 결과가 없습니다.')));
         return;
       }
 
@@ -453,9 +455,6 @@ class _HomePageState extends State<HomePage> {
   // 출발지/도착지 검색 진입점: 키워드 입력 -> JS 검색 호출
   Future<void> _onSearchPlacePressed({required bool isStart}) async {
     if (_webViewController == null || !_isMapReady) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('지도가 아직 준비되지 않았습니다. 잠시 후 다시 시도해주세요.')),
-      );
       return;
     }
 
@@ -482,12 +481,7 @@ class _HomePageState extends State<HomePage> {
 
       // 결과 선택 후 최종 안내를 보여주므로 여기서는 추가 메시지를 생략.
     } catch (_) {
-      if (!mounted) {
-        return;
-      }
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('건물 검색 요청 중 오류가 발생했습니다.')));
+      return;
     }
   }
 
@@ -506,18 +500,6 @@ class _HomePageState extends State<HomePage> {
     } catch (_) {
       // WebView bridge may lag briefly right after map creation.
     }
-  }
-
-  // 현재 위치 카드에 표시할 문자열(정상/로딩/오류)
-  String _locationDetailText() {
-    if (_currentPosition == null) {
-      if (_locationError != null) {
-        return _locationError!;
-      }
-      return _isLocating ? 'GPS 수신 중...' : '현재 위치를 확인할 수 없습니다.';
-    }
-
-    return _nearbyPlaceLabel ?? '근처 건물 정보를 확인하는 중입니다...';
   }
 
   @override
@@ -550,20 +532,15 @@ class _HomePageState extends State<HomePage> {
                   onOpenRouteSelection: _openRouteSelection,
                 ),
                 const Spacer(),
-                LocationCard(locationText: _locationDetailText()),
-                const SizedBox(height: 14),
+                Align(
+                  alignment: Alignment.bottomRight,
+                  child: LocationCard(
+                    onRefresh: _updateCurrentLocation,
+                  ),
+                ),
+                const SizedBox(height: 120),
               ],
             ),
-          ),
-        ),
-        Positioned(
-          right: 16,
-          bottom: 140,
-          child: FloatingActionButton.small(
-            heroTag: 'gps_location',
-            backgroundColor: Colors.white,
-            onPressed: _updateCurrentLocation,
-            child: const Icon(Icons.my_location, color: AppColors.primary),
           ),
         ),
         if (!_supportsKakaoMap || _kakaoApiKey.isEmpty)

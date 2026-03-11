@@ -7,6 +7,8 @@ class RouteDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text("경로 상세", style: AppTextStyles.title16Bold),
@@ -62,44 +64,47 @@ class RouteDetailScreen extends StatelessWidget {
                   description: "교대역",
                   isLast: true,
                 ),
-                const SizedBox(height: 120), // 하단 버튼을 위한 여백
+                SizedBox(height: 120 + bottomInset), // 하단 버튼 + 시스템 바 여백
               ],
             ),
           ),
 
           Align(
             alignment: Alignment.bottomCenter,
-            child: Container(
-              padding: const EdgeInsets.all(20),
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                boxShadow: [
-                  BoxShadow(color: Colors.black12, blurRadius: 10, offset: Offset(0, -5))
-                ],
-              ),
-              child: ElevatedButton(
-                onPressed: () {
-                  Navigator.pushNamed(
-                    context, 
-                    Routes.outdoorAr, 
-                    arguments: "교대역"
-                  );
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  minimumSize: const Size(double.infinity, 56),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(Icons.view_in_ar, color: Colors.white),
-                    const SizedBox(width: 10),
-                    const Text(
-                      "AR 안내 시작", 
-                      style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)
-                    ),
+            child: SafeArea(
+              top: false,
+              child: Container(
+                padding: const EdgeInsets.all(20),
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  boxShadow: [
+                    BoxShadow(color: Colors.black12, blurRadius: 10, offset: Offset(0, -5))
                   ],
+                ),
+                child: ElevatedButton(
+                  onPressed: () {
+                    Navigator.pushNamed(
+                      context, 
+                      Routes.outdoorAr, 
+                      arguments: "교대역"
+                    );
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    minimumSize: const Size(double.infinity, 56),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.view_in_ar, color: Colors.white),
+                      const SizedBox(width: 10),
+                      const Text(
+                        "AR 안내 시작", 
+                        style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

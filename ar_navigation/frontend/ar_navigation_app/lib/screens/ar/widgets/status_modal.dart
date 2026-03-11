@@ -48,11 +48,13 @@ class StatusModal {
 
     showModalBottomSheet(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true, // 키보드 대응
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(25))),
       builder: (context) => Padding(
         padding: EdgeInsets.only(
-          bottom: MediaQuery.of(context).viewInsets.bottom, // 키보드 위로 띄우기
+          bottom: MediaQuery.of(context).viewInsets.bottom +
+              MediaQuery.viewPaddingOf(context).bottom,
           left: 20, right: 20, top: 20,
         ),
         child: Column(

@@ -7,6 +7,8 @@ class IndoorArScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+
     return Scaffold(
       body: Stack(
         children: [
@@ -37,7 +39,7 @@ class IndoorArScreen extends StatelessWidget {
             left: 0,
             right: 0,
             child: Container(
-              padding: const EdgeInsets.all(20),
+              padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottomInset),
               decoration: AppDecorations.infoPanel,
               child: Column(
                 mainAxisSize: MainAxisSize.min,

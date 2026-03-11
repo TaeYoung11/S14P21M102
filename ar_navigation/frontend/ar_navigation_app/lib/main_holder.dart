@@ -23,8 +23,9 @@ class MainHolder extends StatefulWidget {
 }
 
 class _MainHolderState extends State<MainHolder> {
-  int _selectedIndex = 2; // 초기값 Home (세 번째 탭)
+  int _selectedIndex = 2; // 초기값: Home (IndexedStack index 2)
   bool _isVibrationEnabled = true;
+  bool _showBottomNav = true; // NAV바 표시 여부 제어
 
   String _destinationLabel = '';
   Position? _destinationPosition;
@@ -37,38 +38,29 @@ class _MainHolderState extends State<MainHolder> {
 
   Future<void> _loadVibrationSetting() async {
     final enabled = await AppSettingsStorage.getVibrationEnabled();
-    if (!mounted) {
-      return;
-    }
+    if (!mounted) return;
     setState(() => _isVibrationEnabled = enabled);
   }
 
-  Future<void> _toggleVibrationFromNav() async {
+  Future<void> _toggleVibration() async {
     final nextValue = !_isVibrationEnabled;
     setState(() => _isVibrationEnabled = nextValue);
     await AppSettingsStorage.setVibrationEnabled(nextValue);
 
-    // ON 전환 시 테스트 진동을 한 번 울려 사용자 체감을 즉시 제공.
     if (nextValue) {
       try {
         final hasVibrator = await Vibration.hasVibrator();
-        if (hasVibrator) {
+        if (hasVibrator == true) {
           await Vibration.vibrate(duration: 100);
         }
       } catch (_) {
-        // Unsupported device/platform: skip test vibration silently.
+        // 미지원 기기: 무시
       }
     }
 
-    if (!mounted) {
-      return;
-    }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(nextValue ? '진동이 켜졌습니다.' : '진동이 꺼졌습니다.')),
-    );
+    if (!mounted) return;
   }
 
-  // 목적지 정보 업데이트 함수
   void _updateDestination(String label, Position? position) {
     setState(() {
       _destinationLabel = label;
@@ -76,84 +68,70 @@ class _MainHolderState extends State<MainHolder> {
     });
   }
 
+  void _setShowBottomNav(bool show) {
+    setState(() => _showBottomNav = show);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      // IndexedStack은 모든 자식 위젯을 유지하지만, 
-      // 현재 index에 해당하는 위젯만 보여줍니다.
-      body: IndexedStack(
-        index: _selectedIndex,
-        children: [
-          const _SimplePage(title: 'AR 목적지'),
-          const SettingsPage(),
-          HomePage(onDestinationChanged: _updateDestination),
-          // 핵심: 현재 선택된 인덱스가 3일 때만 isActive를 true로 보냅니다.
-          OutdoorArScreen(
-            destination: _destinationLabel,
-            destinationPosition: _destinationPosition,
-            isActive: _selectedIndex == 3, 
-          ),
-        ],
-      ),
-      bottomNavigationBar: Container(
-        decoration: AppDecorations.topRoundedNav,
-        child: ClipRRect(
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-          child: BottomNavigationBar(
-            currentIndex: _selectedIndex,
-            onTap: (index) {
-              if (index == 4) {
-                _toggleVibrationFromNav();
-                return;
-              }
-              setState(() {
-                _selectedIndex = index;
-              });
-            },
-            type: BottomNavigationBarType.fixed,
-            backgroundColor: Colors.white,
-            selectedItemColor: AppColors.primary,
-            unselectedItemColor: AppColors.muted,
-            selectedLabelStyle: AppTextStyles.navSelected,
-            unselectedLabelStyle: AppTextStyles.navUnselected,
-            items: [
-              BottomNavigationBarItem(
-                icon: Icon(Icons.place_outlined),
-                activeIcon: Icon(Icons.place),
-                label: 'AR 목적지',
-              ),
-              BottomNavigationBarItem(
-                icon: Icon(Icons.settings_outlined),
-                activeIcon: Icon(Icons.settings),
-                label: '설정',
-              ),
-              BottomNavigationBarItem(
-                icon: Icon(Icons.home_outlined),
-                activeIcon: Icon(Icons.home),
-                label: 'Home',
-              ),
-              BottomNavigationBarItem(
-                icon: Icon(Icons.view_in_ar_outlined),
-                activeIcon: Icon(Icons.view_in_ar),
-                label: 'AR 둘러보기',
-              ),
-              BottomNavigationBarItem(
-                icon: Icon(
-                  _isVibrationEnabled
-                      ? Icons.vibration_rounded
-                      : Icons.do_not_disturb_on_rounded,
-                ),
-                activeIcon: Icon(
-                  _isVibrationEnabled
-                      ? Icons.vibration_rounded
-                      : Icons.do_not_disturb_on_rounded,
-                ),
-                label: _isVibrationEnabled ? '진동 ON' : '진동 OFF',
-              ),
-            ],
-          ),
+      body: SafeArea(
+        bottom: true,
+        child: IndexedStack(
+          index: _selectedIndex,
+          children: [
+            const _SimplePage(title: 'AR 목적지'),
+            const SettingsPage(),
+            HomePage(
+              onDestinationChanged: _updateDestination,
+              onShowBottomNav: _setShowBottomNav,
+            ),
+            OutdoorArScreen(
+              destination: _destinationLabel,
+              destinationPosition: _destinationPosition,
+              isActive: _selectedIndex == 3,
+            ),
+          ],
         ),
       ),
+      bottomNavigationBar: _showBottomNav && _selectedIndex != 0 && _selectedIndex != 3 ? BottomNavigationBar(
+        type: BottomNavigationBarType.fixed,
+        currentIndex: _selectedIndex,
+        onTap: (index) {
+          if (index == 4) {
+            // 진동 토글 탭
+            _toggleVibration();
+          } else {
+            setState(() => _selectedIndex = index);
+          }
+        },
+        items: [
+          const BottomNavigationBarItem(
+            icon: Icon(Icons.location_on_rounded),
+            label: 'AR 목적지',
+          ),
+          const BottomNavigationBarItem(
+            icon: Icon(Icons.settings_rounded),
+            label: '설정',
+          ),
+          const BottomNavigationBarItem(
+            icon: Icon(Icons.home_rounded),
+            label: '홈',
+          ),
+          const BottomNavigationBarItem(
+            icon: Icon(Icons.view_in_ar_rounded),
+            label: 'AR 탐색',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(
+              _isVibrationEnabled
+                  ? Icons.vibration_rounded
+                  : Icons.phone_disabled_rounded,
+            ),
+            label: _isVibrationEnabled ? '진동 ON' : '진동 OFF',
+          ),
+        ],
+      ) : null,
     );
   }
 }

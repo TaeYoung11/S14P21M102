@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'dart:async';
 import '../../css_style.dart';
-import 'subway_check_dialogs.dart';
 
 class SubwayStatusScreen extends StatefulWidget {
   const SubwayStatusScreen({super.key});
@@ -29,29 +28,6 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
       });
     });
 
-    // 10초 후 하차 알림 시뮬레이션
-    Future.delayed(const Duration(seconds: 10), () => _showArrivalAlert());
-  }
-
-  void _showArrivalAlert() {
-    // 진동 대신 스낵바나 다이얼로그로 표현
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text("곧 목적지 역에 도착합니다! (진동 알림)"))
-    );
-    
-    showDialog(
-      context: context,
-      builder: (context) => SubwayCheckDialog(
-        title: "하차 확인",
-        content: "강남역에 도착했습니다. 하차하셨나요?",
-        onConfirm: () {
-          Navigator.pop(context);
-          // 하차 후 다시 실내 AR로 전환
-          Navigator.pushNamed(context, '/loading_indoor', arguments: "출구 안내를 위해 전환 중...");
-        },
-        onCancel: () => Navigator.pop(context),
-      ),
-    );
   }
 
   @override
