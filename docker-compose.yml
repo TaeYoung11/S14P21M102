@@ -15,7 +15,8 @@ services:
     expose:
       - "8080"
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
       - AI_SERVER_URL=http://ai:8000
     depends_on:

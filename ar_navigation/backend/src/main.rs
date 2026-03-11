@@ -39,7 +39,7 @@ async fn main() -> std::io::Result<()> {
         .route("/test/kafka", web::get().to(test_kafka))
         .route("/test/kafka/consume", web::get().to(test_kafka_consume))
 
-    }).bind("127.0.0.1:8080")?.run().await
+    }).bind("0.0.0.0:8080")?.run().await
 
 }
 
