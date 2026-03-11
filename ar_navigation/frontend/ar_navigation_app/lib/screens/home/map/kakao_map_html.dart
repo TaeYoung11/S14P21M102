@@ -19,9 +19,12 @@ String buildKakaoMapHtml({
     <script>
       let map = null;
       let locationOverlay = null;
+      let locationHeadingLayer = null;
+      let locationFovLayer = null;
       let destinationOverlay = null;
       let mapInitRequested = false;
       window.__mapReady = false;
+      window.__fovVisible = false;
       const initialLat = $lat;
       const initialLng = $lng;
 
@@ -239,10 +242,66 @@ String buildKakaoMapHtml({
         }
 
         if (!locationOverlay) {
-          const dot = '<div style="width:14px;height:14px;border-radius:50%;background:#1A73E8;border:2px solid #FFFFFF;box-shadow:0 0 0 3px rgba(26,115,232,0.25);"></div>';
+          const marker = document.createElement('div');
+          marker.style.position = 'relative';
+          marker.style.width = '72px';
+          marker.style.height = '72px';
+          marker.style.pointerEvents = 'none';
+
+          const headingLayer = document.createElement('div');
+          headingLayer.style.position = 'absolute';
+          headingLayer.style.left = '50%';
+          headingLayer.style.top = '50%';
+          headingLayer.style.width = '72px';
+          headingLayer.style.height = '72px';
+          headingLayer.style.transform = 'translate(-50%, -50%) rotate(0deg)';
+          headingLayer.style.transformOrigin = '50% 50%';
+
+          const fan = document.createElement('div');
+          fan.style.position = 'absolute';
+          fan.style.left = '50%';
+          fan.style.top = '50%';
+          fan.style.width = '56px';
+          fan.style.height = '56px';
+          fan.style.borderRadius = '50%';
+          fan.style.background = 'conic-gradient(from -32deg, rgba(26,115,232,0.42) 0deg, rgba(26,115,232,0.42) 64deg, rgba(26,115,232,0) 64deg, rgba(26,115,232,0) 360deg)';
+          fan.style.transform = 'translate(-50%, -50%)';
+          fan.style.opacity = '0';
+          fan.style.transition = 'opacity 160ms ease, transform 180ms ease';
+          headingLayer.appendChild(fan);
+
+          const arrow = document.createElement('div');
+          arrow.style.position = 'absolute';
+          arrow.style.left = '50%';
+          arrow.style.top = '50%';
+          arrow.style.width = '0';
+          arrow.style.height = '0';
+          arrow.style.borderLeft = '7px solid transparent';
+          arrow.style.borderRight = '7px solid transparent';
+          arrow.style.borderBottom = '20px solid #0A66E8';
+          arrow.style.transform = 'translate(-50%, -116%)';
+          arrow.style.filter = 'drop-shadow(0 2px 3px rgba(10,102,232,0.35))';
+          headingLayer.appendChild(arrow);
+          marker.appendChild(headingLayer);
+
+          const dot = document.createElement('div');
+          dot.style.position = 'absolute';
+          dot.style.left = '50%';
+          dot.style.top = '50%';
+          dot.style.width = '14px';
+          dot.style.height = '14px';
+          dot.style.borderRadius = '50%';
+          dot.style.background = '#1A73E8';
+          dot.style.border = '2px solid #FFFFFF';
+          dot.style.boxShadow = '0 0 0 3px rgba(26,115,232,0.25)';
+          dot.style.transform = 'translate(-50%, -50%)';
+          marker.appendChild(dot);
+
+          locationHeadingLayer = headingLayer;
+          locationFovLayer = fan;
           locationOverlay = new kakao.maps.CustomOverlay({
             position: position,
-            content: dot,
+            content: marker,
             xAnchor: 0.5,
             yAnchor: 0.5,
             zIndex: 3,
@@ -253,6 +312,44 @@ String buildKakaoMapHtml({
           locationOverlay.setPosition(position);
         }
       }
+
+      window.__setHeading = function(heading) {
+        try {
+          if (!locationHeadingLayer) {
+            return;
+          }
+          const value = Number(heading);
+          if (!Number.isFinite(value)) {
+            return;
+          }
+          const normalized = ((value % 360) + 360) % 360;
+          locationHeadingLayer.style.transform = 'translate(-50%, -50%) rotate(' + normalized + 'deg)';
+        } catch (e) {
+          if (typeof MapError !== 'undefined') {
+            MapError.postMessage(String(e));
+          }
+        }
+      };
+
+      window.__setFovVisible = function(visible) {
+        try {
+          if (!locationFovLayer) {
+            return;
+          }
+          window.__fovVisible = !!visible;
+          if (window.__fovVisible) {
+            locationFovLayer.style.opacity = '1';
+            locationFovLayer.style.transform = 'translate(-50%, -50%) scale(1)';
+          } else {
+            locationFovLayer.style.opacity = '0';
+            locationFovLayer.style.transform = 'translate(-50%, -50%) scale(0.86)';
+          }
+        } catch (e) {
+          if (typeof MapError !== 'undefined') {
+            MapError.postMessage(String(e));
+          }
+        }
+      };
 
       function createOrMoveDestinationMarker(lat, lng) {
         const position = createLatLng(lat, lng);

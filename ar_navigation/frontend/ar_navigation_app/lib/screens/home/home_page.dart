@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_compass/flutter_compass.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
@@ -37,14 +39,15 @@ class _HomePageState extends State<HomePage> {
   WebViewController? _webViewController;
   bool _isMapReady = false;
   Position? _currentPosition;
-  bool _isLocating = true;
-  String? _locationError;
-  String? _nearbyPlaceLabel;
   String _startLabel = '현재 위치 확인 중...';
   // 사용자가 출발지를 직접 검색해서 선택한 뒤에는 GPS 자동 갱신으로 덮어쓰지 않는다.
   bool _isStartCustomized = false;
   String _destinationLabel = '';
   Position? _destinationPosition;
+  StreamSubscription<CompassEvent>? _compassSubscription;
+  double? _headingDegrees;
+  double? _lastHeadingSent;
+  bool _isFovMode = false;
   late final String _kakaoApiKey;
   final bool _supportsKakaoMap = !kIsWeb;
 
@@ -55,6 +58,7 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     _kakaoApiKey = dotenv.env['KAKAO_JS_KEY'] ?? '';
+    _startCompassTracking();
     if (_supportsKakaoMap && _kakaoApiKey.isNotEmpty) {
       _initializeWebMap();
     }
@@ -63,7 +67,68 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    _compassSubscription?.cancel();
     super.dispose();
+  }
+
+  void _startCompassTracking() {
+    final stream = FlutterCompass.events;
+    if (stream == null) {
+      return;
+    }
+
+    _compassSubscription = stream.listen((event) {
+      final heading = event.heading;
+      if (heading == null) {
+        return;
+      }
+
+      // Reduce tiny jitter updates to avoid noisy JS bridge calls.
+      if (_lastHeadingSent != null) {
+        final diff = (heading - _lastHeadingSent!).abs();
+        final wrappedDiff = diff > 180 ? 360 - diff : diff;
+        if (wrappedDiff < 1.5) {
+          return;
+        }
+      }
+
+      _headingDegrees = heading;
+      _syncHeadingToMap();
+    });
+  }
+
+  Future<void> _syncHeadingToMap() async {
+    if (!_isMapReady || _webViewController == null || _headingDegrees == null) {
+      return;
+    }
+
+    try {
+      final heading = _headingDegrees!;
+      _lastHeadingSent = heading;
+      await _webViewController!.runJavaScript('window.__setHeading($heading);');
+    } catch (_) {
+      // Ignore transient WebView bridge timing issues.
+    }
+  }
+
+  Future<void> _syncFovModeToMap() async {
+    if (!_isMapReady || _webViewController == null) {
+      return;
+    }
+
+    try {
+      await _webViewController!
+          .runJavaScript('window.__setFovVisible(${_isFovMode ? 'true' : 'false'});');
+    } catch (_) {
+      // Ignore transient WebView bridge timing issues.
+    }
+  }
+
+  void _toggleFovMode() {
+    setState(() {
+      _isFovMode = !_isFovMode;
+    });
+    _syncFovModeToMap();
   }
 
   // WebView 기반 카카오맵 초기화 + Flutter/JS 브릿지 채널 연결
@@ -105,18 +170,13 @@ class _HomePageState extends State<HomePage> {
           _isMapReady = true;
         });
         _moveToCurrentPosition();
+        _syncHeadingToMap();
+        _syncFovModeToMap();
       },
     );
     controller.addJavaScriptChannel(
       'MapError',
-      onMessageReceived: (_) {
-        if (!mounted) {
-          return;
-        }
-        setState(() {
-          _locationError = '지도를 불러오는 중 오류가 발생했습니다.';
-        });
-      },
+      onMessageReceived: (_) {},
     );
     controller.addJavaScriptChannel(
       'NearbyPlace',
@@ -151,17 +211,9 @@ class _HomePageState extends State<HomePage> {
   // 디바이스 GPS로 현재 위치를 가져오고 지도/텍스트를 동기화
   Future<void> _updateCurrentLocation() async {
     // 권한/서비스 상태를 확인한 뒤 단발성 현재 위치를 가져온다.
-    setState(() {
-      _isLocating = true;
-      _locationError = null;
-    });
 
     final serviceEnabled = await Geolocator.isLocationServiceEnabled();
     if (!serviceEnabled) {
-      setState(() {
-        _isLocating = false;
-        _locationError = '위치 서비스가 꺼져 있습니다.';
-      });
       return;
     }
 
@@ -172,10 +224,6 @@ class _HomePageState extends State<HomePage> {
 
     if (permission == LocationPermission.denied ||
         permission == LocationPermission.deniedForever) {
-      setState(() {
-        _isLocating = false;
-        _locationError = '위치 권한이 필요합니다.';
-      });
       return;
     }
 
@@ -192,19 +240,12 @@ class _HomePageState extends State<HomePage> {
 
       setState(() {
         _currentPosition = position;
-        _isLocating = false;
       });
 
       await _resolveNearbyPlace(position);
       await _moveToCurrentPosition();
     } catch (_) {
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _isLocating = false;
-        _locationError = '현재 위치를 가져오지 못했습니다.';
-      });
+      return;
     }
   }
 
@@ -248,9 +289,6 @@ class _HomePageState extends State<HomePage> {
       }
 
       if (places.isEmpty) {
-        setState(() {
-          _nearbyPlaceLabel = null;
-        });
         return;
       }
 
@@ -266,9 +304,6 @@ class _HomePageState extends State<HomePage> {
       final composed = buildingName ?? roadAddress ?? areaFallback;
 
       setState(() {
-        _nearbyPlaceLabel = (composed == null || composed.trim().isEmpty)
-            ? null
-            : composed;
         // 출발지를 사용자가 바꾸지 않았다면 GPS 기반 실제 위치명으로 동기화.
         if (!_isStartCustomized &&
             composed != null &&
@@ -277,12 +312,7 @@ class _HomePageState extends State<HomePage> {
         }
       });
     } catch (_) {
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _nearbyPlaceLabel = null;
-      });
+      return;
     }
   }
 
@@ -316,7 +346,6 @@ class _HomePageState extends State<HomePage> {
       }
 
       setState(() {
-        _nearbyPlaceLabel = label;
         if (!_isStartCustomized) {
           _startLabel = label;
         }
@@ -535,7 +564,8 @@ class _HomePageState extends State<HomePage> {
                 Align(
                   alignment: Alignment.bottomRight,
                   child: LocationCard(
-                    onRefresh: _updateCurrentLocation,
+                    onToggleMode: _toggleFovMode,
+                    isFovMode: _isFovMode,
                   ),
                 ),
                 const SizedBox(height: 120),

@@ -46,6 +46,7 @@ dependencies:
   flutter_background_service: ^5.1.0
   webview_flutter: ^4.13.0
   webview_flutter_android: ^4.10.5
+  flutter_compass: ^0.8.1
 
 dev_dependencies:
   flutter_test:
