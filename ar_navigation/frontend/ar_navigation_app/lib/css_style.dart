@@ -100,6 +100,16 @@ class AppTextStyles {
     color: AppColors.muted, // 혹은 Colors.grey
     fontWeight: FontWeight.normal,
   );
+    static const TextStyle white16Bold = TextStyle(
+    color: Colors.white,
+    fontSize: 16,
+    fontWeight: FontWeight.w700, // 혹은 w800
+  );
+  static const TextStyle white16Bold800 = TextStyle(
+    color: Colors.white,
+    fontSize: 16,
+    fontWeight: FontWeight.w800,
+  );
 }
 
 class AppDecorations {
@@ -107,7 +117,7 @@ class AppDecorations {
     borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
     boxShadow: [
       BoxShadow(
-        color: Colors.black.withValues(alpha: 0.08),
+        color: Colors.black.withOpacity(0.08), // 변경
         blurRadius: 16,
         offset: const Offset(0, -2),
       ),
@@ -115,11 +125,11 @@ class AppDecorations {
   );
 
   static BoxDecoration card({double radius = 16}) => BoxDecoration(
-    color: AppColors.cardBg.withValues(alpha: 0.96),
+    color: AppColors.cardBg.withOpacity(0.96), // 변경
     borderRadius: BorderRadius.circular(radius),
     boxShadow: [
       BoxShadow(
-        color: Colors.black.withValues(alpha: 0.08),
+        color: Colors.black.withOpacity(0.08), // 변경
         blurRadius: 12,
         offset: const Offset(0, 4),
       ),
