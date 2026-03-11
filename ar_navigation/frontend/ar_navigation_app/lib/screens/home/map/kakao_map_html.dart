@@ -19,6 +19,7 @@ String buildKakaoMapHtml({
     <script>
       let map = null;
       let locationOverlay = null;
+      // headingLayer: 회전하는 화살표/부채꼴 컨테이너, fovLayer: 표시 on/off 대상.
       let locationHeadingLayer = null;
       let locationFovLayer = null;
       let destinationOverlay = null;
@@ -242,6 +243,7 @@ String buildKakaoMapHtml({
         }
 
         if (!locationOverlay) {
+          // 마커는 "중심 점" + "회전 레이어(화살표/부채꼴)"로 구성한다.
           const marker = document.createElement('div');
           marker.style.position = 'relative';
           marker.style.width = '72px';
@@ -257,6 +259,7 @@ String buildKakaoMapHtml({
           headingLayer.style.transform = 'translate(-50%, -50%) rotate(0deg)';
           headingLayer.style.transformOrigin = '50% 50%';
 
+          // FOV는 회전 레이어 내부에 두어 heading 변화 시 함께 회전한다.
           const fan = document.createElement('div');
           fan.style.position = 'absolute';
           fan.style.left = '50%';
@@ -322,6 +325,7 @@ String buildKakaoMapHtml({
           if (!Number.isFinite(value)) {
             return;
           }
+          // 지도는 회전하지 않고 마커 레이어만 회전시켜 시선 방향을 표시한다.
           const normalized = ((value % 360) + 360) % 360;
           locationHeadingLayer.style.transform = 'translate(-50%, -50%) rotate(' + normalized + 'deg)';
         } catch (e) {
@@ -337,6 +341,7 @@ String buildKakaoMapHtml({
             return;
           }
           window.__fovVisible = !!visible;
+          // 모드 OFF 시에도 화살표는 유지하고 부채꼴만 숨긴다.
           if (window.__fovVisible) {
             locationFovLayer.style.opacity = '1';
             locationFovLayer.style.transform = 'translate(-50%, -50%) scale(1)';

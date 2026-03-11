@@ -18,6 +18,7 @@ class LocationCard extends StatefulWidget {
 class _LocationCardState extends State<LocationCard>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
+  // 탭 피드백용 확대 애니메이션(짧게 커졌다가 복귀).
   late final Animation<double> _scale;
 
   @override
@@ -39,12 +40,14 @@ class _LocationCardState extends State<LocationCard>
   }
 
   void _handleTap() {
+    // 시야 표시 모드 전환과 버튼 클릭 피드백을 동시에 처리한다.
     _controller.forward().then((_) => _controller.reverse());
     widget.onToggleMode();
   }
 
   @override
   Widget build(BuildContext context) {
+    // 활성 모드에서는 색/아이콘을 변경해 상태를 즉시 인지하도록 한다.
     final isActive = widget.isFovMode;
     return SizedBox(
       width: 54,

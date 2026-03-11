@@ -44,9 +44,11 @@ class _HomePageState extends State<HomePage> {
   bool _isStartCustomized = false;
   String _destinationLabel = '';
   Position? _destinationPosition;
+  // 나침반 스트림과 마지막 반영 각도를 별도로 관리해 브리지 호출량을 줄인다.
   StreamSubscription<CompassEvent>? _compassSubscription;
   double? _headingDegrees;
   double? _lastHeadingSent;
+  // true일 때 지도 오버레이에 시야각(부채꼴)을 노출한다.
   bool _isFovMode = false;
   late final String _kakaoApiKey;
   final bool _supportsKakaoMap = !kIsWeb;
@@ -83,7 +85,7 @@ class _HomePageState extends State<HomePage> {
         return;
       }
 
-      // Reduce tiny jitter updates to avoid noisy JS bridge calls.
+      // 1~2도 미세 흔들림은 무시해 UI 떨림과 브리지 부하를 줄인다.
       if (_lastHeadingSent != null) {
         final diff = (heading - _lastHeadingSent!).abs();
         final wrappedDiff = diff > 180 ? 360 - diff : diff;
@@ -105,6 +107,7 @@ class _HomePageState extends State<HomePage> {
     try {
       final heading = _headingDegrees!;
       _lastHeadingSent = heading;
+      // 지도는 고정(정북향)하고 현재 위치 오버레이만 회전시킨다.
       await _webViewController!.runJavaScript('window.__setHeading($heading);');
     } catch (_) {
       // Ignore transient WebView bridge timing issues.
@@ -117,6 +120,7 @@ class _HomePageState extends State<HomePage> {
     }
 
     try {
+      // JS에서 부채꼴 표시/숨김만 토글하고 마커 회전은 계속 유지한다.
       await _webViewController!
           .runJavaScript('window.__setFovVisible(${_isFovMode ? 'true' : 'false'});');
     } catch (_) {
@@ -128,6 +132,7 @@ class _HomePageState extends State<HomePage> {
     setState(() {
       _isFovMode = !_isFovMode;
     });
+    // 버튼 상태 변경을 즉시 지도 오버레이 상태와 동기화한다.
     _syncFovModeToMap();
   }
 
@@ -169,6 +174,7 @@ class _HomePageState extends State<HomePage> {
         setState(() {
           _isMapReady = true;
         });
+        // 맵이 준비되는 시점에 위치/방향/FOV 상태를 한 번에 초기 동기화한다.
         _moveToCurrentPosition();
         _syncHeadingToMap();
         _syncFovModeToMap();
