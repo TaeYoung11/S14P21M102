@@ -67,12 +67,11 @@ class RouteDetailScreen extends StatelessWidget {
             ),
           ),
 
-          // 에러 지점: 하단 고정 버튼부
           Align(
             alignment: Alignment.bottomCenter,
             child: Container(
               padding: const EdgeInsets.all(20),
-              decoration: const BoxDecoration( // const 추가 가능
+              decoration: const BoxDecoration(
                 color: Colors.white,
                 boxShadow: [
                   BoxShadow(color: Colors.black12, blurRadius: 10, offset: Offset(0, -5))
@@ -91,9 +90,9 @@ class RouteDetailScreen extends StatelessWidget {
                   minimumSize: const Size(double.infinity, 56),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                 ),
-                child: Row( // Row 앞의 const를 제거했습니다.
+                child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
-                  children: [ // const 제거
+                  children: [
                     const Icon(Icons.view_in_ar, color: Colors.white),
                     const SizedBox(width: 10),
                     const Text(

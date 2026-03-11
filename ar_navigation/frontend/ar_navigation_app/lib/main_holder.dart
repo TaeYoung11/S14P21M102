@@ -7,7 +7,7 @@ import 'screens/home/home_page.dart';
 import 'screens/settings/settings_page.dart';
 
 // -----------------------------------------------------------------
-// 1. 메인 화면 틀 (하단 탭바 및 화면 전환)
+// 메인 화면 틀 (하단 탭바 및 화면 전환)
 // -----------------------------------------------------------------
 class MainHolder extends StatefulWidget {
   final bool isPreview;
@@ -100,7 +100,7 @@ class _MainHolderState extends State<MainHolder> {
 }
 
 // -----------------------------------------------------------------
-// 2. 미구현 탭 임시 화면
+// 미구현 탭 임시 화면
 // -----------------------------------------------------------------
 class _SimplePage extends StatelessWidget {
   const _SimplePage({required this.title});
