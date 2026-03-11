@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:vibration/vibration.dart';
 
+import 'app_settings.dart';
 import 'css_style.dart';
 import 'screens/ar/outdoor_ar_screen.dart';
 import 'screens/home/home_page.dart';
@@ -22,9 +24,49 @@ class MainHolder extends StatefulWidget {
 
 class _MainHolderState extends State<MainHolder> {
   int _selectedIndex = 2; // 초기값 Home (세 번째 탭)
+  bool _isVibrationEnabled = true;
 
   String _destinationLabel = '';
   Position? _destinationPosition;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadVibrationSetting();
+  }
+
+  Future<void> _loadVibrationSetting() async {
+    final enabled = await AppSettingsStorage.getVibrationEnabled();
+    if (!mounted) {
+      return;
+    }
+    setState(() => _isVibrationEnabled = enabled);
+  }
+
+  Future<void> _toggleVibrationFromNav() async {
+    final nextValue = !_isVibrationEnabled;
+    setState(() => _isVibrationEnabled = nextValue);
+    await AppSettingsStorage.setVibrationEnabled(nextValue);
+
+    // ON 전환 시 테스트 진동을 한 번 울려 사용자 체감을 즉시 제공.
+    if (nextValue) {
+      try {
+        final hasVibrator = await Vibration.hasVibrator();
+        if (hasVibrator) {
+          await Vibration.vibrate(duration: 100);
+        }
+      } catch (_) {
+        // Unsupported device/platform: skip test vibration silently.
+      }
+    }
+
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(nextValue ? '진동이 켜졌습니다.' : '진동이 꺼졌습니다.')),
+    );
+  }
 
   // 목적지 정보 업데이트 함수
   void _updateDestination(String label, Position? position) {
@@ -60,6 +102,10 @@ class _MainHolderState extends State<MainHolder> {
           child: BottomNavigationBar(
             currentIndex: _selectedIndex,
             onTap: (index) {
+              if (index == 4) {
+                _toggleVibrationFromNav();
+                return;
+              }
               setState(() {
                 _selectedIndex = index;
               });
@@ -70,7 +116,7 @@ class _MainHolderState extends State<MainHolder> {
             unselectedItemColor: AppColors.muted,
             selectedLabelStyle: AppTextStyles.navSelected,
             unselectedLabelStyle: AppTextStyles.navUnselected,
-            items: const [
+            items: [
               BottomNavigationBarItem(
                 icon: Icon(Icons.place_outlined),
                 activeIcon: Icon(Icons.place),
@@ -90,6 +136,19 @@ class _MainHolderState extends State<MainHolder> {
                 icon: Icon(Icons.view_in_ar_outlined),
                 activeIcon: Icon(Icons.view_in_ar),
                 label: 'AR 둘러보기',
+              ),
+              BottomNavigationBarItem(
+                icon: Icon(
+                  _isVibrationEnabled
+                      ? Icons.vibration_rounded
+                      : Icons.do_not_disturb_on_rounded,
+                ),
+                activeIcon: Icon(
+                  _isVibrationEnabled
+                      ? Icons.vibration_rounded
+                      : Icons.do_not_disturb_on_rounded,
+                ),
+                label: _isVibrationEnabled ? '진동 ON' : '진동 OFF',
               ),
             ],
           ),

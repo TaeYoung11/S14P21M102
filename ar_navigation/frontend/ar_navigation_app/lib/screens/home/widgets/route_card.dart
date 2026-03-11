@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../../../css_style.dart';
 
 class RouteCard extends StatelessWidget {
   const RouteCard({

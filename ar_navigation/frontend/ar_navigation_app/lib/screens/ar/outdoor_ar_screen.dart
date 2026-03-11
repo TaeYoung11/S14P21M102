@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:webview_flutter/webview_flutter.dart';
-import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:camera/camera.dart';
@@ -256,14 +255,20 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
         children: [
           GestureDetector(
             onTap: () => Navigator.maybePop(context),
-            child: CircleAvatar(backgroundColor: Colors.white.withOpacity(0.8), child: const Icon(Icons.arrow_back, color: Colors.black)),
+            child: CircleAvatar(
+              backgroundColor: Colors.white.withValues(alpha: 0.8),
+              child: const Icon(Icons.arrow_back, color: Colors.black),
+            ),
           ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
             decoration: AppDecorations.arBadge,
             child: Text(widget.destination ?? "목적지 안내", style: AppTextStyles.white16),
           ),
-          CircleAvatar(backgroundColor: Colors.white.withOpacity(0.8), child: const Icon(Icons.settings, color: Colors.black)),
+          CircleAvatar(
+            backgroundColor: Colors.white.withValues(alpha: 0.8),
+            child: const Icon(Icons.settings, color: Colors.black),
+          ),
         ],
       ),
     );
@@ -274,7 +279,11 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.navigation, size: 100, color: Colors.blueAccent.withOpacity(0.7)),
+          Icon(
+            Icons.navigation,
+            size: 100,
+            color: Colors.blueAccent.withValues(alpha: 0.7),
+          ),
           const Text("150m 앞 목적지", style: AppTextStyles.white20Bold),
         ],
       ),
@@ -322,7 +331,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
 
   Widget _buildGpsWeakOverlay() {
     return Container(
-      color: Colors.black.withOpacity(0.6),
+      color: Colors.black.withValues(alpha: 0.6),
       child: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
