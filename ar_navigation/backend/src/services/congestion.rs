@@ -75,10 +75,7 @@ impl CongestionService{
             .send()
             .await?;
 
-        println!("AI 서버 상태: {}", response.status());
-
         let result = response.json::<CongestionResponse>().await?;
-        println!("혼잡도: {}% ({})", result.congestion, result.grade);
 
         Ok(result)
 

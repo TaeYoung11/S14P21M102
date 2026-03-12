@@ -38,10 +38,7 @@ impl KakaoService {
             .send()
             .await?;
 
-        println!("상태 코드: {}", response.status());
-
         let text = response.text().await?;
-        println!("응답: {}", text);
 
         let json: serde_json::Value = serde_json::from_str(&text)
             .unwrap_or(serde_json::json!({"error": "파싱 실패"}));

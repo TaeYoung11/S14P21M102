@@ -1,4 +1,3 @@
-// services/seoul.rs
 use chrono::{DateTime, Local, NaiveDateTime};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
@@ -13,10 +12,11 @@ pub const TOPIC_TRAIN_LOCATION: &str = "subway-train-location";
 pub const TOPIC_ARRIVAL_INFO:   &str = "subway-arrival-info";
 
 const TARGET_LINES:           &[&str] = &["2호선"];
+const TARGET_STATIONS:        &[&str] = &["역삼", "강남"];
 const POSITION_INTERVAL_SECS: u64    = 30;
 const ARRIVAL_INTERVAL_SECS:  u64    = 30;
 
-// 원본 API 응답 구조체 
+// 원본 api 응답
 
 #[derive(Debug, Deserialize)]
 struct TrainPositionResponse {
@@ -93,37 +93,37 @@ struct SeoulApiError {
     pub message: Option<String>,
 }
 
-//  클라이언트 응답 구조체 
+// 클라이언트 Response
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct TrainPositionResult {
-    pub subway_id:    String,
-    pub train_no:     String,
-    pub statn_nm:     String,
-    pub train_status: u8,
-    pub updn_line:    u8,
-    pub bstatn_nm:    String,
-    pub is_express:   bool,
-    pub is_last:      bool,
+    pub subway_id:     String,
+    pub train_no:      String,
+    pub statn_nm:      String,
+    pub train_status:  u8,
+    pub updn_line:     u8,
+    pub bstatn_nm:     String,
+    pub is_express:    bool,
+    pub is_last:       bool,
     pub delay_seconds: i64,
-    pub recptn_dt:    String,
+    pub recptn_dt:     String,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct ArrivalInfoResult {
-    pub subway_id:    String,
-    pub updn_line:    String,
+    pub subway_id:     String,
+    pub updn_line:     String,
     pub train_line_nm: String,
-    pub bstatn_nm:    String,
-    pub barvl_dt:     i64,
-    pub arvl_msg2:    String,
-    pub arvl_cd:      String,
-    pub is_express:   bool,
+    pub bstatn_nm:     String,
+    pub barvl_dt:      i64,
+    pub arvl_msg2:     String,
+    pub arvl_cd:       String,
+    pub is_express:    bool,
     pub delay_seconds: i64,
-    pub recptn_dt:    String,
+    pub recptn_dt:     String,
 }
 
-//  SeoulService 
+// Service
 
 #[derive(Clone)]
 pub struct SeoulService {
@@ -176,16 +176,16 @@ impl SeoulService {
             .map(|t| {
                 let delay = calc_delay_seconds(&t.recptn_dt, &now);
                 TrainPositionResult {
-                    subway_id:    t.subway_id,
-                    train_no:     t.train_no,
-                    statn_nm:     t.statn_nm,
-                    train_status: t.train_status.parse::<u8>().unwrap_or(3),
-                    updn_line:    t.updn_line.parse::<u8>().unwrap_or(0),
-                    bstatn_nm:    t.bstatn_nm.unwrap_or_default(),
-                    is_express:   t.direct_at.as_deref() == Some("1"),
-                    is_last:      t.lstcar_at.as_deref() == Some("1"),
+                    subway_id:     t.subway_id,
+                    train_no:      t.train_no,
+                    statn_nm:      t.statn_nm,
+                    train_status:  t.train_status.parse::<u8>().unwrap_or(3),
+                    updn_line:     t.updn_line.parse::<u8>().unwrap_or(0),
+                    bstatn_nm:     t.bstatn_nm.unwrap_or_default(),
+                    is_express:    t.direct_at.as_deref() == Some("1"),
+                    is_last:       t.lstcar_at.as_deref() == Some("1"),
                     delay_seconds: delay,
-                    recptn_dt:    t.recptn_dt,
+                    recptn_dt:     t.recptn_dt,
                 }
             })
             .collect();
@@ -248,42 +248,31 @@ impl SeoulService {
     }
 }
 
-//  Kafka 프로듀서 
+// 카프카 프로듀서
 
 pub async fn run_subway_producer(service: SeoulService, producer: KafkaProducer) {
-
     println!("[Seoul] 지하철 실시간 Kafka 프로듀서 시작");
 
     let mut location_interval = time::interval(Duration::from_secs(POSITION_INTERVAL_SECS));
     let mut arrival_interval  = time::interval(Duration::from_secs(ARRIVAL_INTERVAL_SECS));
 
     loop {
-
         tokio::select! {
-
             _ = location_interval.tick() => {
                 produce_train_location(&service, &producer).await;
             }
             _ = arrival_interval.tick() => {
                 produce_arrival_info(&service, &producer).await;
             }
-
         }
-
     }
-
 }
 
 async fn produce_train_location(service: &SeoulService, producer: &KafkaProducer) {
-
     for line in TARGET_LINES {
-
         match service.get_train_position(line).await {
-
             Ok(data) => {
-                
                 match serde_json::to_string(&data) {
-                    
                     Ok(payload) => {
                         match producer.send_to_topic(TOPIC_TRAIN_LOCATION, line, &payload).await {
                             Ok(_)  => println!("[Seoul] 열차 위치 전송 완료: {} ({} 건)", line, data.len()),
@@ -291,62 +280,41 @@ async fn produce_train_location(service: &SeoulService, producer: &KafkaProducer
                         }
                     }
                     Err(e) => eprintln!("[Seoul] 직렬화 실패 ({}): {}", line, e),
-                
                 }
-
             }
-
             Err(e) => eprintln!("[Seoul] 열차 위치 조회 실패 ({}): {}", line, e),
         }
-
     }
-
 }
 
 async fn produce_arrival_info(service: &SeoulService, producer: &KafkaProducer) {
-
-    let stations = ["역삼", "강남"];
-    for station in &stations {
-
+    for station in TARGET_STATIONS {
         match service.get_arrival_info(station).await {
-
             Ok(data) => {
-
                 match serde_json::to_string(&data) {
-
                     Ok(payload) => {
-
                         match producer.send_to_topic(TOPIC_ARRIVAL_INFO, station, &payload).await {
                             Ok(_)  => println!("[Seoul] 도착정보 전송 완료: {} ({} 건)", station, data.len()),
                             Err(e) => eprintln!("[Seoul] Kafka 전송 실패 ({}): {}", station, e),
                         }
-
                     }
-
                     Err(e) => eprintln!("[Seoul] 직렬화 실패 ({}): {}", station, e),
                 }
-
             }
-            
             Err(e) => eprintln!("[Seoul] 도착정보 조회 실패 ({}): {}", station, e),
-        
         }
-    
     }
-
 }
 
-// Helper
+// 헬퍼 함수
 
 fn calc_delay_seconds(recptn_dt: &str, now: &DateTime<Local>) -> i64 {
-
     NaiveDateTime::parse_from_str(recptn_dt, "%Y-%m-%d %H:%M:%S")
-        .map(|naive: NaiveDateTime| {
-            
+        .map(|naive| {
             let recptn = naive.and_local_timezone(Local).earliest();
             recptn
                 .map(|t: DateTime<Local>| (now.timestamp() - t.timestamp()).max(0))
                 .unwrap_or(0)
-        }).unwrap_or(0)
-
+        })
+        .unwrap_or(0)
 }

@@ -1,8 +1,8 @@
-use actix_web::{get, web, HttpResponse};
+use actix_web::{web, HttpResponse};
 use serde::{Deserialize, Serialize};
 use crate::AppState;
 use crate::services::seoul::{
-    ArrivalInfoResult, SeoulService, TrainPositionResult,
+    ArrivalInfoResult, TrainPositionResult,
     TOPIC_ARRIVAL_INFO, TOPIC_TRAIN_LOCATION,
 };
 
@@ -25,10 +25,13 @@ pub struct StationQuery{
 }
 
 #[derive(Deserialize)]
-pub struct BusStationQuery {
+pub struct BusArrivalQuery {
+    pub station_id: String, 
+}
 
-    pub station_id: String,
-
+#[derive(Deserialize)]
+pub struct BusLocationQuery {
+    pub bus_id: String, 
 }
 
 // 응답 래퍼
@@ -139,16 +142,15 @@ pub async fn get_arrival_info(
     }
 }
 
-// 실시간 버스 도착 정보
-pub async fn get_bus_realtime(
-    query: web::Query<BusStationQuery>,
+pub async fn get_bus_arrival(
+    query: web::Query<BusArrivalQuery>,
     state: web::Data<AppState>,
 ) -> HttpResponse {
-    let cache_key = format!("bus-realtime-location:{}", query.station_id);
 
-    // Valkey 캐시 조회
+    let cache_key = format!("bus-arrival-info:{}", query.station_id);
+
     if let Ok(Some(cached)) = state.cache.get_realtime(&cache_key).await {
-        
+
         return HttpResponse::Ok().json(serde_json::json!({
             "source": "cache",
             "data": serde_json::from_str::<serde_json::Value>(&cached)
@@ -157,11 +159,10 @@ pub async fn get_bus_realtime(
 
     }
 
-    // ODSay 실시간 버스 도착 조회
-    match state.odsay.get_bus_realtime(&query.station_id).await {
-        
+    match state.odsay.get_bus_arrival(&query.station_id).await {
+
         Ok(data) => {
-            
+
             if let Ok(json) = serde_json::to_string(&data) {
                 let _ = state.cache.set_realtime(&cache_key, &json).await;
             }
@@ -173,14 +174,56 @@ pub async fn get_bus_realtime(
         }
         Err(e) => {
 
-            eprintln!("버스 실시간 조회 실패: {}", e);
+            eprintln!("버스 도착 예정 조회 실패: {}", e);
             HttpResponse::ServiceUnavailable().json(serde_json::json!({
-                "error": "실시간 버스 조회 실패",
+                "error": "버스 도착 예정 조회 실패",
                 "detail": e.to_string()
             }))
 
         }
-    
+
+    }
+
+}
+
+pub async fn get_bus_location(
+    query: web::Query<BusLocationQuery>,
+    state: web::Data<AppState>,
+) -> HttpResponse {
+
+    let cache_key = format!("bus-realtime-location:{}", query.bus_id);
+
+    if let Ok(Some(cached)) = state.cache.get_realtime(&cache_key).await {
+
+        return HttpResponse::Ok().json(serde_json::json!({
+            "source": "cache",
+            "data": serde_json::from_str::<serde_json::Value>(&cached)
+                .unwrap_or(serde_json::Value::Null)
+        }));
+
+    }
+
+    match state.odsay.get_bus_realtime(&query.bus_id).await {
+
+        Ok(data) => {
+            if let Ok(json) = serde_json::to_string(&data) {
+                let _ = state.cache.set_realtime(&cache_key, &json).await;
+            }
+            HttpResponse::Ok().json(serde_json::json!({
+                "source": "api",
+                "data": data
+            }))
+        }
+        Err(e) => {
+            
+            eprintln!("버스 위치 조회 실패: {}", e);
+            HttpResponse::ServiceUnavailable().json(serde_json::json!({
+                "error": "버스 위치 조회 실패",
+                "detail": e.to_string()
+            }))
+
+        }
+
     }
 
 }

@@ -27,42 +27,6 @@ impl KafkaProducer {
 
     }
 
-    pub async fn send_bus_location(
-        &self,
-        route_id: &str,
-        payload: &str,
-    ) -> Result<(), String> {
-
-        let record = FutureRecord::to("bus-location")
-            .key(route_id)
-            .payload(payload);
-
-        self.producer
-            .send(record, Duration::from_secs(5))
-            .await
-            .map(|_| ())
-            .map_err(|(e, _)| format!("Kafka 전송 실패: {}", e))
-
-    }
-
-    pub async fn send_subway_location(
-        &self,
-        station_id: &str,
-        payload: &str,
-    ) -> Result<(), String> {
-
-        let record = FutureRecord::to("subway-location")
-            .key(station_id)
-            .payload(payload);
-
-        self.producer
-            .send(record, Duration::from_secs(5))
-            .await
-            .map(|_| ())
-            .map_err(|(e, _)| format!("Kafka 전송 실패: {}", e))
-
-    }
-
     pub async fn send_to_topic(
         &self,
         topic: &str,
@@ -81,7 +45,6 @@ impl KafkaProducer {
             .map_err(|(e, _)| format!("Kafka 전송 실패: {}", e))
 
     }
-
 
 }
 

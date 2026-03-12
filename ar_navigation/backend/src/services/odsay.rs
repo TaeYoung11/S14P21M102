@@ -3,11 +3,6 @@ use serde::{Deserialize, Serialize};
 use urlencoding::encode;
 
 #[derive(Debug, Serialize, Deserialize)]
-pub struct RouteResponse {
-    pub result: serde_json::Value,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
 pub struct FareInfo {
     pub total_fare: i64,
     pub total_transfer_count: i64,
@@ -76,6 +71,7 @@ pub struct SegmentDetail {
     pub end_exit_x: Option<f64>,    // 지하철 도착 출구 좌표
     pub end_exit_y: Option<f64>,
     pub station_id: Option<i64>,    // 지하철/버스 정류장 ID (실시간 조회용)
+    pub bus_id: Option<i64>,
 }
 
 /// 경유 정류장/역 좌표 (AR waypoint)
@@ -191,6 +187,13 @@ impl OdsayService {
                 _ => None,
             };
 
+            let bus_id = if traffic_type == 2 {
+                sp["lane"][0]["busID"].as_i64()
+            } 
+            else {
+                None
+            };
+
             // 경유 정류장/역 파싱 (AR waypoint)
             let stations = sp["passStopList"]["stations"]
                 .as_array()
@@ -227,6 +230,7 @@ impl OdsayService {
                 end_exit_x: sp["endExitX"].as_f64(),
                 end_exit_y: sp["endExitY"].as_f64(),
                 station_id: sp["startID"].as_i64(),
+                bus_id,
             }
         }).collect();
 
@@ -258,10 +262,10 @@ impl OdsayService {
 
     }
 
-    pub async fn get_subway_realtime(
+    pub async fn get_bus_arrival(
         &self,
         station_id: &str,
-    ) -> Result<serde_json::Value, reqwest::Error> {
+    ) -> Result<serde_json::Value, reqwest::Error>{
 
         let encoded_key = encode(&self.api_key).to_string();
         let url = format!(
@@ -269,36 +273,25 @@ impl OdsayService {
             station_id, encoded_key
         );
 
-        let response = self.client
-            .get(&url)
-            .send()
-            .await?
-            .json::<serde_json::Value>()
-            .await?;
-
-        Ok(response)
+        self.client.get(&url).send().await?.json::<serde_json::Value>().await
 
     }
 
     pub async fn get_bus_realtime(
         &self,
-        station_id: &str,
+        bus_id: &str,
     ) -> Result<serde_json::Value, reqwest::Error> {
 
         let encoded_key = encode(&self.api_key).to_string();
+        
         let url = format!(
+        
             "https://api.odsay.com/v1/api/realtimeRoute?busID={}&apiKey={}",
-            station_id, encoded_key
+            bus_id, encoded_key
+        
         );
 
-        let response = self.client
-            .get(&url)
-            .send()
-            .await?
-            .json::<serde_json::Value>()
-            .await?;
-
-        Ok(response)
+        self.client.get(&url).send().await?.json::<serde_json::Value>().await
 
     }
 
