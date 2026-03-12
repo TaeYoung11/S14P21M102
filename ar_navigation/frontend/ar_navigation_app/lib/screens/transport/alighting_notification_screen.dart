@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:vibration/vibration.dart';
+import '../../app_settings.dart';
 import '../../css_style.dart';
 import '../../router.dart';
 
@@ -20,11 +21,12 @@ class AlightingNotificationScreen extends StatefulWidget {
 class _AlightingNotificationScreenState extends State<AlightingNotificationScreen> with SingleTickerProviderStateMixin {
   late AnimationController _controller;
   late Animation<double> _scaleAnimation;
+  bool _isVibrationEnabled = true;
 
   @override
   void initState() {
     super.initState();
-    _triggerVibration(); // 알림 발생 시 진동 시작
+    _checkVibrationAndTrigger(); // 설정 확인 후 진동 시작
     
     // 알림 아이콘 애니메이션 설정
     _controller = AnimationController(
@@ -37,6 +39,14 @@ class _AlightingNotificationScreenState extends State<AlightingNotificationScree
     );
   }
 
+  /// 설정된 진동 여부를 확인하고 진동을 발생시킵니다.
+  Future<void> _checkVibrationAndTrigger() async {
+    _isVibrationEnabled = await AppSettingsStorage.getVibrationEnabled();
+    if (_isVibrationEnabled) {
+      await _triggerVibration();
+    }
+  }
+
   /// 기기 진동 발생 로직
   Future<void> _triggerVibration() async {
     if (await Vibration.hasVibrator() ?? false) {
@@ -47,7 +57,9 @@ class _AlightingNotificationScreenState extends State<AlightingNotificationScree
   @override
   void dispose() {
     _controller.dispose();
-    Vibration.cancel();
+    if (_isVibrationEnabled) {
+      Vibration.cancel();
+    }
     super.dispose();
   }
 
