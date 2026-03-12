@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:camera/camera.dart';
+import 'package:flutter_compass/flutter_compass.dart';
 
 import '../../css_style.dart'; 
 import '../transport/subway_check_dialogs.dart';
@@ -38,20 +41,57 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
   bool _cameraPermissionDenied = false;
   bool _isInitializing = false;
 
+  // 나침반 관련 상태
+  StreamSubscription<CompassEvent>? _compassSubscription;
+  double? _headingDegrees;
+  double? _lastHeadingSent;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _initializeMiniMap();
     _startLocationTracking();
+    _startCompassTracking();
     if (widget.isActive) _prepareCamera();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _compassSubscription?.cancel();
     _stopCamera(); 
     super.dispose();
+  }
+
+  /// 실시간 나침반(방향) 추적 시작
+  void _startCompassTracking() {
+    final stream = FlutterCompass.events;
+    if (stream == null) return;
+
+    _compassSubscription = stream.listen((event) {
+      final heading = event.heading;
+      if (heading == null || !mounted) return;
+
+      // 미세한 변화(1.5도 미만)는 무시하여 성능 및 UI 떨림 최적화
+      if (_lastHeadingSent != null) {
+        final diff = (heading - _lastHeadingSent!).abs();
+        final wrappedDiff = diff > 180 ? 360 - diff : diff;
+        if (wrappedDiff < 1.5) return;
+      }
+
+      setState(() {
+        _headingDegrees = heading;
+      });
+      _updateHeading();
+    });
+  }
+
+  /// 미니맵의 현재 위치 마커 방향(나침반) 동기화
+  Future<void> _updateHeading() async {
+    if (!_isMapReady || _miniMapController == null || _headingDegrees == null) return;
+    _lastHeadingSent = _headingDegrees;
+    await _miniMapController!.runJavaScript('updateHeading($_headingDegrees);');
   }
 
   /// 앱 상태 변화에 따른 카메라 자원 관리 (백그라운드 진입 시 해제)
@@ -80,7 +120,6 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
     
     try {
       _isInitializing = true;
-      await Future.delayed(const Duration(milliseconds: 150));
       
       if (!mounted) return;
 
@@ -89,7 +128,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
 
       _cameraController = CameraController(
         cameras.first, 
-        ResolutionPreset.high, 
+        ResolutionPreset.max, 
         enableAudio: false,
         imageFormatGroup: ImageFormatGroup.bgra8888, // Android 성능 최적화 포맷
       );
@@ -101,7 +140,6 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
         await _cameraController!.setFlashMode(FlashMode.off);
         await _cameraController!.setExposureMode(ExposureMode.auto);
         await _cameraController!.setFocusMode(FocusMode.auto);
-        await Future.delayed(const Duration(milliseconds: 50));
 
         if (!mounted) return;
 
@@ -188,24 +226,84 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
     <script type="text/javascript" src="https://dapi.kakao.com/v2/maps/sdk.js?autoload=false&appkey=$apiKey"></script>
     <style>
       html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; }
-      #center-marker { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -100%); z-index: 20; pointer-events: none; }
     </style>
   </head>
   <body>
     <div id="map"></div>
-    <div id="center-marker"><img src="https://t1.daumcdn.net/localimg/localimages/07/mapapidoc/markerStar.png" width="30" /></div>
     <script>
       let map = null;
+      let locationOverlay = null;
+      let headingLayer = null;
+
       function initMap() {
         const container = document.getElementById('map');
         const options = { center: new kakao.maps.LatLng(37.5013, 127.0396), level: 3, draggable: false, zoomable: false };
         map = new kakao.maps.Map(container, options);
+
+        const marker = document.createElement('div');
+        marker.style.position = 'relative';
+        marker.style.width = '40px';
+        marker.style.height = '40px';
+        marker.style.pointerEvents = 'none';
+
+        headingLayer = document.createElement('div');
+        headingLayer.style.position = 'absolute';
+        headingLayer.style.left = '50%';
+        headingLayer.style.top = '50%';
+        headingLayer.style.width = '40px';
+        headingLayer.style.height = '40px';
+        headingLayer.style.transform = 'translate(-50%, -50%) rotate(0deg)';
+        headingLayer.style.transformOrigin = '50% 50%';
+
+        const arrow = document.createElement('div');
+        arrow.style.position = 'absolute';
+        arrow.style.left = '50%';
+        arrow.style.top = '50%';
+        arrow.style.width = '0';
+        arrow.style.height = '0';
+        arrow.style.borderLeft = '5px solid transparent';
+        arrow.style.borderRight = '5px solid transparent';
+        arrow.style.borderBottom = '15px solid #0A66E8';
+        arrow.style.transform = 'translate(-50%, -110%)';
+        headingLayer.appendChild(arrow);
+        marker.appendChild(headingLayer);
+
+        const dot = document.createElement('div');
+        dot.style.position = 'absolute';
+        dot.style.left = '50%';
+        dot.style.top = '50%';
+        dot.style.width = '10px';
+        dot.style.height = '10px';
+        dot.style.borderRadius = '50%';
+        dot.style.background = '#1A73E8';
+        dot.style.border = '2px solid #FFFFFF';
+        dot.style.boxShadow = '0 0 0 2px rgba(26,115,232,0.25)';
+        dot.style.transform = 'translate(-50%, -50%)';
+        marker.appendChild(dot);
+
+        locationOverlay = new kakao.maps.CustomOverlay({
+          position: map.getCenter(),
+          content: marker,
+          xAnchor: 0.5,
+          yAnchor: 0.5,
+          zIndex: 3
+        });
+        locationOverlay.setMap(map);
       }
+
       function updateLocation(lat, lng) {
-        if (!map) return;
+        if (!map || !locationOverlay) return;
         const newPos = new kakao.maps.LatLng(lat, lng);
         map.setCenter(newPos);
+        locationOverlay.setPosition(newPos);
       }
+
+      function updateHeading(heading) {
+        if (!headingLayer) return;
+        const normalized = ((heading % 360) + 360) % 360;
+        headingLayer.style.transform = 'translate(-50%, -50%) rotate(' + normalized + 'deg)';
+      }
+
       kakao.maps.load(() => { initMap(); });
     </script>
   </body>
@@ -216,6 +314,9 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
   Future<void> _updateMarkerPosition() async {
     if (!_isMapReady || _miniMapController == null || _currentPosition == null) return;
     await _miniMapController!.runJavaScript('updateLocation(${_currentPosition!.latitude}, ${_currentPosition!.longitude});');
+    if (_headingDegrees != null) {
+      await _updateHeading();
+    }
   }
 
   /// 카메라 설정 재보정
@@ -356,10 +457,27 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
             icon: const CircleAvatar(backgroundColor: Colors.white24, child: Icon(Icons.arrow_back, color: Colors.white)),
             onPressed: () => Navigator.pop(context),
           ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-            decoration: AppDecorations.notice.copyWith(color: Colors.black.withOpacity(0.5)),
-            child: Text(widget.destination ?? "안내 중", style: AppTextStyles.white16Bold),
+          Column(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                decoration: AppDecorations.notice.copyWith(color: Colors.black.withOpacity(0.5)),
+                child: Text(widget.destination ?? "안내 중", style: AppTextStyles.white16Bold),
+              ),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: AppDecorations.notice.copyWith(color: Colors.black.withOpacity(0.4)),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.explore_rounded, color: Colors.white, size: 14),
+                    const SizedBox(width: 4),
+                    Text("${_headingDegrees?.toInt() ?? 0}°", style: AppTextStyles.white12SemiBold),
+                  ],
+                ),
+              ),
+            ],
           ),
           const SizedBox(width: 48),
         ],
