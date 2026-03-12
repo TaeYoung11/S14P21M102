@@ -4,192 +4,207 @@ use std::env;
 
 mod services;
 mod api;
-// mod models;
+
+pub struct AppState {
+    pub odsay:      services::odsay::OdsayService,
+    pub routes:     services::routes::RoutesService,
+    pub kakao:      services::kakao::KakaoService,
+    pub congestion: services::congestion::CongestionService,
+    pub cache:      services::cache::CacheService,
+    pub seoul:      services::seoul::SeoulService,
+}
 
 #[actix_web::main]
 async fn main() -> std::io::Result<()> {
 
     dotenv().ok();
 
-    let odsay_key = env::var("ODSAY_API_KEY").expect("ODSAY_API_KEY가 설정되지 않았습니다");
+    let odsay_key  = env::var("ODSAY_API_KEY").expect("ODSAY_API_KEY가 설정되지 않았습니다");
+    let tmap_key   = env::var("TMAP_API_KEY").expect("TMAP_API_KEY가 설정되지 않았습니다");
+    let kakao_key  = env::var("KAKAO_API_KEY").expect("KAKAO_API_KEY가 설정되지 않았습니다");
+    let seoul_key  = env::var("SEOUL_API_KEY").expect("SEOUL_API_KEY가 설정되지 않았습니다");
+    let ai_url     = env::var("AI_SERVER_URL").expect("AI_SERVER_URL이 설정되지 않았습니다");
+    let valkey_url = env::var("VALKEY_URL").unwrap_or("redis://127.0.0.1:6379".to_string());
 
-    println!("API KEY: {}", odsay_key);
     println!("서버 시작 : http://localhost:8080");
+
+    if let Ok(broker) = env::var("KAFKA_BROKER") {
+
+        // Kafka Consumer 백그라운드 스폰
+        let cache_for_consumer = services::cache::CacheService::new(&valkey_url);
+        let consumer = services::kafka::KafkaConsumer::new(&broker, "ar-navigation-group");
+        consumer.subscribe(&[
+            "subway-train-location",
+            "subway-arrival-info",
+        ]);
+        tokio::spawn(async move {
+            consumer.run_background(cache_for_consumer).await;
+        });
+        println!("Kafka Consumer 백그라운드 스폰 완료");
+
+        // Seoul 지하철 Kafka Producer 백그라운드 스폰
+        let seoul_producer = services::seoul::SeoulService::new(seoul_key.clone());
+        let kafka_producer = services::kafka::KafkaProducer::new(&broker);
+        tokio::spawn(async move {
+            services::seoul::run_subway_producer(seoul_producer, kafka_producer).await;
+        });
+        println!("Seoul 지하철 Kafka Producer 스폰 완료");
+
+    } else {
+        println!("KAFKA_BROKER 미설정 — Kafka Consumer/Producer 스킵");
+    }
+
+    let state = web::Data::new(AppState {
+        odsay:      services::odsay::OdsayService::new(odsay_key),
+        routes:     services::routes::RoutesService::new(tmap_key),
+        kakao:      services::kakao::KakaoService::new(kakao_key),
+        congestion: services::congestion::CongestionService::new(ai_url),
+        cache:      services::cache::CacheService::new(&valkey_url),
+        seoul:      services::seoul::SeoulService::new(seoul_key),
+    });
 
     HttpServer::new(move || {
 
-        App::new().route("/health", web::get().to(|| async {
-            
-            HttpResponse::Ok().body("Backend OK")
+        let app = App::new()
+            .app_data(state.clone())
 
-        }))
-        // 실제 API 주소
-        .route("/api/route", web::get().to(api::route::search_route))
-        .route("/api/route/walking", web::get().to(api::route::search_walking))
-        .route("/api/realtime/subway", web::get().to(api::realtime::get_subway_realtime))
-        .route("/api/realtime/bus", web::get().to(api::realtime::get_bus_realtime))
-        .route("/api/fare", web::get().to(api::fare::get_fare))
+            // 헬스체크
+            .route("/health", web::get().to(|| async {
+                HttpResponse::Ok().body("Backend OK")
+            }))
 
-        // 테스트용 
-        .route("/test/odsay", web::get().to(test_odsay))
-        .route("/test/routes", web::get().to(test_routes))
-        .route("/test/kakao", web::get().to(test_kakao))
-        .route("/test/congestion", web::get().to(test_congestion))
-        .route("/test/cache", web::get().to(test_cache))
-        .route("/test/kafka", web::get().to(test_kafka))
-        .route("/test/kafka/consume", web::get().to(test_kafka_consume))
+            // 경로
+            .route("/api/route",         web::get().to(api::route::search_route))
+            .route("/api/route/detail",  web::get().to(api::route::search_route_detail))
+            .route("/api/route/walking", web::get().to(api::route::search_walking))
 
-    }).bind("127.0.0.1:8080")?.run().await
+            // 실시간 지하철
+            .route("/api/realtime/subway/location", web::get().to(api::realtime::get_train_location))
+            .route("/api/realtime/subway/arrival",  web::get().to(api::realtime::get_arrival_info))
 
-}
+            // 실시간 버스
+            .route("/api/realtime/bus/arrival",  web::get().to(api::realtime::get_bus_arrival))
+            .route("/api/realtime/bus/location", web::get().to(api::realtime::get_bus_location))
 
-/* 
-    테스트용 Handler
-*/
+            // 요금
+            .route("/api/fare", web::get().to(api::fare::get_fare));
 
-// 역삼역 -> 강남역
-async fn test_odsay() -> HttpResponse {
+        // 테스트 라우트 (debug 빌드에서만 활성화)
+        #[cfg(debug_assertions)]
+        let app = app
+            .route("/test/odsay",           web::get().to(test_odsay))
+            .route("/test/routes",          web::get().to(test_routes))
+            .route("/test/kakao",           web::get().to(test_kakao))
+            .route("/test/congestion",      web::get().to(test_congestion))
+            .route("/test/cache",           web::get().to(test_cache))
+            .route("/test/kafka",           web::get().to(test_kafka))
+            .route("/test/kafka/consume",   web::get().to(test_kafka_consume))
+            .route("/test/subway/arrival",  web::get().to(test_subway_arrival))
+            .route("/test/subway/location", web::get().to(test_subway_location));
 
-    let api_key = env::var("ODSAY_API_KEY").unwrap();
-    let service = services::odsay::OdsayService::new(api_key);
+        app
 
-    match service.search_route(
-        
-        127.0365,  // 역삼역 경도
-        37.5009,   // 역삼역 위도
-        127.0276,  // 강남역 경도
-        37.4979,   // 강남역 위도
-    
-    ).await{
-
-        Ok(result)=>HttpResponse::Ok().json(result),
-        Err(e) => HttpResponse::InternalServerError().body(format!("에러: {}", e)),
-
-    }
+    }).bind("0.0.0.0:8080")?.run().await
 
 }
 
-async fn test_routes() -> HttpResponse {
+// ── 테스트 핸들러 (debug 빌드 전용) ─────────────────────────────────────
 
-    let api_key = env::var("TMAP_API_KEY").unwrap();
-    let service = services::routes::RoutesService::new(api_key);
-
-    match service.search_walking_route(
-
-        37.5009,   // 역삼역 위도
-        127.0365,  // 역삼역 경도
-        37.4979,   // 강남역 위도
-        127.0276,  // 강남역 경도
-    
-    ).await {
-
+#[cfg(debug_assertions)]
+async fn test_odsay(state: web::Data<AppState>) -> HttpResponse {
+    match state.odsay.search_route(127.0365, 37.5009, 127.0276, 37.4979).await {
         Ok(result) => HttpResponse::Ok().json(result),
-        Err(e) => HttpResponse::InternalServerError().body(format!("에러: {}", e)),
-
+        Err(e)     => HttpResponse::InternalServerError().body(format!("에러: {}", e)),
     }
-
 }
 
-async fn test_kakao() -> HttpResponse {
-
-    let api_key = env::var("KAKAO_API_KEY").unwrap();
-    let service = services::kakao::KakaoService::new(api_key);
-
-    match service.address_to_coords("강남역").await {
-        
+#[cfg(debug_assertions)]
+async fn test_routes(state: web::Data<AppState>) -> HttpResponse {
+    match state.routes.search_walking_route(37.5009, 127.0365, 37.4979, 127.0276).await {
         Ok(result) => HttpResponse::Ok().json(result),
-        Err(e) => HttpResponse::InternalServerError()
-            .body(format!("에러: {}", e)),
-    
+        Err(e)     => HttpResponse::InternalServerError().body(format!("에러: {}", e)),
     }
-
 }
 
-async fn test_congestion() -> HttpResponse {
+#[cfg(debug_assertions)]
+async fn test_kakao(state: web::Data<AppState>) -> HttpResponse {
+    match state.kakao.address_to_coords("강남역").await {
+        Ok(result) => HttpResponse::Ok().json(result),
+        Err(e)     => HttpResponse::InternalServerError().body(format!("에러: {}", e)),
+    }
+}
 
-    let ai_url = env::var("AI_SERVER_URL").unwrap();
-    let service = services::congestion::CongestionService::new(ai_url);
-
+#[cfg(debug_assertions)]
+async fn test_congestion(state: web::Data<AppState>) -> HttpResponse {
     let req = services::congestion::CongestionRequest {
-
-        day_type: "평일".to_string(),
-        line: "2호선".to_string(),
-        station_no: 222,
+        day_type:     services::congestion::current_day_type(),
+        time_slot:    services::congestion::current_time_slot(),
+        line:         "2호선".to_string(),
+        station_no:   222,
         station_name: "강남".to_string(),
-        direction: "하선".to_string(),
-        time_slot: 15,
-
+        direction:    "하선".to_string(),
     };
-
-    match service.predict(req).await {
-
+    match state.congestion.predict(req).await {
         Ok(result) => HttpResponse::Ok().json(result),
-        Err(e) => HttpResponse::InternalServerError().body(format!("에러: {}", e)),
-
+        Err(e)     => HttpResponse::InternalServerError().body(format!("에러: {}", e)),
     }
-
 }
 
-async fn test_cache() -> HttpResponse {
-
-    let valkey_url = env::var("VALKEY_URL")
-        .unwrap_or("redis://127.0.0.1:6379".to_string());
-    let service =  services::cache::CacheService::new(&valkey_url);
-
-    // 저장테스트
-    let _ = service.set_route("route:강남:역삼", "{\"test\":\"data\"}").await;
-
-    // 조회 테스트
-    match service.get_route("route:강남:역삼").await {
-
+#[cfg(debug_assertions)]
+async fn test_cache(state: web::Data<AppState>) -> HttpResponse {
+    let _ = state.cache.set_route("route:강남:역삼", "{\"test\":\"data\"}").await;
+    match state.cache.get_route("route:강남:역삼").await {
         Ok(Some(val)) => HttpResponse::Ok().body(format!("캐시 조회 성공: {}", val)),
-        Ok(None) => HttpResponse::Ok().body("캐시 없음"),
-        Err(e) => HttpResponse::InternalServerError().body(format!("에러: {}", e)),
-
+        Ok(None)      => HttpResponse::Ok().body("캐시 없음"),
+        Err(e)        => HttpResponse::InternalServerError().body(format!("에러: {}", e)),
     }
-
 }
 
+#[cfg(debug_assertions)]
 async fn test_kafka() -> HttpResponse {
-
     let broker = env::var("KAFKA_BROKER").unwrap();
     let producer = services::kafka::KafkaProducer::new(&broker);
-
     let payload = serde_json::json!({
-
-        "station_id": "222",
+        "station_id":   "222",
         "station_name": "강남",
-        "line": "2호선",
-        "timestamp": "2024-01-01T07:30:00"
-
+        "line":         "2호선",
+        "timestamp":    "2024-01-01T07:30:00"
     }).to_string();
-
-    match producer.send_subway_location("222", &payload).await {
-
-        Ok(_) => HttpResponse::Ok().body("Kafka 전송 성공"),
+    match producer.send_to_topic("subway-train-location", "222", &payload).await {
+        Ok(_)  => HttpResponse::Ok().body("Kafka 전송 성공"),
         Err(e) => HttpResponse::InternalServerError().body(format!("에러: {}", e)),
-
     }
-
 }
 
-async fn test_kafka_consume() -> HttpResponse {
-
-    let broker = env::var("KAFKA_BROKER").unwrap();
-    let consumer = services::kafka::KafkaConsumer::new(&broker, "ar-navigation-group");
-
-    consumer.subscribe(&["subway-location"]);
-
-    match consumer.poll().await {
-
-        Some((key, payload)) => {
-
-            HttpResponse::Ok().body(format!("수신 성공 - key: {}, payload: {}", key, payload))
-
-        }
-
-        None => HttpResponse::Ok().body("메세지 없음"),
-
+#[cfg(debug_assertions)]
+async fn test_kafka_consume(state: web::Data<AppState>) -> HttpResponse {
+    match state.cache.get_realtime("realtime:subway-location:222").await {
+        Ok(Some(val)) => HttpResponse::Ok().body(format!("Valkey 저장 데이터: {}", val)),
+        Ok(None)      => HttpResponse::Ok().body("아직 수신된 메시지 없음 (먼저 /test/kafka 호출)"),
+        Err(e)        => HttpResponse::InternalServerError().body(format!("에러: {}", e)),
     }
+}
 
+#[cfg(debug_assertions)]
+async fn test_subway_arrival(state: web::Data<AppState>) -> HttpResponse {
+    match state.seoul.get_arrival_info("역삼").await {
+        Ok(data) => HttpResponse::Ok().json(serde_json::json!({
+            "station":  "역삼",
+            "count":    data.len() as u64,
+            "arrivals": data
+        })),
+        Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({ "error": e })),
+    }
+}
+
+#[cfg(debug_assertions)]
+async fn test_subway_location(state: web::Data<AppState>) -> HttpResponse {
+    match state.seoul.get_train_position("2호선").await {
+        Ok(data) => HttpResponse::Ok().json(serde_json::json!({
+            "line":   "2호선",
+            "count":  data.len() as u64,
+            "trains": data
+        })),
+        Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({ "error": e })),
+    }
 }
