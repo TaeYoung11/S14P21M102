@@ -1,5 +1,6 @@
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
+use chrono::{Local, Timelike, Datelike};
 
 pub struct CongestionService {
 
@@ -25,6 +26,26 @@ pub struct CongestionResponse {
 
     pub congestion: f64,
     pub grade: String,
+
+}
+
+pub fn current_time_slot() -> i32 {
+
+    let now = Local::now();
+    let hour = now.hour() as i32;
+    let minute = now.minute() as i32;
+    hour * 2 + if minute >= 30 { 1 } else { 0 }
+
+}
+
+pub fn current_day_type() -> String {
+
+    let now = Local::now();
+    match now.weekday() {
+        chrono::Weekday::Sat => "토요일".to_string(),
+        chrono::Weekday::Sun => "일요일".to_string(),
+        _ => "평일".to_string(),
+    }
 
 }
 

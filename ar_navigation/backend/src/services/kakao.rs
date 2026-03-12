@@ -34,7 +34,7 @@ impl KakaoService {
         let response = self.client
             .get(&url)
             .header("Authorization", format!("KakaoAK {}", self.api_key))
-            .header("KA", "sdk/1.0.0 os/web origin/http://localhost")
+            .header("KA", "sdk/1.0.0 os/server")
             .send()
             .await?;
 
