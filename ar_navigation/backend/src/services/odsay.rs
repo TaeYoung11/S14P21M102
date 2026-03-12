@@ -17,7 +17,7 @@ pub struct RouteListResponse {
 }
 
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct RouteSummary {
     pub path_index: usize,
     pub path_type: i64,          // 1: 지하철 위주, 2: 버스 위주
@@ -33,7 +33,7 @@ pub struct RouteSummary {
 }
 
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct SegmentSummary {
     pub traffic_type: i64,       // 1: 지하철, 2: 버스, 3: 도보
     pub section_time: i64,       // 구간 소요시간 (분)

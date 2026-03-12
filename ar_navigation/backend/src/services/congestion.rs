@@ -21,7 +21,7 @@ pub struct CongestionRequest {
 
 }
 
-#[derive(Deserialize, Serialize, Debug)]
+#[derive(Deserialize, Serialize, Debug, Clone)]
 pub struct CongestionResponse {
 
     pub congestion: f64,
@@ -62,23 +62,37 @@ impl CongestionService{
 
     }
 
+    /// 단건 예측
     pub async fn predict(
         &self,
         req: CongestionRequest,
-    ) -> Result<CongestionResponse, reqwest::Error>{
-
+    ) -> Result<CongestionResponse, reqwest::Error> {
         let url = format!("{}/predict", self.ai_url);
-
-        let response = self.client
+        self.client
             .post(&url)
             .json(&req)
             .send()
-            .await?;
+            .await?
+            .json::<CongestionResponse>()
+            .await
+    }
 
-        let result = response.json::<CongestionResponse>().await?;
-
-        Ok(result)
-
+    /// 배치 예측 - 여러 구간 한 번에 요청 (경로 정렬용)
+    pub async fn predict_batch(
+        &self,
+        reqs: Vec<CongestionRequest>,
+    ) -> Result<Vec<CongestionResponse>, reqwest::Error> {
+        if reqs.is_empty() {
+            return Ok(vec![]);
+        }
+        let url = format!("{}/predict/batch", self.ai_url);
+        self.client
+            .post(&url)
+            .json(&reqs)
+            .send()
+            .await?
+            .json::<Vec<CongestionResponse>>()
+            .await
     }
 
 }
