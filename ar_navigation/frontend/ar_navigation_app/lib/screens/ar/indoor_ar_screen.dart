@@ -22,6 +22,9 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
   bool _isCameraInitialized = false;
   bool _cameraPermissionDenied = false;
   bool _isInitializing = false;
+  bool _isSettingCamera = false;
+  bool _isContinuousFocusSupported = true;
+  bool _isContinuousExposureSupported = true;
   String? _currentSubTarget; // 현재 안내 중인 세부 목적지
 
   @override
@@ -42,7 +45,7 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _prepareCamera().then((_) => _refreshCamera());
+      _prepareCamera();
     } else if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
       _stopCamera();
     }
@@ -54,15 +57,18 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
       return;
     }
 
-    final status = await Permission.camera.request();
+    // 권한 확인 최적화
+    final status = await Permission.camera.status;
     if (!status.isGranted) {
-      if (mounted) setState(() => _cameraPermissionDenied = true);
-      return;
+      final requestStatus = await Permission.camera.request();
+      if (!requestStatus.isGranted) {
+        if (mounted) setState(() => _cameraPermissionDenied = true);
+        return;
+      }
     }
 
     try {
       _isInitializing = true;
-      await Future.delayed(const Duration(milliseconds: 150));
       if (!mounted) return;
 
       final cameras = await availableCameras();
@@ -70,40 +76,54 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
 
       _cameraController = CameraController(
         cameras.first,
-        ResolutionPreset.high,
+        ResolutionPreset.max,
         enableAudio: false,
-        imageFormatGroup: ImageFormatGroup.bgra8888,
       );
 
       await _cameraController!.initialize();
       if (!mounted) return;
 
-      // 카메라 하드웨어 설정 고정 (노출, 포커스 등)
-      try {
-        await _cameraController!.setFlashMode(FlashMode.off);
-        await _cameraController!.setExposureMode(ExposureMode.auto);
-        await _cameraController!.setFocusMode(FocusMode.auto);
-        await Future.delayed(const Duration(milliseconds: 50));
-
-        if (!mounted) return;
-
-        await _cameraController!.setExposureOffset(0.0);
-        await _cameraController!.setExposureMode(ExposureMode.locked);
-        await _cameraController!.setFocusMode(FocusMode.locked);
-      } catch (e) {
-        debugPrint("⚠️ Camera Hardware Lock Error: $e");
-      }
-
-      if (!mounted) return;
+      // 프리뷰 즉시 표시를 위해 우선 상태 업데이트
       setState(() {
         _isCameraInitialized = true;
         _cameraPermissionDenied = false;
       });
+
+      // 하드웨어 설정 최적화 (비동기 처리)
+      _optimizeCameraSettings(force: true);
     } catch (e) {
       debugPrint("❌ Camera Initialization Error: $e");
       if (mounted) setState(() => _cameraPermissionDenied = true);
     } finally {
       _isInitializing = false;
+    }
+  }
+
+  /// 카메라 설정을 지속적 자동 모드로 최적화 (글자 인식 대응)
+  Future<void> _optimizeCameraSettings({bool force = false}) async {
+    if (_cameraController == null || !_cameraController!.value.isInitialized || _isSettingCamera) return;
+    
+    _isSettingCamera = true;
+    try {
+      // 자동 노출 모드 설정 (지속적으로 노출 조절)
+      if (force || _cameraController!.value.exposureMode != ExposureMode.auto) {
+        try {
+          await _cameraController!.setExposureMode(ExposureMode.auto);
+        } catch (_) {
+          await _cameraController!.setExposureMode(ExposureMode.locked).catchError((e) => null);
+        }
+      }
+
+      // 자동 초점 모드 설정 (지속적으로 초점 조절)
+      if (force || _cameraController!.value.focusMode != FocusMode.auto) {
+        try {
+          await _cameraController!.setFocusMode(FocusMode.auto);
+        } catch (_) {
+          await _cameraController!.setFocusMode(FocusMode.locked).catchError((e) => null);
+        }
+      }
+    } finally {
+      _isSettingCamera = false;
     }
   }
 
@@ -123,17 +143,7 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
   /// 카메라 설정 재보정 (화면이 흐리거나 어두울 때 사용)
   Future<void> _refreshCamera() async {
     if (_cameraController == null || !_cameraController!.value.isInitialized) return;
-    try {
-      await _cameraController!.setExposureMode(ExposureMode.auto);
-      await _cameraController!.setFocusMode(FocusMode.auto);
-      await Future.delayed(const Duration(milliseconds: 500));
-      if (!mounted) return;
-      await _cameraController!.setExposureOffset(0.0);
-      await _cameraController!.setExposureMode(ExposureMode.locked);
-      await _cameraController!.setFocusMode(FocusMode.locked);
-    } catch (e) {
-      debugPrint("⚠️ Refresh Error: $e");
-    }
+    await _optimizeCameraSettings(force: true);
   }
 
   @override

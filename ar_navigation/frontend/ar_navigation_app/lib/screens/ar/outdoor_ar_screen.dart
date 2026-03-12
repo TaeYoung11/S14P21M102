@@ -40,6 +40,9 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
   bool _cameraInitialized = false;
   bool _cameraPermissionDenied = false;
   bool _isInitializing = false;
+  bool _isSettingCamera = false;
+  bool _isContinuousFocusSupported = true;
+  bool _isContinuousExposureSupported = true;
 
   // 나침반 관련 상태
   StreamSubscription<CompassEvent>? _compassSubscription;
@@ -99,28 +102,31 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       if (widget.isActive) {
-        _prepareCamera().then((_) => _refreshCamera());
+        _prepareCamera();
       }
     } else if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
       _stopCamera();
     }
   }
 
-  /// 실외 환경에 최적화된 카메라 설정 (노출 및 포커스 고정으로 울렁임 방지)
+  /// 실외 환경에 최적화된 카메라 설정
   Future<void> _prepareCamera() async {
     if (_isInitializing || (_cameraController != null && _cameraController!.value.isInitialized)) {
       return;
     }
 
-    final status = await Permission.camera.request();
+    // 이미 권한이 있다면 request() 호출을 건너뛰어 대기 시간 단축
+    final status = await Permission.camera.status;
     if (!status.isGranted) {
-      if (mounted) setState(() => _cameraPermissionDenied = true);
-      return;
+      final requestStatus = await Permission.camera.request();
+      if (!requestStatus.isGranted) {
+        if (mounted) setState(() => _cameraPermissionDenied = true);
+        return;
+      }
     }
     
     try {
       _isInitializing = true;
-      
       if (!mounted) return;
 
       final cameras = await availableCameras();
@@ -130,37 +136,52 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
         cameras.first, 
         ResolutionPreset.max, 
         enableAudio: false,
-        imageFormatGroup: ImageFormatGroup.bgra8888, // Android 성능 최적화 포맷
       );
 
       await _cameraController!.initialize();
       if (!mounted) return;
 
-      try {
-        await _cameraController!.setFlashMode(FlashMode.off);
-        await _cameraController!.setExposureMode(ExposureMode.auto);
-        await _cameraController!.setFocusMode(FocusMode.auto);
-
-        if (!mounted) return;
-
-        // 노출 및 포커스 고정: 이동 중 급격한 밝기 변화 및 초점 흐려짐 방지
-        await _cameraController!.setExposureOffset(0.0);
-        await _cameraController!.setExposureMode(ExposureMode.locked);
-        await _cameraController!.setFocusMode(FocusMode.locked);
-      } catch (e) {
-        debugPrint("⚠️ Camera Hardware Lock Error: $e");
-      }
-
-      if (!mounted) return;
+      // 초기 상태 업데이트
       setState(() {
         _cameraInitialized = true;
         _cameraPermissionDenied = false;
       });
+
+      // 지속적 자동 초점 및 노출 설정 (글자 인식 및 최고 화질 유지)
+      _optimizeCameraSettings(force: true);
     } catch (e) {
       debugPrint("❌ Camera Initialization Error: $e");
       if (mounted) setState(() => _cameraPermissionDenied = true);
     } finally {
       _isInitializing = false;
+    }
+  }
+
+  /// 카메라 설정을 지속적 자동 모드로 최적화 (글자 인식 대응)
+  Future<void> _optimizeCameraSettings({bool force = false}) async {
+    if (_cameraController == null || !_cameraController!.value.isInitialized || _isSettingCamera) return;
+    
+    _isSettingCamera = true;
+    try {
+      // 자동 노출 모드 설정 (지속적으로 노출 조절)
+      if (force || _cameraController!.value.exposureMode != ExposureMode.auto) {
+        try {
+          await _cameraController!.setExposureMode(ExposureMode.auto);
+        } catch (_) {
+          await _cameraController!.setExposureMode(ExposureMode.locked).catchError((e) => null);
+        }
+      }
+
+      // 자동 초점 모드 설정 (지속적으로 초점 조절)
+      if (force || _cameraController!.value.focusMode != FocusMode.auto) {
+        try {
+          await _cameraController!.setFocusMode(FocusMode.auto);
+        } catch (_) {
+          await _cameraController!.setFocusMode(FocusMode.locked).catchError((e) => null);
+        }
+      }
+    } finally {
+      _isSettingCamera = false;
     }
   }
 
@@ -322,20 +343,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
   /// 카메라 설정 재보정
   Future<void> _refreshCamera() async {
     if (_cameraController == null || !_cameraController!.value.isInitialized) return;
-
-    try {
-      await _cameraController!.setExposureMode(ExposureMode.auto);
-      await _cameraController!.setFocusMode(FocusMode.auto);
-      await Future.delayed(const Duration(milliseconds: 500));
-
-      if (!mounted) return;
-
-      await _cameraController!.setExposureOffset(0.0);
-      await _cameraController!.setExposureMode(ExposureMode.locked);
-      await _cameraController!.setFocusMode(FocusMode.locked);
-    } catch (e) {
-      debugPrint("⚠️ Refresh Error: $e");
-    }
+    await _optimizeCameraSettings(force: true);
   }
 
   @override
