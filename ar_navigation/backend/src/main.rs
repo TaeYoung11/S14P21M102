@@ -1,6 +1,8 @@
 use actix_web::{web, App, HttpServer, HttpResponse};
 use dotenvy::dotenv;
 use std::env;
+use utoipa::OpenApi;
+use utoipa_swagger_ui::SwaggerUi;
 
 mod services;
 mod api;
@@ -13,6 +15,48 @@ pub struct AppState {
     pub cache:      services::cache::CacheService,
     pub seoul:      services::seoul::SeoulService,
 }
+
+// OpenAPI 문서 정의 
+
+#[derive(OpenApi)]
+#[openapi(
+    info(
+        title = "AR 대중교통 내비게이션 API",
+        version = "1.0.0",
+        description = "AR 내비게이션 앱 백엔드 API. 경로 탐색, 실시간 지하철/버스 정보, 혼잡도 기반 정렬 제공."
+    ),
+    paths(
+        api::route::search_route,
+        api::route::search_route_detail,
+        api::route::search_walking,
+        api::realtime::get_train_location,
+        api::realtime::get_arrival_info,
+        api::realtime::get_bus_arrival,
+        api::realtime::get_bus_location,
+        api::fare::get_fare,
+    ),
+    components(
+        schemas(
+            api::route::RouteListResponse,
+            api::route::RoutePathSchema,
+            api::route::SegmentSchema,
+            api::route::RouteDetailResponse,
+            api::route::SegmentDetailSchema,
+            api::route::StationSchema,
+            api::realtime::TrainLocationResponse,
+            api::realtime::ArrivalInfoResponse,
+            api::fare::FareResponse,
+        )
+    ),
+    tags(
+        (name = "경로", description = "ODSay 기반 경로 탐색"),
+        (name = "실시간", description = "지하철·버스 실시간 정보"),
+        (name = "요금", description = "대중교통 요금 조회"),
+    )
+)]
+struct ApiDoc;
+
+// 서버 진입점
 
 #[actix_web::main]
 async fn main() -> std::io::Result<()> {
@@ -27,6 +71,7 @@ async fn main() -> std::io::Result<()> {
     let valkey_url = env::var("VALKEY_URL").unwrap_or("redis://127.0.0.1:6379".to_string());
 
     println!("서버 시작 : http://localhost:8080");
+    println!("Swagger UI: http://localhost:8080/swagger-ui/");
 
     if let Ok(broker) = env::var("KAFKA_BROKER") {
 
@@ -63,10 +108,19 @@ async fn main() -> std::io::Result<()> {
         seoul:      services::seoul::SeoulService::new(seoul_key),
     });
 
+    // OpenAPI JSON
+    let openapi = ApiDoc::openapi();
+
     HttpServer::new(move || {
 
         let app = App::new()
             .app_data(state.clone())
+
+            // Swagger UI
+            .service(
+                SwaggerUi::new("/swagger-ui/{_:.*}")
+                    .url("/api-docs/openapi.json", openapi.clone())
+            )
 
             // 헬스체크
             .route("/health", web::get().to(|| async {
@@ -108,7 +162,7 @@ async fn main() -> std::io::Result<()> {
 
 }
 
-// ── 테스트 핸들러 (debug 빌드 전용) ─────────────────────────────────────
+// 테스트 핸들러 (debug 빌드 전용)
 
 #[cfg(debug_assertions)]
 async fn test_odsay(state: web::Data<AppState>) -> HttpResponse {
