@@ -30,10 +30,15 @@ df_long = df.melt(
 # 시간대 -> 숫자 변환 ( 0 ~ 47 )
 def time_to_slot(t):
 
-    # 예: 7시30분 -> 15
+    # "7시30분" -> 15, "7시" -> 14 (분 없는 경우도 처리)
     t = t.replace("시", ":").replace("분", "").strip()
-    h, m = t.split(":")
-    return int(h) * 2 + (1 if int(m) >= 30 else 0)
+    parts = t.split(":")
+    h = int(parts[0])
+    m = int(parts[1]) if len(parts) > 1 and parts[1].strip() != "" else 0
+    
+    return h * 2 + (1 if m >= 30 else 0)
+
+print(f"\n시간대 컬럼 샘플: {time_cols[:5]}")
 
 df_long["시간슬롯"] = df_long["시간대"].apply(time_to_slot)
 

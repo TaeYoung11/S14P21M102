@@ -1,0 +1,602 @@
+import 'dart:convert';
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_compass/flutter_compass.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:geocoding/geocoding.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
+
+import '../../css_style.dart';
+import 'map/kakao_map_html.dart';
+import 'utils/address_formatter.dart';
+import 'widgets/location_card.dart';
+import 'widgets/place_keyword_dialog.dart';
+import 'widgets/place_selection_sheet.dart';
+import 'widgets/route_card.dart';
+import '../search/route_selection_screen.dart';
+import '../../router.dart';
+
+class HomePage extends StatefulWidget {
+  final Function(String, Position?)? onDestinationChanged;
+  final Function(bool)? onShowBottomNav;
+
+  const HomePage({
+    super.key,
+    this.onDestinationChanged,
+    this.onShowBottomNav,
+  });
+
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  // WebView + GPS + 역지오코딩 조합으로 현재 위치와 주변 장소명을 표시한다.
+  WebViewController? _webViewController;
+  bool _isMapReady = false;
+  Position? _currentPosition;
+  String _startLabel = '현재 위치 확인 중...';
+  // 사용자가 출발지를 직접 검색해서 선택한 뒤에는 GPS 자동 갱신으로 덮어쓰지 않는다.
+  bool _isStartCustomized = false;
+  String _destinationLabel = '';
+  Position? _destinationPosition;
+  // 나침반 스트림과 마지막 반영 각도를 별도로 관리해 브리지 호출량을 줄인다.
+  StreamSubscription<CompassEvent>? _compassSubscription;
+  double? _headingDegrees;
+  double? _lastHeadingSent;
+  // true일 때 지도 오버레이에 시야각(부채꼴)을 노출한다.
+  bool _isFovMode = false;
+  late final String _kakaoApiKey;
+  final bool _supportsKakaoMap = !kIsWeb;
+
+  static const double _fallbackLat = 37.499907;
+  static const double _fallbackLng = 127.030719;
+
+  @override
+  void initState() {
+    super.initState();
+    _kakaoApiKey = dotenv.env['KAKAO_JS_KEY'] ?? '';
+    _startCompassTracking();
+    if (_supportsKakaoMap && _kakaoApiKey.isNotEmpty) {
+      _initializeWebMap();
+    }
+    _updateCurrentLocation();
+  }
+
+  @override
+  void dispose() {
+    _compassSubscription?.cancel();
+    super.dispose();
+  }
+
+  void _startCompassTracking() {
+    final stream = FlutterCompass.events;
+    if (stream == null) {
+      return;
+    }
+
+    _compassSubscription = stream.listen((event) {
+      final heading = event.heading;
+      if (heading == null) {
+        return;
+      }
+
+      // 1~2도 미세 흔들림은 무시해 UI 떨림과 브리지 부하를 줄인다.
+      if (_lastHeadingSent != null) {
+        final diff = (heading - _lastHeadingSent!).abs();
+        final wrappedDiff = diff > 180 ? 360 - diff : diff;
+        if (wrappedDiff < 1.5) {
+          return;
+        }
+      }
+
+      _headingDegrees = heading;
+      _syncHeadingToMap();
+    });
+  }
+
+  Future<void> _syncHeadingToMap() async {
+    if (!_isMapReady || _webViewController == null || _headingDegrees == null) {
+      return;
+    }
+
+    try {
+      final heading = _headingDegrees!;
+      _lastHeadingSent = heading;
+      // 지도는 고정(정북향)하고 현재 위치 오버레이만 회전시킨다.
+      await _webViewController!.runJavaScript('window.__setHeading($heading);');
+    } catch (_) {
+      // Ignore transient WebView bridge timing issues.
+    }
+  }
+
+  Future<void> _syncFovModeToMap() async {
+    if (!_isMapReady || _webViewController == null) {
+      return;
+    }
+
+    try {
+      // JS에서 부채꼴 표시/숨김만 토글하고 마커 회전은 계속 유지한다.
+      await _webViewController!
+          .runJavaScript('window.__setFovVisible(${_isFovMode ? 'true' : 'false'});');
+    } catch (_) {
+      // Ignore transient WebView bridge timing issues.
+    }
+  }
+
+  void _toggleFovMode() {
+    setState(() {
+      _isFovMode = !_isFovMode;
+    });
+    // 버튼 상태 변경을 즉시 지도 오버레이 상태와 동기화한다.
+    _syncFovModeToMap();
+  }
+
+  // WebView 기반 카카오맵 초기화 + Flutter/JS 브릿지 채널 연결
+  Future<void> _initializeWebMap() async {
+    final configuredBaseUrl =
+        dotenv.env['KAKAO_BASE_URL'] ?? 'https://localhost:8080/';
+    final baseUrl = configuredBaseUrl.startsWith('http://')
+        ? configuredBaseUrl.replaceFirst('http://', 'https://')
+        : configuredBaseUrl;
+    final initialLat = _currentPosition?.latitude ?? _fallbackLat;
+    final initialLng = _currentPosition?.longitude ?? _fallbackLng;
+
+    final controller = WebViewController();
+    controller.setJavaScriptMode(JavaScriptMode.unrestricted);
+    controller.setBackgroundColor(const Color(0x00000000));
+    if (controller.platform is AndroidWebViewController) {
+      final androidController = controller.platform as AndroidWebViewController;
+      androidController.setMixedContentMode(MixedContentMode.alwaysAllow);
+    }
+    controller.setNavigationDelegate(
+      NavigationDelegate(
+        onPageFinished: (_) async {
+          // HTML 로드 완료 후 JS 초기화 함수를 한 번 더 호출해 초기화 누락을 방지.
+          try {
+            await controller.runJavaScript(
+              'if (window.__flutterInit) { window.__flutterInit(); }',
+            );
+          } catch (_) {}
+        },
+      ),
+    );
+    controller.addJavaScriptChannel(
+      'MapReady',
+      onMessageReceived: (_) {
+        if (!mounted) {
+          return;
+        }
+        setState(() {
+          _isMapReady = true;
+        });
+        // 맵이 준비되는 시점에 위치/방향/FOV 상태를 한 번에 초기 동기화한다.
+        _moveToCurrentPosition();
+        _syncHeadingToMap();
+        _syncFovModeToMap();
+      },
+    );
+    controller.addJavaScriptChannel(
+      'MapError',
+      onMessageReceived: (_) {},
+    );
+    controller.addJavaScriptChannel(
+      'NearbyPlace',
+      onMessageReceived: (message) {
+        // JS에서 계산한 POI/주소 후보를 수신해 앱 라벨에 반영.
+        _applyNearbyPlaceFromMap(message.message);
+      },
+    );
+    controller.addJavaScriptChannel(
+      'PlaceSearchResult',
+      onMessageReceived: (message) {
+        // 검색 후보 목록(여러 개)을 받아 바텀시트 선택 UI로 연결.
+        _applyPlaceSearchResult(message.message);
+      },
+    );
+
+    // Attach controller first so the WebView can render while HTML/script loads.
+    setState(() {
+      _webViewController = controller;
+    });
+
+    controller.loadHtmlString(
+      buildKakaoMapHtml(
+        kakaoApiKey: _kakaoApiKey,
+        lat: initialLat,
+        lng: initialLng,
+      ),
+      baseUrl: baseUrl,
+    );
+  }
+
+  // 디바이스 GPS로 현재 위치를 가져오고 지도/텍스트를 동기화
+  Future<void> _updateCurrentLocation() async {
+    // 권한/서비스 상태를 확인한 뒤 단발성 현재 위치를 가져온다.
+
+    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    if (!serviceEnabled) {
+      return;
+    }
+
+    LocationPermission permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+
+    if (permission == LocationPermission.denied ||
+        permission == LocationPermission.deniedForever) {
+      return;
+    }
+
+    try {
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+        ),
+      );
+
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        _currentPosition = position;
+      });
+
+      await _resolveNearbyPlace(position);
+      await _moveToCurrentPosition();
+    } catch (_) {
+      return;
+    }
+  }
+
+  Future<void> _moveToPosition(Position position) async {
+    if (!_isMapReady || _webViewController == null) {
+      return;
+    }
+
+    try {
+      await _webViewController!.runJavaScript(
+        'window.__showDestination(${position.latitude}, ${position.longitude});',
+      );
+    } catch (_) {
+      // Ignore transient bridge timing issues.
+    }
+  }
+
+  void _openRouteSelection() {
+    widget.onShowBottomNav?.call(false);
+    Navigator.pushNamed(
+      context,
+      Routes.routeSelection,
+      arguments: RouteSelectionArguments(
+        initialStart: _startLabel,
+        initialDestination: _destinationLabel,
+      ),
+    ).then((_) {
+      widget.onShowBottomNav?.call(true);
+    });
+  }
+  Future<void> _resolveNearbyPlace(Position position) async {
+    // JS POI 조회가 실패한 경우를 대비한 Dart 측 fallback 역지오코딩.
+    try {
+      final places = await placemarkFromCoordinates(
+        position.latitude,
+        position.longitude,
+      );
+
+      if (!mounted) {
+        return;
+      }
+
+      if (places.isEmpty) {
+        return;
+      }
+
+      final place = places.first;
+      final buildingName = AddressFormatter.pickBuildingName(place);
+      final roadAddress = AddressFormatter.composeRoadAddress(place);
+      final areaFallback = AddressFormatter.firstNonEmpty([
+        place.subAdministrativeArea,
+        place.locality,
+        place.subLocality,
+      ]);
+
+      final composed = buildingName ?? roadAddress ?? areaFallback;
+
+      setState(() {
+        // 출발지를 사용자가 바꾸지 않았다면 GPS 기반 실제 위치명으로 동기화.
+        if (!_isStartCustomized &&
+            composed != null &&
+            composed.trim().isNotEmpty) {
+          _startLabel = composed;
+        }
+      });
+    } catch (_) {
+      return;
+    }
+  }
+
+  // JS에서 전달된 주변 장소 문자열을 파싱해 현재 위치 라벨로 반영
+  void _applyNearbyPlaceFromMap(String rawMessage) {
+    if (!mounted || rawMessage.trim().isEmpty) {
+      return;
+    }
+
+    try {
+      final decoded = jsonDecode(rawMessage);
+      if (decoded is! Map<String, dynamic>) {
+        return;
+      }
+
+      final poiName = (decoded['poiName'] as String?)?.trim();
+      final buildingName = (decoded['buildingName'] as String?)?.trim();
+      final roadAddress = (decoded['roadAddress'] as String?)?.trim();
+      final lotAddress = (decoded['lotAddress'] as String?)?.trim();
+
+      final label = AddressFormatter.firstNonEmpty([
+        // 우선순위: POI명 > 건물명 > 축약 주소
+        AddressFormatter.sanitizePoiName(poiName),
+        AddressFormatter.sanitizeBuildingName(buildingName),
+        AddressFormatter.compressAddress(roadAddress),
+        AddressFormatter.compressAddress(lotAddress),
+      ]);
+
+      if (label == null) {
+        return;
+      }
+
+      setState(() {
+        if (!_isStartCustomized) {
+          _startLabel = label;
+        }
+      });
+    } catch (_) {
+      // Ignore malformed map payload.
+    }
+  }
+
+  Future<void> _applyPlaceSearchResult(String rawMessage) async {
+    if (!mounted || rawMessage.trim().isEmpty) {
+      return;
+    }
+
+    try {
+      final decoded = jsonDecode(rawMessage);
+      if (decoded is! Map<String, dynamic>) {
+        return;
+      }
+
+      final ok = decoded['ok'] == true;
+      if (!ok) {
+        return;
+      }
+
+      final target = (decoded['target'] as String?) == 'start'
+          ? 'start'
+          : 'destination';
+      final candidatesRaw = decoded['candidates'];
+      if (candidatesRaw is! List || candidatesRaw.isEmpty) {
+        return;
+      }
+
+      final candidates = candidatesRaw
+          .whereType<Map>()
+          .map((item) {
+            final placeName = (item['placeName'] as String?)?.trim();
+            final roadAddress = (item['roadAddress'] as String?)?.trim();
+            final lotAddress = (item['lotAddress'] as String?)?.trim();
+            final distance = (item['distance'] as String?)?.trim();
+            final lat = (item['lat'] as String?)?.trim();
+            final lng = (item['lng'] as String?)?.trim();
+
+            final resolvedName = AddressFormatter.firstNonEmpty([
+              AddressFormatter.sanitizePoiName(placeName),
+              AddressFormatter.compressAddress(roadAddress),
+              AddressFormatter.compressAddress(lotAddress),
+            ]);
+
+            if (resolvedName == null) {
+              return null;
+            }
+
+            return {
+              'name': resolvedName,
+              'detail': AddressFormatter.firstNonEmpty([
+                AddressFormatter.compressAddress(roadAddress),
+                AddressFormatter.compressAddress(lotAddress),
+              ]),
+              'distance': distance,
+              'lat': lat,
+              'lng': lng,
+            };
+          })
+          .whereType<Map<String, String?>>()
+          .toList();
+
+      if (candidates.isEmpty) {
+        return;
+      }
+
+      // 후보가 1개면 자동 선택, 여러 개면 사용자가 직접 선택.
+      Map<String, String?>? selected;
+      if (candidates.length == 1) {
+        selected = candidates.first;
+      } else {
+        selected = await showPlaceSelectionSheet(
+          context: context,
+          target: target,
+          candidates: candidates,
+        );
+      }
+
+      if (!mounted || selected == null) {
+        return;
+      }
+
+      final picked = selected;
+
+      final selectedName = picked['name'];
+      if (selectedName == null || selectedName.trim().isEmpty) {
+        return;
+      }
+
+      setState(() {
+        if (target == 'start') {
+          _startLabel = selectedName;
+          _isStartCustomized = true;
+        } else {
+          _destinationLabel = selectedName;
+          final latStr = picked['lat'];
+          final lngStr = picked['lng'];
+          if (latStr != null && lngStr != null) {
+            final lat = double.tryParse(latStr);
+            final lng = double.tryParse(lngStr);
+            if (lat != null && lng != null) {
+              _destinationPosition = Position(
+                latitude: lat,
+                longitude: lng,
+                timestamp: DateTime.now(),
+                accuracy: 0,
+                altitude: 0,
+                altitudeAccuracy: 0,
+                heading: 0,
+                headingAccuracy: 0,
+                speed: 0,
+                speedAccuracy: 0,
+              );
+            }
+          }
+        }
+      });
+
+      if (target == 'destination') {
+        widget.onDestinationChanged?.call(_destinationLabel, _destinationPosition);
+
+        if (_destinationPosition != null) {
+          await _moveToPosition(_destinationPosition!);
+        }
+      }
+    } catch (_) {
+      // Ignore malformed map payload.
+    }
+  }
+
+  // 출발지/도착지 검색 진입점: 키워드 입력 -> JS 검색 호출
+  Future<void> _onSearchPlacePressed({required bool isStart}) async {
+    if (_webViewController == null || !_isMapReady) {
+      return;
+    }
+
+    final keyword = await showPlaceKeywordDialog(
+      context: context,
+      title: isStart ? '출발지 검색' : '도착지 검색',
+      hint: isStart ? '예: 강남역, 삼성역' : '예: 멀티캠퍼스, 코엑스',
+    );
+    if (!mounted) {
+      return;
+    }
+    if (keyword == null || keyword.trim().isEmpty) {
+      return;
+    }
+
+    // JSON 문자열로 감싸 JS 함수 호출 시 따옴표/공백 이슈를 방지.
+    final encodedKeyword = jsonEncode(keyword.trim());
+    final target = isStart ? 'start' : 'destination';
+
+    try {
+      await _webViewController!.runJavaScript(
+        'window.__searchPlace($encodedKeyword, "$target");',
+      );
+
+      // 결과 선택 후 최종 안내를 보여주므로 여기서는 추가 메시지를 생략.
+    } catch (_) {
+      return;
+    }
+  }
+
+  // 지도 중심/마커를 현재 GPS 좌표로 이동
+  Future<void> _moveToCurrentPosition() async {
+    if (!_isMapReady ||
+        _webViewController == null ||
+        _currentPosition == null) {
+      return;
+    }
+
+    try {
+      final lat = _currentPosition!.latitude;
+      final lng = _currentPosition!.longitude;
+      await _webViewController!.runJavaScript('window.__moveTo($lat, $lng);');
+    } catch (_) {
+      // WebView bridge may lag briefly right after map creation.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: !_supportsKakaoMap || _kakaoApiKey.isEmpty
+              ? Container(color: AppColors.locationTint)
+              : _webViewController == null
+                  ? Container(color: AppColors.locationTint)
+                  : WebViewWidget(controller: _webViewController!),
+        ),
+        Positioned.fill(
+          child: IgnorePointer(
+            child: Container(
+              color: AppColors.locationTint.withValues(alpha: 0.14),
+            ),
+          ),
+        ),
+        SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Column(
+              children: [
+                RouteCard(
+                  destinationLabel: _destinationLabel,
+                  onSearchDestination: () =>
+                      _onSearchPlacePressed(isStart: false),
+                  onOpenRouteSelection: _openRouteSelection,
+                ),
+                const Spacer(),
+                Align(
+                  alignment: Alignment.bottomRight,
+                  child: LocationCard(
+                    onToggleMode: _toggleFovMode,
+                    isFovMode: _isFovMode,
+                  ),
+                ),
+                const SizedBox(height: 120),
+              ],
+            ),
+          ),
+        ),
+        if (!_supportsKakaoMap || _kakaoApiKey.isEmpty)
+          Positioned(
+            left: 16,
+            right: 16,
+            bottom: 190,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: AppDecorations.notice,
+              child: Text(
+                _supportsKakaoMap
+                    ? '.env의 KAKAO_JS_KEY가 비어 있어 지도가 보이지 않을 수 있습니다.'
+                    : '웹에서는 kakao_map_plugin(WebView 기반)을 지원하지 않아 지도가 비활성화됩니다.',
+                style: AppTextStyles.white12SemiBold,
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}

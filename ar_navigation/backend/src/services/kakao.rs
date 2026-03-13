@@ -34,14 +34,11 @@ impl KakaoService {
         let response = self.client
             .get(&url)
             .header("Authorization", format!("KakaoAK {}", self.api_key))
-            .header("KA", "sdk/1.0.0 os/web origin/http://localhost")
+            .header("KA", "sdk/1.0.0 os/server")
             .send()
             .await?;
 
-        println!("상태 코드: {}", response.status());
-
         let text = response.text().await?;
-        println!("응답: {}", text);
 
         let json: serde_json::Value = serde_json::from_str(&text)
             .unwrap_or(serde_json::json!({"error": "파싱 실패"}));
