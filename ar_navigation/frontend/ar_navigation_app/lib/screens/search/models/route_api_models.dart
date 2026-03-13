@@ -1,3 +1,4 @@
+/// 출발지/도착지 텍스트와 좌표를 함께 보관하는 공통 모델.
 class RouteLocation {
   const RouteLocation({required this.name, this.detail, this.lat, this.lng});
 
@@ -18,6 +19,7 @@ class RouteLocation {
   }
 }
 
+/// 홈 화면에서 경로 선택 화면으로 진입할 때 사용하는 인자.
 class RouteSelectionArguments {
   const RouteSelectionArguments({
     this.initialStart = '',
@@ -32,6 +34,7 @@ class RouteSelectionArguments {
   final RouteLocation? initialDestinationLocation;
 }
 
+/// 경로 목록에서 선택한 항목을 상세 화면으로 전달할 때 사용하는 인자.
 class RouteDetailArguments {
   const RouteDetailArguments({
     required this.start,
@@ -44,6 +47,7 @@ class RouteDetailArguments {
   final RoutePathSummary selectedRoute;
 }
 
+/// 경로 목록 응답의 요약 구간 정보.
 class RouteSegmentSummary {
   const RouteSegmentSummary({
     required this.trafficType,
@@ -73,6 +77,7 @@ class RouteSegmentSummary {
   }
 }
 
+/// 경로 목록 카드 렌더링에 필요한 핵심 요약 정보.
 class RoutePathSummary {
   const RoutePathSummary({
     required this.pathIndex,
@@ -100,6 +105,7 @@ class RoutePathSummary {
   final String lastEnd;
   final List<RouteSegmentSummary> segments;
 
+  /// 카드 표시에 필요한 환승 횟수를 버스/지하철 구간 수로 계산한다.
   int get transferCount {
     final vehicleSegments = busCount + subwayCount;
     return vehicleSegments > 0 ? vehicleSegments - 1 : 0;
@@ -132,6 +138,7 @@ class RoutePathSummary {
   }
 }
 
+/// /route 목록 API 최상위 응답.
 class RouteListResponse {
   const RouteListResponse({required this.paths});
 
@@ -153,6 +160,7 @@ class RouteListResponse {
   }
 }
 
+/// 상세 API에서 제공하는 정류장/역 waypoint 정보.
 class RouteStation {
   const RouteStation({
     required this.index,
@@ -179,6 +187,7 @@ class RouteStation {
   }
 }
 
+/// 상세 API의 구간 데이터.
 class RouteSegmentDetail {
   const RouteSegmentDetail({
     required this.trafficType,
@@ -249,6 +258,7 @@ class RouteSegmentDetail {
   }
 }
 
+/// /route/detail API 최상위 응답.
 class RouteDetailResponse {
   const RouteDetailResponse({
     required this.pathIndex,
@@ -287,6 +297,7 @@ class RouteDetailResponse {
   }
 }
 
+// 백엔드 응답 타입이 int/double/string으로 섞여 들어와도 안전하게 파싱한다.
 int _readInt(dynamic value) {
   if (value is int) {
     return value;

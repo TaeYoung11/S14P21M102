@@ -15,6 +15,7 @@ class RouteApiException implements Exception {
   String toString() => message;
 }
 
+/// 경로 목록/상세 조회를 담당하는 프론트 전용 API 서비스.
 class RouteApiService {
   RouteApiService({http.Client? client, String? apiBaseUrl})
     : _client = client ?? http.Client(),
@@ -27,6 +28,7 @@ class RouteApiService {
   final http.Client _client;
   final String _apiBaseUrl;
 
+  /// 좌표 기반 경로 추천 목록을 조회한다.
   Future<RouteListResponse> searchRoutes({
     required RouteLocation start,
     required RouteLocation destination,
@@ -36,6 +38,7 @@ class RouteApiService {
     return RouteListResponse.fromJson(_decodeJson(response));
   }
 
+  /// 목록에서 선택한 path_index 기준으로 상세 구간을 조회한다.
   Future<RouteDetailResponse> searchRouteDetail({
     required RouteLocation start,
     required RouteLocation destination,
@@ -57,6 +60,7 @@ class RouteApiService {
     required RouteLocation destination,
     Map<String, String>? extraQuery,
   }) {
+    // 백엔드는 sx/sy/ex/ey(경도/위도) 쿼리 파라미터를 사용한다.
     return Uri.parse('$_apiBaseUrl$path').replace(
       queryParameters: {
         'sx': '${start.lng}',
@@ -70,6 +74,7 @@ class RouteApiService {
 
   Map<String, dynamic> _decodeJson(http.Response response) {
     final body = utf8.decode(response.bodyBytes);
+    // 서버 에러 메시지를 가능한 한 그대로 UI까지 전달한다.
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw RouteApiException(
         _extractErrorMessage(body) ?? '경로 API 호출에 실패했습니다.',
@@ -107,6 +112,7 @@ class RouteApiService {
   }
 
   static String _normalizeBaseUrl(String value) {
+    // 중복 슬래시를 막기 위해 trailing slash를 제거한다.
     final trimmed = value.trim();
     if (trimmed.isEmpty) {
       return 'http://j14m102.p.ssafy.io/api';

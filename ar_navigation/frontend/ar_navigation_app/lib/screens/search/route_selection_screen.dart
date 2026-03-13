@@ -34,6 +34,7 @@ class RouteSelectionScreen extends StatefulWidget {
   State<RouteSelectionScreen> createState() => _RouteSelectionScreenState();
 }
 
+/// 출발지/목적지를 선택한 뒤 경로 목록 API를 호출해 결과를 표시하는 화면.
 class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
   static const double _fallbackLat = 37.499907;
   static const double _fallbackLng = 127.030719;
@@ -50,6 +51,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
 
   RouteLocation? _startLocation;
   RouteLocation? _destinationLocation;
+  // `_showRouteList`는 조회 시도 전/후 빈 상태 화면 전환에 사용된다.
   bool _showRouteList = false;
   bool _isLoadingRoutes = false;
   String? _routeErrorMessage;
@@ -80,6 +82,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
   }
 
   Future<void> _initializeSearchWebMap() async {
+    // 장소 검색은 웹뷰 JS 브리지를 사용하므로 검색용 맵을 백그라운드에서 초기화한다.
     final configuredBaseUrl =
         dotenv.env['KAKAO_BASE_URL'] ?? 'https://localhost:8080/';
     final baseUrl = configuredBaseUrl.startsWith('http://')
@@ -146,6 +149,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
   }
 
   void _completeSearchResult(String rawMessage) {
+    // JS에서 전달한 원본 payload를 안전하게 파싱해 후보 목록으로 변환한다.
     final completer = _searchResultCompleter;
     if (completer == null || completer.isCompleted) {
       return;
@@ -217,6 +221,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
   Future<List<Map<String, String?>>> _searchPlaceCandidatesByWebView(
     String keyword,
   ) async {
+    // 카카오 웹뷰 브리지를 통해 장소 후보와 좌표를 함께 받아온다.
     if (!_supportsKakaoMap ||
         _kakaoApiKey.isEmpty ||
         _searchWebViewController == null) {
@@ -254,6 +259,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
   }
 
   Future<bool> _waitForSearchMapReady() async {
+    // 맵 준비 이벤트가 늦게 오는 경우를 대비해 짧은 polling으로 readiness를 보장한다.
     if (_isSearchMapReady) {
       return true;
     }
@@ -269,6 +275,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
   }
 
   Future<void> _onSearchPressed() async {
+    // 경로 API는 좌표가 필수라서 텍스트뿐 아니라 좌표 보유 여부를 먼저 검증한다.
     final startName = _startController.text.trim();
     final destinationName = _destinationController.text.trim();
 
@@ -328,6 +335,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
   }
 
   Future<void> _onSearchPlacePressed({required bool isStart}) async {
+    // 키워드 입력 -> 후보 조회 -> 단일/다중 선택 -> 좌표 포함 위치 저장 순서로 처리한다.
     final keyword = await showPlaceKeywordDialog(
       context: context,
       title: isStart ? '출발지 검색' : '목적지 검색',
@@ -417,6 +425,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
   }
 
   String _buildRouteLabel(RoutePathSummary route, int index) {
+    // 첫 번째 경로는 백엔드 정렬 우선순위를 사용자 친화 라벨로 노출한다.
     if (index == 0) {
       return '혼잡도 추천';
     }
@@ -499,6 +508,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
   }
 
   Widget _buildRouteContent() {
+    // 검색 전/로딩/에러/빈결과/목록의 5가지 상태를 하나의 엔트리에서 분기한다.
     if (!_showRouteList) {
       return Center(
         key: const ValueKey('route-empty'),

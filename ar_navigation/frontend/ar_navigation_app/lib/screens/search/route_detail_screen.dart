@@ -30,6 +30,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   }
 
   Future<void> _loadRouteDetail() async {
+    // 상세 API는 선택된 path_index와 양쪽 좌표가 모두 있어야 조회 가능하다.
     final args = _args;
     if (args == null) {
       setState(() {
@@ -202,6 +203,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   }
 
   List<Widget> _buildTimeline(RouteDetailArguments? args) {
+    // 상세 조회 실패 시에도 사용자 경험을 유지하기 위해 요약 구간으로 폴백 렌더링한다.
     final widgets = <Widget>[];
     final startName = args?.start.name ?? '출발지';
     final destinationName = args?.destination.name ?? '도착지';
@@ -274,6 +276,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   }
 
   String _buildArrivalText(int durationMinutes) {
+    // 현재 시각 기준 도착 예정 시각을 계산해 상단 헤더에 표시한다.
     final arrival = DateTime.now().add(Duration(minutes: durationMinutes));
     final period = arrival.hour < 12 ? '오전' : '오후';
     final hour = arrival.hour % 12 == 0 ? 12 : arrival.hour % 12;
