@@ -3,8 +3,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:vibration/vibration.dart';
 
 import 'app_settings.dart';
-import 'css_style.dart';
-import 'screens/ar/outdoor_ar_screen.dart';
+import 'screens/home/favorite_destinations_page.dart';
 import 'screens/home/home_page.dart';
 import 'screens/settings/settings_page.dart';
 
@@ -23,17 +22,21 @@ class MainHolder extends StatefulWidget {
 }
 
 class _MainHolderState extends State<MainHolder> {
-  int _selectedIndex = 2; // 초기값: Home (IndexedStack index 2)
+  int _selectedIndex = 1; // 초기값: Home
   bool _isVibrationEnabled = true;
   bool _showBottomNav = true; // NAV바 표시 여부 제어
 
+  // Home과 즐겨찾기 탭이 공유하는 현재 목적지 상태.
   String _destinationLabel = '';
   Position? _destinationPosition;
+  // 목적지 즐겨찾기 목록(SharedPreferences와 동기화).
+  List<FavoriteDestination> _favoriteDestinations = const [];
 
   @override
   void initState() {
     super.initState();
     _loadVibrationSetting();
+    _loadFavoriteDestinations();
   }
 
   Future<void> _loadVibrationSetting() async {
@@ -61,6 +64,69 @@ class _MainHolderState extends State<MainHolder> {
     if (!mounted) return;
   }
 
+  Future<void> _loadFavoriteDestinations() async {
+    // 앱 시작 시 로컬 저장소에 있던 즐겨찾기를 메모리로 불러온다.
+    final loaded = await AppSettingsStorage.getFavoriteDestinations();
+    if (!mounted) return;
+    setState(() => _favoriteDestinations = loaded);
+  }
+
+  Future<bool> _addFavoriteDestination(String label, Position position) async {
+    final candidate = FavoriteDestination(
+      label: label.trim(),
+      latitude: position.latitude,
+      longitude: position.longitude,
+    );
+
+    final exists = _favoriteDestinations.any(candidate.isSamePlace);
+    if (exists) {
+      // 동일 좌표+라벨 중복 저장 방지
+      return false;
+    }
+
+    final next = List<FavoriteDestination>.from(_favoriteDestinations)
+      ..add(candidate);
+    await AppSettingsStorage.setFavoriteDestinations(next);
+
+    if (!mounted) return true;
+    setState(() => _favoriteDestinations = next);
+    return true;
+  }
+
+  Future<void> _removeFavoriteDestination(FavoriteDestination target) async {
+    final next = _favoriteDestinations
+        .where((item) => !item.isSamePlace(target))
+        .toList(growable: false);
+
+    await AppSettingsStorage.setFavoriteDestinations(next);
+
+    if (!mounted) return;
+    setState(() => _favoriteDestinations = next);
+  }
+
+  void _applyFavoriteDestination(FavoriteDestination favorite) {
+    // 즐겨찾기 탭에서 선택한 목적지를 Home 탭에 즉시 반영한다.
+    final position = Position(
+      latitude: favorite.latitude,
+      longitude: favorite.longitude,
+      timestamp: DateTime.now(),
+      accuracy: 0,
+      altitude: 0,
+      altitudeAccuracy: 0,
+      heading: 0,
+      headingAccuracy: 0,
+      speed: 0,
+      speedAccuracy: 0,
+    );
+
+    setState(() {
+      _destinationLabel = favorite.label;
+      _destinationPosition = position;
+      // 적용 후 바로 Home으로 이동해 경로 탐색을 이어갈 수 있게 한다.
+      _selectedIndex = 1;
+    });
+  }
+
   void _updateDestination(String label, Position? position) {
     setState(() {
       _destinationLabel = label;
@@ -78,38 +144,37 @@ class _MainHolderState extends State<MainHolder> {
       body: SafeArea(
         bottom: true,
         child: IndexedStack(
+          // 탭 전환 시 각 화면 상태 유지(WebView 재생성 방지).
           index: _selectedIndex,
           children: [
-            const _SimplePage(title: 'AR 목적지'),
             const SettingsPage(),
             HomePage(
               onDestinationChanged: _updateDestination,
               onShowBottomNav: _setShowBottomNav,
+              onAddFavoriteDestination: _addFavoriteDestination,
+              externalDestinationLabel: _destinationLabel,
+              externalDestinationPosition: _destinationPosition,
             ),
-            OutdoorArScreen(
-              destination: _destinationLabel,
-              destinationPosition: _destinationPosition,
-              isActive: _selectedIndex == 3,
+            FavoriteDestinationsPage(
+              favorites: _favoriteDestinations,
+              onSelect: _applyFavoriteDestination,
+              onRemove: _removeFavoriteDestination,
             ),
           ],
         ),
       ),
-      bottomNavigationBar: _showBottomNav && _selectedIndex != 0 && _selectedIndex != 3 ? BottomNavigationBar(
+      bottomNavigationBar: _showBottomNav ? BottomNavigationBar(
         type: BottomNavigationBarType.fixed,
         currentIndex: _selectedIndex,
         onTap: (index) {
-          if (index == 4) {
-            // 진동 토글 탭
+          if (index == 3) {
+            // 4번째 탭은 화면 이동이 아닌 설정 토글 역할만 수행.
             _toggleVibration();
           } else {
             setState(() => _selectedIndex = index);
           }
         },
         items: [
-          const BottomNavigationBarItem(
-            icon: Icon(Icons.location_on_rounded),
-            label: 'AR 목적지',
-          ),
           const BottomNavigationBarItem(
             icon: Icon(Icons.settings_rounded),
             label: '설정',
@@ -119,8 +184,8 @@ class _MainHolderState extends State<MainHolder> {
             label: '홈',
           ),
           const BottomNavigationBarItem(
-            icon: Icon(Icons.view_in_ar_rounded),
-            label: 'AR 탐색',
+            icon: Icon(Icons.star_rounded),
+            label: '즐겨찾기',
           ),
           BottomNavigationBarItem(
             icon: Icon(
@@ -132,28 +197,6 @@ class _MainHolderState extends State<MainHolder> {
           ),
         ],
       ) : null,
-    );
-  }
-}
-
-// -----------------------------------------------------------------
-// 미구현 탭 임시 화면
-// -----------------------------------------------------------------
-class _SimplePage extends StatelessWidget {
-  const _SimplePage({required this.title});
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      color: AppColors.scaffoldBg,
-      child: Center(
-        child: Text(
-          title,
-          style: AppTextStyles.body15Bold.copyWith(color: AppColors.primary),
-        ),
-      ),
     );
   }
 }

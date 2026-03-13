@@ -24,8 +24,18 @@ import '../../router.dart';
 class HomePage extends StatefulWidget {
   final Function(String, Position?)? onDestinationChanged;
   final Function(bool)? onShowBottomNav;
+  final Future<bool> Function(String, Position)? onAddFavoriteDestination;
+  final String externalDestinationLabel;
+  final Position? externalDestinationPosition;
 
-  const HomePage({super.key, this.onDestinationChanged, this.onShowBottomNav});
+  const HomePage({
+    super.key,
+    this.onDestinationChanged,
+    this.onShowBottomNav,
+    this.onAddFavoriteDestination,
+    this.externalDestinationLabel = '',
+    this.externalDestinationPosition,
+  });
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -74,6 +84,38 @@ class _HomePageState extends State<HomePage>
       _initializeWebMap();
     }
     _updateCurrentLocation();
+  }
+
+  @override
+  void didUpdateWidget(covariant HomePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+
+    final destinationChanged =
+        oldWidget.externalDestinationLabel != widget.externalDestinationLabel;
+
+    final oldLat = oldWidget.externalDestinationPosition?.latitude;
+    final oldLng = oldWidget.externalDestinationPosition?.longitude;
+    final newLat = widget.externalDestinationPosition?.latitude;
+    final newLng = widget.externalDestinationPosition?.longitude;
+    final positionChanged = oldLat != newLat || oldLng != newLng;
+
+    if (!destinationChanged && !positionChanged) {
+      return;
+    }
+
+    setState(() {
+      _destinationLabel = widget.externalDestinationLabel;
+      _destinationPosition = widget.externalDestinationPosition;
+    });
+
+    if (_destinationPosition != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _destinationPosition == null) {
+          return;
+        }
+        _moveToPosition(_destinationPosition!);
+      });
+    }
   }
 
   @override
@@ -622,6 +664,37 @@ class _HomePageState extends State<HomePage>
     }
   }
 
+  Future<void> _onAddFavoriteDestinationPressed() async {
+    final position = _destinationPosition;
+    final label = _destinationLabel.trim();
+    if (position == null || label.isEmpty) {
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('먼저 도착지를 선택해 주세요.')),
+      );
+      return;
+    }
+
+    final callback = widget.onAddFavoriteDestination;
+    if (callback == null) {
+      return;
+    }
+
+    // 저장 책임은 상위(MainHolder)에 위임하고 결과만 안내한다.
+    final added = await callback(label, position);
+    if (!mounted) {
+      return;
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(added ? '즐겨찾기에 추가되었습니다.' : '이미 즐겨찾기에 저장된 목적지입니다.'),
+      ),
+    );
+  }
+
   // 지도 중심/마커를 현재 GPS 좌표로 이동
   Future<void> _moveToCurrentPosition() async {
     if (!_isMapReady ||
@@ -666,6 +739,7 @@ class _HomePageState extends State<HomePage>
                   destinationLabel: _destinationLabel,
                   onSearchDestination: () =>
                       _onSearchPlacePressed(isStart: false),
+                  onAddFavoriteDestination: _onAddFavoriteDestinationPressed,
                   onOpenRouteSelection: _openRouteSelection,
                 ),
                 const Spacer(),
