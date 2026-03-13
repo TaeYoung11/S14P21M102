@@ -92,49 +92,51 @@ class _PermissionScreenState extends State<PermissionScreen> {
               child: Container(color: Colors.black.withValues(alpha: 0.2)),
             ),
           ),
-          Center(
-            child: Material(
-              color: Colors.transparent,
-              child: Container(
-                width: MediaQuery.of(context).size.width * 0.85,
-                padding: const EdgeInsets.all(24),
-                decoration: AppDecorations.permissionCard,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text("권한 안내", style: AppTextStyles.title20Bold),
-                    const SizedBox(height: 20),
-                    _buildIconTile(
-                      Icons.camera_alt_outlined,
-                      "카메라",
-                      "AR 길 안내 및 주변 인식",
-                    ),
-                    const SizedBox(height: 12),
-                    _buildIconTile(
-                      Icons.location_on_outlined,
-                      "위치",
-                      "현재 위치 실시간 경로 안내",
-                    ),
-                    const SizedBox(height: 32),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 56,
-                      child: ElevatedButton(
-                        onPressed: () => _handlePermissions(context),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primaryBlue,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
+          SafeArea(
+            child: Center(
+              child: Material(
+                color: Colors.transparent,
+                child: Container(
+                  width: MediaQuery.of(context).size.width * 0.85,
+                  padding: const EdgeInsets.all(24),
+                  decoration: AppDecorations.permissionCard,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text("권한 안내", style: AppTextStyles.title20Bold),
+                      const SizedBox(height: 20),
+                      _buildIconTile(
+                        Icons.camera_alt_outlined,
+                        "카메라",
+                        "AR 길 안내 및 주변 인식",
+                      ),
+                      const SizedBox(height: 12),
+                      _buildIconTile(
+                        Icons.location_on_outlined,
+                        "위치",
+                        "현재 위치 실시간 경로 안내",
+                      ),
+                      const SizedBox(height: 32),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 56,
+                        child: ElevatedButton(
+                          onPressed: () => _handlePermissions(context),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primaryBlue,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                          ),
+                          child: const Text(
+                            "확인 및 시작",
+                            style: AppTextStyles.white16,
                           ),
                         ),
-                        child: const Text(
-                          "확인 및 시작",
-                          style: AppTextStyles.white16,
-                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
