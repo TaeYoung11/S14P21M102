@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -18,7 +19,6 @@ import 'widgets/place_keyword_dialog.dart';
 import 'widgets/place_selection_sheet.dart';
 import 'widgets/route_card.dart';
 import '../search/models/route_api_models.dart';
-import '../search/route_selection_screen.dart';
 import '../../router.dart';
 
 class HomePage extends StatefulWidget {
@@ -31,7 +31,8 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage>
+  with SingleTickerProviderStateMixin {
   // WebView + GPS + 역지오코딩 조합으로 현재 위치와 주변 장소명을 표시한다.
   WebViewController? _webViewController;
   bool _isMapReady = false;
@@ -43,8 +44,14 @@ class _HomePageState extends State<HomePage> {
   Position? _destinationPosition;
   // 나침반 스트림과 마지막 반영 각도를 별도로 관리해 브리지 호출량을 줄인다.
   StreamSubscription<CompassEvent>? _compassSubscription;
-  double? _headingDegrees;
   double? _lastHeadingSent;
+  final ValueNotifier<double> _headingNotifier = ValueNotifier<double>(0);
+  late final AnimationController _headingAnimationController;
+  Animation<double>? _headingAnimation;
+  double _animatedHeading = 0;
+  double? _filteredHeadingSin;
+  double? _filteredHeadingCos;
+  static const double _headingLowPassAlpha = 0.18;
   // true일 때 지도 오버레이에 시야각(부채꼴)을 노출한다.
   bool _isFovMode = false;
   late final String _kakaoApiKey;
@@ -57,6 +64,11 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     _kakaoApiKey = dotenv.env['KAKAO_JS_KEY'] ?? '';
+    _headingAnimationController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
+    )..addListener(_onHeadingAnimationTick);
+    _headingNotifier.addListener(_onHeadingValueChanged);
     _startCompassTracking();
     if (_supportsKakaoMap && _kakaoApiKey.isNotEmpty) {
       _initializeWebMap();
@@ -67,7 +79,75 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     _compassSubscription?.cancel();
+    _headingNotifier.removeListener(_onHeadingValueChanged);
+    _headingNotifier.dispose();
+    _headingAnimationController
+      ..removeListener(_onHeadingAnimationTick)
+      ..dispose();
     super.dispose();
+  }
+
+  double _normalizeHeading(double value) {
+    final normalized = value % 360;
+    return normalized < 0 ? normalized + 360 : normalized;
+  }
+
+  double _interpolateShortestPath(double from, double to) {
+    final delta = ((to - from + 540) % 360) - 180;
+    return from + delta;
+  }
+
+  double _applyHeadingLowPass(double rawHeading) {
+    final headingRad = rawHeading * math.pi / 180;
+    final rawSin = math.sin(headingRad);
+    final rawCos = math.cos(headingRad);
+
+    if (_filteredHeadingSin == null || _filteredHeadingCos == null) {
+      _filteredHeadingSin = rawSin;
+      _filteredHeadingCos = rawCos;
+    } else {
+      _filteredHeadingSin =
+          (_headingLowPassAlpha * rawSin) +
+          ((1 - _headingLowPassAlpha) * _filteredHeadingSin!);
+      _filteredHeadingCos =
+          (_headingLowPassAlpha * rawCos) +
+          ((1 - _headingLowPassAlpha) * _filteredHeadingCos!);
+    }
+
+    final filteredRad = math.atan2(_filteredHeadingSin!, _filteredHeadingCos!);
+    return _normalizeHeading(filteredRad * 180 / math.pi);
+  }
+
+  void _onHeadingAnimationTick() {
+    final animated = _headingAnimation?.value;
+    if (animated == null) {
+      return;
+    }
+    final normalized = _normalizeHeading(animated);
+    _animatedHeading = normalized;
+    // 전체 화면 setState 없이 heading 값만 효율적으로 전달한다.
+    _headingNotifier.value = normalized;
+  }
+
+  void _animateHeadingTo(double targetHeading) {
+    final begin = _animatedHeading;
+    final end = _interpolateShortestPath(begin, targetHeading);
+
+    _headingAnimation = Tween<double>(begin: begin, end: end).animate(
+      CurvedAnimation(
+        parent: _headingAnimationController,
+        curve: Curves.linear,
+      ),
+    );
+
+    _headingAnimationController
+      ..stop()
+      ..reset()
+      ..forward();
+  }
+
+  void _onHeadingValueChanged() {
+    _syncHeadingToMapWith(_headingNotifier.value);
   }
 
   void _startCompassTracking() {
@@ -82,27 +162,31 @@ class _HomePageState extends State<HomePage> {
         return;
       }
 
-      // 1~2도 미세 흔들림은 무시해 UI 떨림과 브리지 부하를 줄인다.
-      if (_lastHeadingSent != null) {
-        final diff = (heading - _lastHeadingSent!).abs();
-        final wrappedDiff = diff > 180 ? 360 - diff : diff;
-        if (wrappedDiff < 1.5) {
-          return;
-        }
-      }
-
-      _headingDegrees = heading;
-      _syncHeadingToMap();
+      final normalizedRaw = _normalizeHeading(heading);
+      final filtered = _applyHeadingLowPass(normalizedRaw);
+      _animateHeadingTo(filtered);
     });
   }
 
   Future<void> _syncHeadingToMap() async {
-    if (!_isMapReady || _webViewController == null || _headingDegrees == null) {
+    await _syncHeadingToMapWith(_headingNotifier.value);
+  }
+
+  Future<void> _syncHeadingToMapWith(double heading) async {
+    if (!_isMapReady || _webViewController == null) {
       return;
     }
 
+    // 과도한 JS 브리지 호출을 줄이기 위한 최소 변화량 제한.
+    if (_lastHeadingSent != null) {
+      final diff = (heading - _lastHeadingSent!).abs();
+      final wrappedDiff = diff > 180 ? 360 - diff : diff;
+      if (wrappedDiff < 0.25) {
+        return;
+      }
+    }
+
     try {
-      final heading = _headingDegrees!;
       _lastHeadingSent = heading;
       // 지도는 고정(정북향)하고 현재 위치 오버레이만 회전시킨다.
       await _webViewController!.runJavaScript('window.__setHeading($heading);');
@@ -126,12 +210,14 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  void _toggleFovMode() {
+  Future<void> _toggleFovMode() async {
     setState(() {
       _isFovMode = !_isFovMode;
     });
+    // GPS 버튼 클릭 시 현재 위치로 다시 이동시켜 사용자가 길을 잃지 않게 한다.
+    await _moveToCurrentPosition();
     // 버튼 상태 변경을 즉시 지도 오버레이 상태와 동기화한다.
-    _syncFovModeToMap();
+    await _syncFovModeToMap();
   }
 
   // WebView 기반 카카오맵 초기화 + Flutter/JS 브릿지 채널 연결
@@ -586,7 +672,7 @@ class _HomePageState extends State<HomePage> {
                 Align(
                   alignment: Alignment.bottomRight,
                   child: LocationCard(
-                    onToggleMode: _toggleFovMode,
+                    onToggleMode: () => _toggleFovMode(),
                     isFovMode: _isFovMode,
                   ),
                 ),
