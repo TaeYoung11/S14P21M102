@@ -1,58 +1,34 @@
-import 'dart:convert';
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
+
 import '../../css_style.dart';
 import '../../router.dart';
 import '../home/map/kakao_map_html.dart';
 import '../home/utils/address_formatter.dart';
 import '../home/widgets/place_keyword_dialog.dart';
 import '../home/widgets/place_selection_sheet.dart';
+import 'models/route_api_models.dart';
+import 'services/route_api_service.dart';
 
-/// 경로 선택 화면으로 전달되는 인자 클래스
-class RouteSelectionArguments {
-  const RouteSelectionArguments({
-    this.initialStart = '',
-    this.initialDestination = '',
-  });
-
-  final String initialStart;
-  final String initialDestination;
-}
-
-/// 단일 경로 정보를 담는 데이터 모델
-class RouteInfo {
-  const RouteInfo({
-    required this.totalFare,
-    required this.duration,
-    required this.transferCount,
-    required this.busCount,
-    required this.subwayCount,
-    required this.label,
-  });
-
-  final int totalFare;
-  final String duration;
-  final int transferCount;
-  final int busCount;
-  final int subwayCount;
-  final String label;
-}
-
-/// 출발지와 목적지 간의 다양한 경로 리스트를 보여주는 화면
 class RouteSelectionScreen extends StatefulWidget {
   const RouteSelectionScreen({
     super.key,
     this.initialStart = '',
     this.initialDestination = '',
+    this.initialStartLocation,
+    this.initialDestinationLocation,
   });
 
   final String initialStart;
   final String initialDestination;
+  final RouteLocation? initialStartLocation;
+  final RouteLocation? initialDestinationLocation;
 
   @override
   State<RouteSelectionScreen> createState() => _RouteSelectionScreenState();
@@ -64,6 +40,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
 
   final TextEditingController _startController = TextEditingController();
   final TextEditingController _destinationController = TextEditingController();
+  final RouteApiService _routeApiService = RouteApiService();
   final bool _supportsKakaoMap = !kIsWeb;
 
   WebViewController? _searchWebViewController;
@@ -71,35 +48,12 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
   bool _isSearchMapReady = false;
   late final String _kakaoApiKey;
 
+  RouteLocation? _startLocation;
+  RouteLocation? _destinationLocation;
   bool _showRouteList = false;
-
-  /// 서버 연동 전 테스트용 더미 데이터
-  final List<RouteInfo> _dummyRoutes = const [
-    RouteInfo(
-      totalFare: 1250,
-      duration: '25분',
-      transferCount: 1,
-      busCount: 1,
-      subwayCount: 0,
-      label: '최단 시간',
-    ),
-    RouteInfo(
-      totalFare: 1150,
-      duration: '31분',
-      transferCount: 1,
-      busCount: 0,
-      subwayCount: 1,
-      label: '최소 요금',
-    ),
-    RouteInfo(
-      totalFare: 1400,
-      duration: '28분',
-      transferCount: 2,
-      busCount: 1,
-      subwayCount: 1,
-      label: '균형 추천',
-    ),
-  ];
+  bool _isLoadingRoutes = false;
+  String? _routeErrorMessage;
+  List<RoutePathSummary> _routes = const [];
 
   @override
   void initState() {
@@ -107,6 +61,8 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
     _kakaoApiKey = dotenv.env['KAKAO_JS_KEY'] ?? '';
     _startController.text = widget.initialStart;
     _destinationController.text = widget.initialDestination;
+    _startLocation = widget.initialStartLocation;
+    _destinationLocation = widget.initialDestinationLocation;
     if (_supportsKakaoMap && _kakaoApiKey.isNotEmpty) {
       _initializeSearchWebMap();
     }
@@ -207,8 +163,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
         return;
       }
 
-      final ok = decoded['ok'] == true;
-      if (!ok) {
+      if (decoded['ok'] != true) {
         completer.complete(const []);
         return;
       }
@@ -313,11 +268,63 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
     return false;
   }
 
-  /// 경로 검색 버튼 클릭 핸들러
-  void _onSearchPressed() {
+  Future<void> _onSearchPressed() async {
+    final startName = _startController.text.trim();
+    final destinationName = _destinationController.text.trim();
+
+    if (startName.isEmpty || destinationName.isEmpty) {
+      _showSnackBar('출발지와 목적지를 모두 설정해 주세요.');
+      return;
+    }
+
+    if (_startLocation == null || !_startLocation!.hasCoordinates) {
+      _showSnackBar('출발지 좌표 정보가 없습니다. 출발지를 다시 선택해 주세요.');
+      return;
+    }
+
+    if (_destinationLocation == null || !_destinationLocation!.hasCoordinates) {
+      _showSnackBar('목적지 좌표 정보가 없습니다. 목적지를 다시 선택해 주세요.');
+      return;
+    }
+
     setState(() {
       _showRouteList = true;
+      _isLoadingRoutes = true;
+      _routeErrorMessage = null;
+      _routes = const [];
     });
+
+    try {
+      final response = await _routeApiService.searchRoutes(
+        start: _startLocation!,
+        destination: _destinationLocation!,
+      );
+
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        _routes = response.paths;
+        _isLoadingRoutes = false;
+      });
+    } on RouteApiException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _isLoadingRoutes = false;
+        _routeErrorMessage = error.message;
+      });
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _isLoadingRoutes = false;
+        _routeErrorMessage = '경로를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.';
+      });
+    }
   }
 
   Future<void> _onSearchPlacePressed({required bool isStart}) async {
@@ -337,9 +344,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
     }
 
     if (candidates.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('검색 결과가 없습니다. 다른 키워드로 시도해 주세요.')),
-      );
+      _showSnackBar('검색 결과가 없습니다. 다른 키워드로 시도해 주세요.');
       return;
     }
 
@@ -358,17 +363,23 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
       return;
     }
 
-    final selectedName = (selected['name'] ?? '').trim();
-    if (selectedName.isEmpty) {
+    final location = RouteLocation.fromPlaceCandidate(selected);
+    if (location.name.isEmpty || !location.hasCoordinates) {
+      _showSnackBar('선택한 장소의 좌표 정보를 확인할 수 없습니다.');
       return;
     }
 
     setState(() {
       if (isStart) {
-        _startController.text = selectedName;
+        _startController.text = location.name;
+        _startLocation = location;
       } else {
-        _destinationController.text = selectedName;
+        _destinationController.text = location.name;
+        _destinationLocation = location;
       }
+      _showRouteList = false;
+      _routeErrorMessage = null;
+      _routes = const [];
     });
   }
 
@@ -383,11 +394,47 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
     return _searchPlaceCandidatesByWebView(trimmed);
   }
 
+  void _showSnackBar(String message) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _openRouteDetail(RoutePathSummary route) {
+    if (_startLocation == null || _destinationLocation == null) {
+      return;
+    }
+
+    Navigator.pushNamed(
+      context,
+      Routes.routeDetail,
+      arguments: RouteDetailArguments(
+        start: _startLocation!,
+        destination: _destinationLocation!,
+        selectedRoute: route,
+      ),
+    );
+  }
+
+  String _buildRouteLabel(RoutePathSummary route, int index) {
+    if (index == 0) {
+      return '혼잡도 추천';
+    }
+    switch (route.pathType) {
+      case 1:
+        return '지하철 위주';
+      case 2:
+        return '버스 위주';
+      default:
+        return '대체 경로';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text("경로 선택", style: AppTextStyles.title16Bold),
+        title: const Text('경로 선택', style: AppTextStyles.title16Bold),
         backgroundColor: Colors.white,
         elevation: 0,
         leading: IconButton(
@@ -407,7 +454,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton(
-                      onPressed: _onSearchPressed,
+                      onPressed: _isLoadingRoutes ? null : _onSearchPressed,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.primary,
                         foregroundColor: Colors.white,
@@ -416,8 +463,8 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
                           borderRadius: BorderRadius.circular(14),
                         ),
                       ),
-                      child: const Text(
-                        '경로 찾기',
+                      child: Text(
+                        _isLoadingRoutes ? '경로 불러오는 중...' : '경로 찾기',
                         style: AppTextStyles.body15Bold,
                       ),
                     ),
@@ -426,26 +473,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
                   Expanded(
                     child: AnimatedSwitcher(
                       duration: const Duration(milliseconds: 250),
-                      child: _showRouteList
-                          ? ListView.separated(
-                              key: const ValueKey('route-list'),
-                              itemCount: _dummyRoutes.length,
-                              separatorBuilder: (_, index) =>
-                                  const SizedBox(height: 12),
-                              itemBuilder: (context, index) {
-                                return RouteInfoCard(
-                                  route: _dummyRoutes[index],
-                                );
-                              },
-                            )
-                          : Center(
-                              key: const ValueKey('route-empty'),
-                              child: Text(
-                                '출발지와 목적지를 입력하고 경로를 찾아보세요.',
-                                style: AppTextStyles.muted13,
-                                textAlign: TextAlign.center,
-                              ),
-                            ),
+                      child: _buildRouteContent(),
                     ),
                   ),
                 ],
@@ -470,7 +498,65 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
     );
   }
 
-  /// 출발지 및 목적지 입력 필드 영역
+  Widget _buildRouteContent() {
+    if (!_showRouteList) {
+      return Center(
+        key: const ValueKey('route-empty'),
+        child: Text(
+          '출발지와 목적지를 입력하고 경로를 찾아보세요.',
+          style: AppTextStyles.muted13,
+          textAlign: TextAlign.center,
+        ),
+      );
+    }
+
+    if (_isLoadingRoutes) {
+      return const Center(
+        key: ValueKey('route-loading'),
+        child: CircularProgressIndicator(),
+      );
+    }
+
+    if (_routeErrorMessage != null) {
+      return Center(
+        key: const ValueKey('route-error'),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Text(
+            _routeErrorMessage!,
+            style: AppTextStyles.muted13,
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+    }
+
+    if (_routes.isEmpty) {
+      return Center(
+        key: const ValueKey('route-none'),
+        child: Text(
+          '추천 가능한 경로가 없습니다.',
+          style: AppTextStyles.muted13,
+          textAlign: TextAlign.center,
+        ),
+      );
+    }
+
+    return ListView.separated(
+      key: const ValueKey('route-list'),
+      itemCount: _routes.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 12),
+      itemBuilder: (context, index) {
+        final route = _routes[index];
+        return RouteInfoCard(
+          route: route,
+          label: _buildRouteLabel(route, index),
+          onTap: () => _openRouteDetail(route),
+        );
+      },
+    );
+  }
+
   Widget _buildLocationFields() {
     final startValue = _startController.text.trim().isEmpty
         ? '출발지를 검색하세요'
@@ -562,13 +648,18 @@ class _RouteSearchBar extends StatelessWidget {
   }
 }
 
-/// 검색 결과 중 단일 경로 요약 정보를 보여주는 카드 위젯
 class RouteInfoCard extends StatelessWidget {
-  const RouteInfoCard({super.key, required this.route});
+  const RouteInfoCard({
+    super.key,
+    required this.route,
+    required this.label,
+    required this.onTap,
+  });
 
-  final RouteInfo route;
+  final RoutePathSummary route;
+  final String label;
+  final VoidCallback onTap;
 
-  /// 요금을 천 단위 콤마 형식으로 변환
   String _fareText(int value) {
     final numberText = value.toString().replaceAllMapped(
       RegExp(r'\B(?=(\d{3})+(?!\d))'),
@@ -580,7 +671,7 @@ class RouteInfoCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: () => Navigator.pushNamed(context, Routes.routeDetail),
+      onTap: onTap,
       child: Container(
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
@@ -591,7 +682,7 @@ class RouteInfoCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              route.label,
+              label,
               style: AppTextStyles.body13Bold.copyWith(
                 color: AppColors.primary,
               ),
@@ -601,7 +692,7 @@ class RouteInfoCard extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  route.duration,
+                  '${route.totalTime}분',
                   style: AppTextStyles.title20Bold.copyWith(fontSize: 28),
                 ),
                 Text(

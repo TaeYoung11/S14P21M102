@@ -17,6 +17,7 @@ import 'widgets/location_card.dart';
 import 'widgets/place_keyword_dialog.dart';
 import 'widgets/place_selection_sheet.dart';
 import 'widgets/route_card.dart';
+import '../search/models/route_api_models.dart';
 import '../search/route_selection_screen.dart';
 import '../../router.dart';
 
@@ -24,11 +25,7 @@ class HomePage extends StatefulWidget {
   final Function(String, Position?)? onDestinationChanged;
   final Function(bool)? onShowBottomNav;
 
-  const HomePage({
-    super.key,
-    this.onDestinationChanged,
-    this.onShowBottomNav,
-  });
+  const HomePage({super.key, this.onDestinationChanged, this.onShowBottomNav});
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -121,8 +118,9 @@ class _HomePageState extends State<HomePage> {
 
     try {
       // JS에서 부채꼴 표시/숨김만 토글하고 마커 회전은 계속 유지한다.
-      await _webViewController!
-          .runJavaScript('window.__setFovVisible(${_isFovMode ? 'true' : 'false'});');
+      await _webViewController!.runJavaScript(
+        'window.__setFovVisible(${_isFovMode ? 'true' : 'false'});',
+      );
     } catch (_) {
       // Ignore transient WebView bridge timing issues.
     }
@@ -180,10 +178,7 @@ class _HomePageState extends State<HomePage> {
         _syncFovModeToMap();
       },
     );
-    controller.addJavaScriptChannel(
-      'MapError',
-      onMessageReceived: (_) {},
-    );
+    controller.addJavaScriptChannel('MapError', onMessageReceived: (_) {});
     controller.addJavaScriptChannel(
       'NearbyPlace',
       onMessageReceived: (message) {
@@ -270,6 +265,21 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _openRouteSelection() {
+    final startLocation = _currentPosition == null
+        ? null
+        : RouteLocation(
+            name: _startLabel,
+            lat: _currentPosition!.latitude,
+            lng: _currentPosition!.longitude,
+          );
+    final destinationLocation = _destinationPosition == null
+        ? null
+        : RouteLocation(
+            name: _destinationLabel,
+            lat: _destinationPosition!.latitude,
+            lng: _destinationPosition!.longitude,
+          );
+
     widget.onShowBottomNav?.call(false);
     Navigator.pushNamed(
       context,
@@ -277,11 +287,14 @@ class _HomePageState extends State<HomePage> {
       arguments: RouteSelectionArguments(
         initialStart: _startLabel,
         initialDestination: _destinationLabel,
+        initialStartLocation: startLocation,
+        initialDestinationLocation: destinationLocation,
       ),
     ).then((_) {
       widget.onShowBottomNav?.call(true);
     });
   }
+
   Future<void> _resolveNearbyPlace(Position position) async {
     // JS POI 조회가 실패한 경우를 대비한 Dart 측 fallback 역지오코딩.
     try {
@@ -476,7 +489,10 @@ class _HomePageState extends State<HomePage> {
       });
 
       if (target == 'destination') {
-        widget.onDestinationChanged?.call(_destinationLabel, _destinationPosition);
+        widget.onDestinationChanged?.call(
+          _destinationLabel,
+          _destinationPosition,
+        );
 
         if (_destinationPosition != null) {
           await _moveToPosition(_destinationPosition!);
@@ -545,8 +561,8 @@ class _HomePageState extends State<HomePage> {
           child: !_supportsKakaoMap || _kakaoApiKey.isEmpty
               ? Container(color: AppColors.locationTint)
               : _webViewController == null
-                  ? Container(color: AppColors.locationTint)
-                  : WebViewWidget(controller: _webViewController!),
+              ? Container(color: AppColors.locationTint)
+              : WebViewWidget(controller: _webViewController!),
         ),
         Positioned.fill(
           child: IgnorePointer(
