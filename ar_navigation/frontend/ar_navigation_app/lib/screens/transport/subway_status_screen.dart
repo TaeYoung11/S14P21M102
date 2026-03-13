@@ -66,14 +66,16 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
         elevation: 0,
         centerTitle: true,
       ),
-      body: Column(
-        children: [
-          _buildLiveStatusCard(),
-          const SizedBox(height: 10),
-          _buildActionButtons(),
-          const Spacer(),
-          _buildTipBanner(),
-        ],
+      body: SafeArea(
+        child: Column(
+          children: [
+            _buildLiveStatusCard(),
+            const SizedBox(height: 10),
+            _buildActionButtons(),
+            const Spacer(),
+            _buildTipBanner(),
+          ],
+        ),
       ),
     );
   }

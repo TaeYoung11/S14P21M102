@@ -159,10 +159,17 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
         body: Stack(
           children: [
             _buildCameraView(),
-            _buildTopOverlay(),
-            _buildArArrow(),
-            _buildActionButtons(),
-            Positioned(bottom: 0, left: 0, right: 0, child: _buildInfoPanel()),
+            SafeArea(
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  _buildTopOverlay(),
+                  _buildArArrow(),
+                  _buildActionButtons(),
+                  Positioned(bottom: 0, left: 0, right: 0, child: _buildInfoPanel()),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -177,7 +184,7 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
 
   /// 상단 안내 오버레이 (목적지 정보 표시)
   Widget _buildTopOverlay() => Positioned(
-    top: 60, left: 20, right: 20, 
+    top: 10, left: 20, right: 20, // Adjusted from 60 to 10 for SafeArea
     child: Row(
       children: [
         IconButton(
@@ -217,7 +224,7 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
 
   /// 우측 상단 유틸리티 버튼 (카메라 재설정 등)
   Widget _buildActionButtons() => Positioned(
-    top: 130, right: 20,
+    top: 80, right: 20, // Adjusted from 130 to 80 for SafeArea
     child: Column(
       children: [
         FloatingActionButton.small(
