@@ -306,7 +306,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   Color _segmentColor(int trafficType) {
     switch (trafficType) {
       case 1:
-        return Colors.green;
+        return AppColors.primary;
       case 2:
         return AppColors.primaryBlue;
       default:

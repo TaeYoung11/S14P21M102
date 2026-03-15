@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
 
 class AppColors {
-  static const Color seed = Color(0xFF8ECFA8);
-  static const Color scaffoldBg = Color(0xFFEFF8F1);
-  static const Color primary = Color(0xFF2E8C63);
+  static const Color seed = Color(0xFF8CB8FF);
+  static const Color scaffoldBg = Color(0xFFEFF4FF);
+  static const Color primary = Color(0xFF1F67D8);
   static const Color primaryBlue = Color(0xFF0351C1);
   static const Color muted = Color(0xFF7A7A7A);
   static const Color cardBg = Colors.white;
-  static const Color inputBg = Color(0xFFF3F6F3);
-  static const Color inputBorder = Color(0xFFE3E7E3);
+  static const Color inputBg = Color(0xFFF2F6FF);
+  static const Color inputBorder = Color(0xFFDCE6FA);
   static const Color iconMuted = Color(0xFF5C605C);
-  static const Color locationTint = Color(0xFFE9F4EE);
+  static const Color locationTint = Color(0xFFEAF2FF);
 }
 
 class AppTextStyles {
@@ -42,10 +42,10 @@ class AppDecorations {
   );
 
   static BoxDecoration permissionCard = BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(28));
-  static BoxDecoration guideSummaryCard = BoxDecoration(color: const Color(0xFFF7FBF8), borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFDDEBE2)));
-  static BoxDecoration guideSectionCard = BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFE2EAE4)));
+  static BoxDecoration guideSummaryCard = BoxDecoration(color: const Color(0xFFF4F8FF), borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFD7E3FA)));
+  static BoxDecoration guideSectionCard = BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFDDE6F7)));
   static BoxDecoration guideNumberBadge = BoxDecoration(
-    gradient: const LinearGradient(colors: [Color(0xFF39A06B), Color(0xFF2E8C63)]),
+    gradient: const LinearGradient(colors: [Color(0xFF4A8BFF), Color(0xFF1F67D8)]),
     borderRadius: BorderRadius.circular(7),
   );
   static BoxDecoration guideBulletMarker = BoxDecoration(color: AppColors.primary.withOpacity(0.15), borderRadius: BorderRadius.circular(99));

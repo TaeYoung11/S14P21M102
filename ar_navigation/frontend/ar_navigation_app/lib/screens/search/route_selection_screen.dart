@@ -685,7 +685,7 @@ class RouteInfoCard extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          color: const Color(0xFFF1F8F5),
+          color: const Color(0xFFF1F6FF),
           borderRadius: BorderRadius.circular(16),
         ),
         child: Column(
