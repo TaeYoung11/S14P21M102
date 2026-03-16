@@ -13,7 +13,6 @@ import '../home/map/kakao_map_html.dart';
 import 'models/route_api_models.dart';
 import 'services/route_api_service.dart';
 import 'services/route_realtime_adapter.dart';
-import 'utils/route_colors.dart';
 
 class RouteDetailScreen extends StatefulWidget {
   const RouteDetailScreen({super.key, this.arguments});
@@ -36,6 +35,16 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   WebViewController? _routeMapController;
   Timer? _realtimePollingTimer;
   bool _isRealtimeRefreshing = false;
+  bool _walkingGeoJsonRequested = false;
+  Map<String, dynamic>? _walkingGeoJson;
+  final Map<String, List<_MapPoint>> _walkingSegmentPaths = <String, List<_MapPoint>>{};
+  final Set<String> _walkingSegmentRequests = <String>{};
+  static const List<String> _walkingStrokePalette = <String>[
+    '#6B788A',
+    '#7E8DA1',
+    '#8A97A8',
+    '#5F6E82',
+  ];
 
   final Set<int> _expandedSegments = <int>{};
   final Set<int> _loadingRealtimeSegments = <int>{};
@@ -136,6 +145,17 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
       return;
     }
 
+    if (_isWalkingOnlyRoute(args.selectedRoute)) {
+      final walkingDetail = _buildWalkingOnlyDetail(args.selectedRoute);
+      setState(() {
+        _routeDetail = walkingDetail;
+        _isLoading = false;
+      });
+      _loadWalkingGeoJson();
+      _syncRouteMap();
+      return;
+    }
+
     try {
       final detail = await _routeApiService.searchRouteDetail(
         start: args.start,
@@ -152,6 +172,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
         _isLoading = false;
       });
 
+      _loadWalkingGeoJsonForSegments(detail);
       _syncRouteMap();
       _loadRealtimeForDetail(detail);
       _startRealtimePolling(detail);
@@ -174,9 +195,82 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     }
   }
 
+  bool _isWalkingOnlyRoute(RoutePathSummary route) {
+    if (route.pathIndex < 0) {
+      return true;
+    }
+    return route.segments.isNotEmpty &&
+        route.segments.every((segment) => segment.trafficType == 3);
+  }
+
+  RouteDetailResponse _buildWalkingOnlyDetail(RoutePathSummary route) {
+    final segments = route.segments
+        .map(
+          (segment) => RouteSegmentDetail(
+            trafficType: segment.trafficType,
+            sectionTime: segment.sectionTime,
+            distance: segment.distance,
+            stations: const [],
+            startName: segment.startName,
+            endName: segment.endName,
+            laneName: segment.laneName,
+          ),
+        )
+        .toList();
+
+    return RouteDetailResponse(
+      pathIndex: route.pathIndex,
+      pathType: route.pathType,
+      totalTime: route.totalTime,
+      totalFare: route.totalFare,
+      totalWalk: route.totalWalk,
+      segments: segments,
+    );
+  }
+
   Future<void> _syncRouteMap() async {
     if (!_isRouteMapReady || _routeMapController == null) {
       return;
+    }
+
+    final args = _args;
+    if (args != null && _isWalkingOnlyRoute(args.selectedRoute)) {
+      if (_walkingGeoJson != null) {
+        try {
+          final encodedGeoJson = jsonEncode(_walkingGeoJson);
+          await _routeMapController!.runJavaScript(
+            'window.__drawWalkingGeoJson($encodedGeoJson);',
+          );
+          return;
+        } catch (_) {
+        }
+      } else {
+        _loadWalkingGeoJson();
+      }
+    }
+
+    final segmented = _buildSegmentedMapPaths();
+    if (segmented.isNotEmpty) {
+      try {
+        final encodedSegments = jsonEncode(
+          segmented
+              .map(
+                (segment) => <String, dynamic>{
+                  'trafficType': segment.trafficType,
+                  'color': segment.color,
+                  'points': segment.points
+                      .map((point) => <String, double>{'lat': point.lat, 'lng': point.lng})
+                      .toList(),
+                },
+              )
+              .toList(),
+        );
+        await _routeMapController!.runJavaScript(
+          'window.__drawSegmentedRoute($encodedSegments);',
+        );
+        return;
+      } catch (_) {
+      }
     }
 
     final points = _buildRouteMapPoints();
@@ -196,27 +290,289 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     } catch (_) {}
   }
 
+  Future<void> _loadWalkingGeoJson() async {
+    if (_walkingGeoJsonRequested || _walkingGeoJson != null) {
+      return;
+    }
+
+    final args = _args;
+    if (args == null) {
+      return;
+    }
+
+    if (!args.start.hasCoordinates || !args.destination.hasCoordinates) {
+      return;
+    }
+
+    _walkingGeoJsonRequested = true;
+    try {
+      final geoJson = await _routeApiService.searchWalkingRoute(
+        start: args.start,
+        destination: args.destination,
+      );
+      if (!mounted) {
+        return;
+      }
+      _walkingGeoJson = geoJson;
+      _syncRouteMap();
+    } catch (_) {
+      _walkingGeoJsonRequested = false;
+    }
+  }
+
+  Future<void> _loadWalkingGeoJsonForSegments(RouteDetailResponse detail) async {
+    final args = _args;
+    if (args == null) {
+      return;
+    }
+
+    for (var i = 0; i < detail.segments.length; i++) {
+      final segment = detail.segments[i];
+      if (segment.trafficType != 3) {
+        continue;
+      }
+
+      final endpoints = _resolveWalkingSegmentEndpoints(detail, i);
+      if (endpoints == null) {
+        continue;
+      }
+
+      final startLat = endpoints.$1;
+      final startLng = endpoints.$2;
+      final endLat = endpoints.$3;
+      final endLng = endpoints.$4;
+
+      final segmentKey = _walkingSegmentKey(startLat, startLng, endLat, endLng);
+      if (_walkingSegmentPaths.containsKey(segmentKey) || _walkingSegmentRequests.contains(segmentKey)) {
+        continue;
+      }
+
+      _walkingSegmentRequests.add(segmentKey);
+
+      try {
+        final geoJson = await _routeApiService.searchWalkingRoute(
+          start: RouteLocation(name: '도보 시작', lat: startLat, lng: startLng),
+          destination: RouteLocation(name: '도보 종료', lat: endLat, lng: endLng),
+        );
+
+        if (!mounted) {
+          return;
+        }
+
+        final points = _extractMapPointsFromWalkingGeoJson(geoJson);
+        if (points.isNotEmpty) {
+          _walkingSegmentPaths[segmentKey] = points;
+          _syncRouteMap();
+        }
+      } catch (_) {
+      }
+    }
+  }
+
+  (double, double, double, double)? _resolveWalkingSegmentEndpoints(
+    RouteDetailResponse detail,
+    int index,
+  ) {
+    final args = _args;
+    final segment = detail.segments[index];
+
+    double? startLat = segment.startY;
+    double? startLng = segment.startX;
+    double? endLat = segment.endY;
+    double? endLng = segment.endX;
+
+    if ((startLat == null || startLng == null) && index > 0) {
+      final prev = detail.segments[index - 1];
+      startLat = prev.endY ?? startLat;
+      startLng = prev.endX ?? startLng;
+    }
+
+    if ((endLat == null || endLng == null) && index + 1 < detail.segments.length) {
+      final next = detail.segments[index + 1];
+      endLat = next.startY ?? endLat;
+      endLng = next.startX ?? endLng;
+    }
+
+    if ((startLat == null || startLng == null) && index == 0 && args?.start.hasCoordinates == true) {
+      startLat = args!.start.lat;
+      startLng = args.start.lng;
+    }
+
+    if ((endLat == null || endLng == null) && index == detail.segments.length - 1 && args?.destination.hasCoordinates == true) {
+      endLat = args!.destination.lat;
+      endLng = args.destination.lng;
+    }
+
+    if (startLat == null || startLng == null || endLat == null || endLng == null) {
+      return null;
+    }
+
+    return (startLat, startLng, endLat, endLng);
+  }
+
+  String _walkingSegmentKey(double sy, double sx, double ey, double ex) {
+    return '${sy.toStringAsFixed(6)},${sx.toStringAsFixed(6)}:${ey.toStringAsFixed(6)},${ex.toStringAsFixed(6)}';
+  }
+
+  List<_MapPoint> _extractMapPointsFromWalkingGeoJson(Map<String, dynamic> geoJson) {
+    final features = geoJson['features'];
+    if (features is! List) {
+      return const [];
+    }
+
+    final result = <_MapPoint>[];
+    for (final feature in features) {
+      if (feature is! Map) {
+        continue;
+      }
+      final geometry = feature['geometry'];
+      if (geometry is! Map) {
+        continue;
+      }
+
+      final geometryType = geometry['type'];
+      final coordinates = geometry['coordinates'];
+
+      if (geometryType == 'LineString' && coordinates is List) {
+        for (final coord in coordinates) {
+          final point = _toMapPointFromCoord(coord);
+          if (point != null) {
+            result.add(point);
+          }
+        }
+      }
+
+      if (geometryType == 'MultiLineString' && coordinates is List) {
+        for (final line in coordinates) {
+          if (line is! List) {
+            continue;
+          }
+          for (final coord in line) {
+            final point = _toMapPointFromCoord(coord);
+            if (point != null) {
+              result.add(point);
+            }
+          }
+        }
+      }
+    }
+
+    return _dedupeMapPoints(result);
+  }
+
+  _MapPoint? _toMapPointFromCoord(dynamic coord) {
+    if (coord is! List || coord.length < 2) {
+      return null;
+    }
+    final lng = _toDouble(coord[0]);
+    final lat = _toDouble(coord[1]);
+    if (lat == null || lng == null) {
+      return null;
+    }
+    return _MapPoint(lat: lat, lng: lng);
+  }
+
+  double? _toDouble(dynamic value) {
+    if (value is num) {
+      return value.toDouble();
+    }
+    if (value is String) {
+      return double.tryParse(value);
+    }
+    return null;
+  }
+
+  List<_MapLineSegment> _buildSegmentedMapPaths() {
+    final detail = _routeDetail;
+    if (detail == null) {
+      return const [];
+    }
+
+    final result = <_MapLineSegment>[];
+    var walkingSegmentIndex = 0;
+
+    for (var i = 0; i < detail.segments.length; i++) {
+      final segment = detail.segments[i];
+      List<_MapPoint> points = const [];
+
+      if (segment.trafficType == 3) {
+        final endpoints = _resolveWalkingSegmentEndpoints(detail, i);
+        if (endpoints != null) {
+          final segmentKey = _walkingSegmentKey(
+            endpoints.$1,
+            endpoints.$2,
+            endpoints.$3,
+            endpoints.$4,
+          );
+          points = _walkingSegmentPaths[segmentKey] ?? const [];
+        }
+      }
+
+      if (points.isEmpty) {
+        points = _segmentPointsFromDetailSegment(segment);
+      }
+
+      points = _dedupeMapPoints(points);
+      if (points.isEmpty) {
+        continue;
+      }
+
+      final walkPaletteIndex = segment.trafficType == 3 ? walkingSegmentIndex++ : -1;
+      result.add(
+        _MapLineSegment(
+          trafficType: segment.trafficType,
+          color: _segmentStrokeColor(segment.trafficType, walkPaletteIndex),
+          points: points,
+        ),
+      );
+    }
+
+    return result;
+  }
+
+  List<_MapPoint> _segmentPointsFromDetailSegment(RouteSegmentDetail segment) {
+    final points = <_MapPoint>[];
+    if (segment.startY != null && segment.startX != null) {
+      points.add(_MapPoint(lat: segment.startY!, lng: segment.startX!));
+    }
+    for (final station in segment.stations) {
+      points.add(_MapPoint(lat: station.y, lng: station.x));
+    }
+    if (segment.endY != null && segment.endX != null) {
+      points.add(_MapPoint(lat: segment.endY!, lng: segment.endX!));
+    }
+    return points;
+  }
+
+  String _segmentStrokeColor(int trafficType, int walkIndex) {
+    if (trafficType == 3) {
+      if (walkIndex < 0) {
+        return _walkingStrokePalette.first;
+      }
+      return _walkingStrokePalette[walkIndex % _walkingStrokePalette.length];
+    }
+    if (trafficType == 1) {
+      return '#18A44A';
+    }
+    if (trafficType == 2) {
+      return '#E04F5F';
+    }
+    return '#1F67D8';
+  }
+
   List<_MapPoint> _buildRouteMapPoints() {
     final points = <_MapPoint>[];
+
+    final segmented = _buildSegmentedMapPaths();
+    if (segmented.isNotEmpty) {
+      for (final segment in segmented) {
+        points.addAll(segment.points);
+      }
+    }
 
     final start = _args?.start;
     if (start != null && start.hasCoordinates) {
       points.add(_MapPoint(lat: start.lat!, lng: start.lng!));
-    }
-
-    final detail = _routeDetail;
-    if (detail != null) {
-      for (final segment in detail.segments) {
-        if (segment.startY != null && segment.startX != null) {
-          points.add(_MapPoint(lat: segment.startY!, lng: segment.startX!));
-        }
-        for (final station in segment.stations) {
-          points.add(_MapPoint(lat: station.y, lng: station.x));
-        }
-        if (segment.endY != null && segment.endX != null) {
-          points.add(_MapPoint(lat: segment.endY!, lng: segment.endX!));
-        }
-      }
     }
 
     final destination = _args?.destination;
@@ -659,7 +1015,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                   visible: !isFirst,
                   trafficType: trafficType,
                   height: 14,
-                  color: color,
                 ),
                 Container(
                   width: 24,
@@ -675,7 +1030,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                   visible: !isLast,
                   trafficType: trafficType,
                   height: 22,
-                  color: color,
                 ),
               ],
             ),
@@ -700,15 +1054,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   }
 
   Widget _buildSegmentCard(int index, _TimelineSegment segment, {required bool isLast}) {
-    if (segment.trafficType == 3) {
-      return const SizedBox.shrink();
-    }
-
     final realtime = _realtimePanels[index];
     final isRealtimeLoading = _loadingRealtimeSegments.contains(index);
     final isExpanded = _expandedSegments.contains(index);
     final canExpand = realtime != null && realtime.details.isNotEmpty;
-    final segmentColor = RouteColors.getColor(segment.trafficType, segment.laneName ?? segment.startName);
 
     return IntrinsicHeight(
       child: Row(
@@ -722,7 +1071,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                   visible: true,
                   trafficType: segment.trafficType,
                   height: 14,
-                  color: segmentColor,
                 ),
                 Container(
                   width: 24,
@@ -731,21 +1079,20 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                     color: Colors.white,
                     shape: BoxShape.circle,
                     border: Border.all(
-                      color: segmentColor,
+                      color: _segmentColor(segment.trafficType),
                       width: 2,
                     ),
                   ),
                   child: Icon(
-                    RouteColors.getIcon(segment.trafficType),
+                    _segmentIcon(segment.trafficType),
                     size: 14,
-                    color: segmentColor,
+                    color: _segmentColor(segment.trafficType),
                   ),
                 ),
                 _buildConnector(
                   visible: !isLast,
                   trafficType: segment.trafficType,
                   height: 28,
-                  color: segmentColor,
                 ),
               ],
             ),
@@ -759,7 +1106,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
-                  color: segmentColor.withOpacity(0.16),
+                  color: _segmentColor(segment.trafficType).withOpacity(0.16),
                 ),
               ),
               child: Column(
@@ -773,13 +1120,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: segmentColor.withOpacity(0.12),
+                          color: _segmentColor(segment.trafficType).withOpacity(0.12),
                           borderRadius: BorderRadius.circular(99),
                         ),
                         child: Text(
-                          _segmentTypeLabel(segment.trafficType),
+                          _segmentTypeLabel(segment),
                           style: AppTextStyles.body13Bold.copyWith(
-                            color: segmentColor,
+                            color: _segmentColor(segment.trafficType),
                           ),
                         ),
                       ),
@@ -928,7 +1275,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     required bool visible,
     required int trafficType,
     required double height,
-    Color? color,
   }) {
     if (!visible) {
       return SizedBox(height: height);
@@ -958,7 +1304,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
       width: 3,
       height: height,
       decoration: BoxDecoration(
-        color: color ?? const Color(0xFFBBC2CC),
+        color: _segmentColor(trafficType),
         borderRadius: BorderRadius.circular(99),
       ),
     );
@@ -980,15 +1326,117 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     return '$numberText원';
   }
 
-  String _segmentTypeLabel(int trafficType) {
+  IconData _segmentIcon(int trafficType) {
     switch (trafficType) {
       case 1:
-        return '지하철';
+        return Icons.directions_subway_rounded;
       case 2:
-        return '버스';
+        return Icons.directions_bus_rounded;
       default:
-        return '도보';
+        return Icons.directions_walk_rounded;
     }
+  }
+
+  Color _segmentColor(int trafficType) {
+    switch (trafficType) {
+      case 1:
+        return const Color(0xFF18A44A);
+      case 2:
+        return const Color(0xFFE04F5F);
+      default:
+        return const Color(0xFF99A1AD);
+    }
+  }
+
+  String _segmentTypeLabel(_TimelineSegment segment) {
+    final trafficType = segment.trafficType;
+    final lane = (segment.laneName ?? '').trim();
+
+    if (trafficType == 1) {
+      final lineName = _extractSubwayLineName(lane);
+      final service = _extractServiceType(lane);
+      if (lineName.isNotEmpty && service.isNotEmpty) {
+        return '$lineName / $service';
+      }
+      if (lineName.isNotEmpty) {
+        return lineName;
+      }
+      if (service.isNotEmpty) {
+        return '지하철 / $service';
+      }
+      return '지하철';
+    }
+
+    if (trafficType == 2) {
+      final service = _extractServiceType(lane);
+      if (service.isNotEmpty) {
+        return '버스 / $service';
+      }
+      return '버스';
+    }
+
+    return '도보';
+  }
+
+  String _extractSubwayLineName(String lane) {
+    if (lane.isEmpty) {
+      return '';
+    }
+
+    final numbered = RegExp(r'(?:[1-9]|1[0-2])호선').firstMatch(lane)?.group(0);
+    if (numbered != null) {
+      return numbered;
+    }
+
+    const knownLines = [
+      '경의중앙선',
+      '수인분당선',
+      '신분당선',
+      '공항철도',
+      '경춘선',
+      '경강선',
+      '서해선',
+      '우이신설선',
+      '신림선',
+      '인천 1호선',
+      '인천 2호선',
+    ];
+
+    for (final line in knownLines) {
+      if (lane.contains(line)) {
+        return line;
+      }
+    }
+
+    return '';
+  }
+
+  String _extractServiceType(String lane) {
+    if (lane.contains('직행')) {
+      return '직행';
+    }
+    if (lane.contains('급행')) {
+      return '급행';
+    }
+    if (lane.contains('특급')) {
+      return '특급';
+    }
+    if (lane.contains('광역')) {
+      return '광역';
+    }
+    if (lane.contains('간선')) {
+      return '간선';
+    }
+    if (lane.contains('지선')) {
+      return '지선';
+    }
+    if (lane.contains('순환')) {
+      return '순환';
+    }
+    if (lane.contains('마을')) {
+      return '마을';
+    }
+    return '';
   }
 
   String _segmentTitle(_TimelineSegment segment) {
@@ -1082,4 +1530,16 @@ class _MapPoint {
 
   final double lat;
   final double lng;
+}
+
+class _MapLineSegment {
+  const _MapLineSegment({
+    required this.trafficType,
+    required this.color,
+    required this.points,
+  });
+
+  final int trafficType;
+  final String color;
+  final List<_MapPoint> points;
 }

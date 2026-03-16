@@ -64,6 +64,18 @@ class RouteApiService {
     return RouteDetailResponse.fromJson(decoded);
   }
 
+  /// 도보 경로(GeoJSON)를 조회한다.
+  Future<Map<String, dynamic>> searchWalkingRoute({
+    required RouteLocation start,
+    required RouteLocation destination,
+  }) async {
+    return _requestRouteJson(
+      endpointPath: '/route/walking',
+      start: start,
+      destination: destination,
+    );
+  }
+
   Future<Map<String, dynamic>> _requestRouteJson({
     required String endpointPath,
     required RouteLocation start,
