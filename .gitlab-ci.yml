@@ -1,0 +1,27 @@
+stages:
+  - build
+  - deploy
+
+build:
+  stage: build
+  tags:
+    - shell
+  script:
+    - docker compose build
+  only:
+    - master
+
+deploy:
+  stage: deploy
+  tags:
+    - shell
+  script:
+    - cp /var/net/S14P21M102/.env .env
+    - docker compose down || true
+    - docker compose up -d
+    - sleep 30
+    - docker compose exec ai curl -f http://localhost:8000/health || exit 1
+  only:
+    - master
+  environment:
+    name: production
