@@ -54,6 +54,37 @@ class RouteApiService {
     return RouteDetailResponse.fromJson(_decodeJson(response));
   }
 
+  /// 역 이름으로 실시간 지하철 도착정보를 조회한다.
+  Future<List<Map<String, dynamic>>> searchSubwayArrival({
+    required String station,
+  }) async {
+    final uri = Uri.parse('$_apiBaseUrl/api/realtime/subway/arrival').replace(
+      queryParameters: {'station': station.trim()},
+    );
+    final response = await _client.get(uri);
+    final decoded = _decodeJson(response);
+    final data = decoded['data'];
+    if (data is! List) {
+      return const [];
+    }
+    return data
+        .whereType<Map>()
+        .map((item) => item.cast<String, dynamic>())
+        .toList();
+  }
+
+  /// 정류장 ID로 실시간 버스 도착정보를 조회한다.
+  Future<List<Map<String, dynamic>>> searchBusArrival({
+    required String stationId,
+  }) async {
+    final uri = Uri.parse('$_apiBaseUrl/api/realtime/bus/arrival').replace(
+      queryParameters: {'station_id': stationId.trim()},
+    );
+    final response = await _client.get(uri);
+    final decoded = _decodeJson(response);
+    return _extractRecordList(decoded['data']);
+  }
+
   Uri _buildUri(
     String path, {
     required RouteLocation start,
@@ -109,6 +140,47 @@ class RouteApiService {
     }
 
     return trimmed;
+  }
+
+  List<Map<String, dynamic>> _extractRecordList(dynamic value) {
+    if (value is List) {
+      return value
+          .whereType<Map>()
+          .map((item) => item.cast<String, dynamic>())
+          .toList();
+    }
+
+    if (value is Map) {
+      final map = value.cast<String, dynamic>();
+
+      const preferredKeys = [
+        'real',
+        'realtimeArrivalList',
+        'arrivalList',
+        'list',
+        'items',
+      ];
+
+      for (final key in preferredKeys) {
+        final nested = map[key];
+        final records = _extractRecordList(nested);
+        if (records.isNotEmpty) {
+          return records;
+        }
+      }
+
+      final result = map['result'];
+      final recordsFromResult = _extractRecordList(result);
+      if (recordsFromResult.isNotEmpty) {
+        return recordsFromResult;
+      }
+
+      if (map.isNotEmpty) {
+        return [map];
+      }
+    }
+
+    return const [];
   }
 
   static String _normalizeBaseUrl(String value) {
