@@ -69,10 +69,7 @@ class RouteRealtimeAdapter {
       return const RealtimePanelData.empty();
     }
 
-    final normalizedStations = stationCandidates
-        .map(normalizeStationName)
-        .where((name) => name.isNotEmpty)
-        .toSet();
+    final normalizedStations = normalizedStationSet(stationCandidates);
 
     final matched = records
         .where((item) {
@@ -235,26 +232,40 @@ class RouteRealtimeAdapter {
   static List<String> buildSubwayStationCandidates(RouteSegmentDetail segment) {
     final candidates = <String>{};
 
-    void addCandidate(String? name) {
-      final trimmed = (name ?? '').trim();
-      if (trimmed.isEmpty) {
+    void addCandidateVariants(String? rawName) {
+      final raw = (rawName ?? '').trim();
+      if (raw.isEmpty) {
         return;
       }
-      final normalized = normalizeStationName(trimmed);
-      if (normalized.isEmpty) {
-        return;
+
+      final withoutParen = raw.replaceAll(RegExp(r'\([^)]*\)'), '').trim();
+      final normalized = normalizeStationName(withoutParen);
+
+      if (withoutParen.isNotEmpty) {
+        candidates.add(withoutParen);
       }
-      candidates.add(normalized);
+      if (normalized.isNotEmpty) {
+        candidates.add(normalized);
+        if (!normalized.endsWith('역')) {
+          candidates.add('${normalized}역');
+        }
+      }
     }
 
-    addCandidate(segment.startName);
-    addCandidate(segment.endName);
-    if (segment.stations.isNotEmpty) {
-      addCandidate(segment.stations.first.name);
-      addCandidate(segment.stations.last.name);
+    addCandidateVariants(segment.startName);
+    addCandidateVariants(segment.endName);
+    for (final station in segment.stations) {
+      addCandidateVariants(station.name);
     }
 
     return candidates.toList();
+  }
+
+  static Set<String> normalizedStationSet(List<String> stationCandidates) {
+    return stationCandidates
+        .map(normalizeStationName)
+        .where((name) => name.isNotEmpty)
+        .toSet();
   }
 
   static String normalizeSubwayLineName(String? laneName) {

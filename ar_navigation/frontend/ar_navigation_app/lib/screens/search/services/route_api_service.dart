@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
 
@@ -17,16 +18,24 @@ class RouteApiException implements Exception {
 
 /// 경로 목록/상세 조회를 담당하는 프론트 전용 API 서비스.
 class RouteApiService {
-  RouteApiService({http.Client? client, String? apiBaseUrl})
+  RouteApiService({http.Client? client, String? apiBaseUrl, String? realtimeBaseUrl})
     : _client = client ?? http.Client(),
       _apiBaseUrl = _normalizeBaseUrl(
         apiBaseUrl ??
+            dotenv.env['BACKEND_API_BASE_URL'] ??
+            'http://j14m102.p.ssafy.io/api',
+      ),
+      _realtimeBaseUrl = _normalizeBaseUrl(
+        realtimeBaseUrl ??
+            dotenv.env['BACKEND_REALTIME_BASE_URL'] ??
+            apiBaseUrl ??
             dotenv.env['BACKEND_API_BASE_URL'] ??
             'http://j14m102.p.ssafy.io/api',
       );
 
   final http.Client _client;
   final String _apiBaseUrl;
+  final String _realtimeBaseUrl;
 
   /// 좌표 기반 경로 추천 목록을 조회한다.
   Future<RouteListResponse> searchRoutes({
@@ -58,50 +67,109 @@ class RouteApiService {
   Future<List<Map<String, dynamic>>> searchSubwayArrival({
     required String station,
   }) async {
-    final uri = Uri.parse('$_apiBaseUrl/api/realtime/subway/arrival').replace(
+    final decoded = await _requestRealtimeJson(
+      endpointPath: '/realtime/subway/arrival',
       queryParameters: {'station': station.trim()},
     );
-    final response = await _client.get(uri);
-    final decoded = _decodeJson(response);
-    final data = decoded['data'];
-    if (data is! List) {
-      return const [];
-    }
-    return data
-        .whereType<Map>()
-        .map((item) => item.cast<String, dynamic>())
-        .toList();
+    return _extractList(decoded['data']);
   }
 
   /// 호선명으로 실시간 지하철 위치정보를 조회한다.
   Future<List<Map<String, dynamic>>> searchSubwayLocation({
     required String line,
   }) async {
-    final uri = Uri.parse('$_apiBaseUrl/api/realtime/subway/location').replace(
+    final decoded = await _requestRealtimeJson(
+      endpointPath: '/realtime/subway/location',
       queryParameters: {'line': line.trim()},
     );
-    final response = await _client.get(uri);
-    final decoded = _decodeJson(response);
-    final data = decoded['data'];
-    if (data is! List) {
-      return const [];
-    }
-    return data
-        .whereType<Map>()
-        .map((item) => item.cast<String, dynamic>())
-        .toList();
+    return _extractList(decoded['data']);
   }
 
   /// 정류장 ID로 실시간 버스 도착정보를 조회한다.
   Future<List<Map<String, dynamic>>> searchBusArrival({
     required String stationId,
   }) async {
-    final uri = Uri.parse('$_apiBaseUrl/api/realtime/bus/arrival').replace(
+    final decoded = await _requestRealtimeJson(
+      endpointPath: '/realtime/bus/arrival',
       queryParameters: {'station_id': stationId.trim()},
     );
-    final response = await _client.get(uri);
-    final decoded = _decodeJson(response);
     return _extractRecordList(decoded['data']);
+  }
+
+  Future<Map<String, dynamic>> _requestRealtimeJson({
+    required String endpointPath,
+    required Map<String, String> queryParameters,
+  }) async {
+    final uris = _buildRealtimeCandidateUris(
+      endpointPath: endpointPath,
+      queryParameters: queryParameters,
+    );
+
+    RouteApiException? lastError;
+    Map<String, dynamic>? firstSuccessPayload;
+
+    for (final uri in uris) {
+      try {
+        final response = await _client.get(uri);
+        final decoded = _decodeJson(response);
+        firstSuccessPayload ??= decoded;
+        final data = decoded['data'];
+        if (data is List && data.isNotEmpty) {
+          if (kDebugMode) {
+            debugPrint('[RouteApiService] realtime hit uri=$uri count=${data.length}');
+          }
+          return decoded;
+        }
+
+        if (kDebugMode) {
+          final count = data is List ? data.length : -1;
+          debugPrint('[RouteApiService] realtime empty uri=$uri count=$count');
+        }
+      } on RouteApiException catch (error) {
+        lastError = error;
+        if (kDebugMode) {
+          debugPrint('[RouteApiService] realtime error uri=$uri status=${error.statusCode} message=${error.message}');
+        }
+      } catch (error) {
+        if (kDebugMode) {
+          debugPrint('[RouteApiService] realtime unknown error uri=$uri error=$error');
+        }
+      }
+    }
+
+    if (firstSuccessPayload != null) {
+      return firstSuccessPayload;
+    }
+
+    if (lastError != null) {
+      throw lastError;
+    }
+
+    throw const RouteApiException('실시간 API 호출에 실패했습니다.');
+  }
+
+  List<Uri> _buildRealtimeCandidateUris({
+    required String endpointPath,
+    required Map<String, String> queryParameters,
+  }) {
+    final base = _realtimeBaseUrl;
+    final endpoints = <String>{};
+
+    // base가 /api로 끝나는 경우: /api/realtime 와 /api/api/realtime 둘 다 시도
+    if (base.endsWith('/api')) {
+      endpoints.add('$base$endpointPath');
+      endpoints.add('$base/api$endpointPath');
+    } else {
+      // base가 루트인 경우: /api/realtime 우선, /realtime 보조
+      endpoints.add('$base/api$endpointPath');
+      endpoints.add('$base$endpointPath');
+    }
+
+    return endpoints
+        .map(
+          (raw) => Uri.parse(raw).replace(queryParameters: queryParameters),
+        )
+        .toList();
   }
 
   Uri _buildUri(
@@ -200,6 +268,16 @@ class RouteApiService {
     }
 
     return const [];
+  }
+
+  List<Map<String, dynamic>> _extractList(dynamic value) {
+    if (value is! List) {
+      return const [];
+    }
+    return value
+        .whereType<Map>()
+        .map((item) => item.cast<String, dynamic>())
+        .toList();
   }
 
   static String _normalizeBaseUrl(String value) {

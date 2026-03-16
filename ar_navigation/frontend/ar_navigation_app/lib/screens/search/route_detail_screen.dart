@@ -290,11 +290,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
           List<Map<String, dynamic>> arrivals = const [];
           String selectedStation = stationCandidates.first;
           for (final station in stationCandidates) {
-            final fetched = await _routeApiService.searchSubwayArrival(
-              station: station,
-            );
-            if (kDebugMode) {
-              debugPrint('[SubwayArrival] station=$station count=${fetched.length}');
+            List<Map<String, dynamic>> fetched = const [];
+            try {
+              fetched = await _routeApiService.searchSubwayArrival(
+                station: station,
+              );
+            } catch (_) {
+              fetched = const [];
             }
             if (fetched.isNotEmpty) {
               arrivals = fetched;
@@ -315,11 +317,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
               List<Map<String, dynamic>> locations = const [];
               String selectedLine = lineCandidates.first;
               for (final line in lineCandidates) {
-                final fetched = await _routeApiService.searchSubwayLocation(
-                  line: line,
-                );
-                if (kDebugMode) {
-                  debugPrint('[SubwayLocation] line=$line count=${fetched.length}');
+                List<Map<String, dynamic>> fetched = const [];
+                try {
+                  fetched = await _routeApiService.searchSubwayLocation(
+                    line: line,
+                  );
+                } catch (_) {
+                  fetched = const [];
                 }
                 if (fetched.isNotEmpty) {
                   locations = fetched;
@@ -344,9 +348,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
           final arrivals = await _routeApiService.searchBusArrival(
             stationId: stationId,
           );
-          if (kDebugMode) {
-            debugPrint('[BusArrival] stationId=$stationId count=${arrivals.length}');
-          }
           data = RouteRealtimeAdapter.buildBus(arrivals, laneName: segment.laneName);
         }
       }
