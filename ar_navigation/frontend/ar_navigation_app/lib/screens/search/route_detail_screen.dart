@@ -1,9 +1,18 @@
+import 'dart:convert';
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../../css_style.dart';
 import '../../router.dart';
+import '../home/map/kakao_map_html.dart';
 import 'models/route_api_models.dart';
 import 'services/route_api_service.dart';
+import 'services/route_realtime_adapter.dart';
 
 class RouteDetailScreen extends StatefulWidget {
   const RouteDetailScreen({super.key, this.arguments});
@@ -16,21 +25,96 @@ class RouteDetailScreen extends StatefulWidget {
 
 class _RouteDetailScreenState extends State<RouteDetailScreen> {
   final RouteApiService _routeApiService = RouteApiService();
+  final bool _supportsKakaoMap = !kIsWeb;
 
   RouteDetailResponse? _routeDetail;
   String? _errorMessage;
   bool _isLoading = true;
+  bool _isRouteMapReady = false;
+  String _kakaoApiKey = '';
+  WebViewController? _routeMapController;
+  Timer? _realtimePollingTimer;
+  bool _isRealtimeRefreshing = false;
 
   final Set<int> _expandedSegments = <int>{};
   final Set<int> _loadingRealtimeSegments = <int>{};
-  final Map<int, _RealtimePanelData> _realtimePanels = <int, _RealtimePanelData>{};
+  final Map<int, RealtimePanelData> _realtimePanels = <int, RealtimePanelData>{};
 
   RouteDetailArguments? get _args => widget.arguments;
 
   @override
   void initState() {
     super.initState();
+    _kakaoApiKey = dotenv.env['KAKAO_JS_KEY'] ?? '';
+    if (_supportsKakaoMap && _kakaoApiKey.isNotEmpty) {
+      _initializeRouteMap();
+    }
     _loadRouteDetail();
+  }
+
+  @override
+  void dispose() {
+    _realtimePollingTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _initializeRouteMap() async {
+    final configuredBaseUrl =
+        dotenv.env['KAKAO_BASE_URL'] ?? 'https://localhost:8080/';
+    final baseUrl = configuredBaseUrl.startsWith('http://')
+        ? configuredBaseUrl.replaceFirst('http://', 'https://')
+        : configuredBaseUrl;
+
+    final initialLat = _args?.start.lat ?? 37.499907;
+    final initialLng = _args?.start.lng ?? 127.030719;
+
+    final controller = WebViewController();
+    controller.setJavaScriptMode(JavaScriptMode.unrestricted);
+    controller.setBackgroundColor(const Color(0x00000000));
+    if (controller.platform is AndroidWebViewController) {
+      final androidController = controller.platform as AndroidWebViewController;
+      androidController.setMixedContentMode(MixedContentMode.alwaysAllow);
+    }
+    controller.setNavigationDelegate(
+      NavigationDelegate(
+        onPageFinished: (_) async {
+          try {
+            await controller.runJavaScript(
+              'if (window.__flutterInit) { window.__flutterInit(); }',
+            );
+          } catch (_) {}
+        },
+      ),
+    );
+    controller.addJavaScriptChannel(
+      'MapReady',
+      onMessageReceived: (_) {
+        if (!mounted) {
+          return;
+        }
+        setState(() {
+          _isRouteMapReady = true;
+        });
+        _syncRouteMap();
+      },
+    );
+    controller.addJavaScriptChannel(
+      'MapError',
+      onMessageReceived: (_) {},
+    );
+
+    setState(() {
+      _routeMapController = controller;
+    });
+
+    await controller.loadHtmlString(
+      buildKakaoMapHtml(
+        kakaoApiKey: _kakaoApiKey,
+        lat: initialLat,
+        lng: initialLng,
+      ),
+      baseUrl: baseUrl,
+    );
   }
 
   Future<void> _loadRouteDetail() async {
@@ -67,7 +151,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
         _isLoading = false;
       });
 
+      _syncRouteMap();
       _loadRealtimeForDetail(detail);
+      _startRealtimePolling(detail);
     } on RouteApiException catch (error) {
       if (!mounted) {
         return;
@@ -87,14 +173,103 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     }
   }
 
+  Future<void> _syncRouteMap() async {
+    if (!_isRouteMapReady || _routeMapController == null) {
+      return;
+    }
+
+    final points = _buildRouteMapPoints();
+    if (points.isEmpty) {
+      return;
+    }
+
+    try {
+      final encodedPoints = jsonEncode(
+        points
+            .map((point) => <String, double>{'lat': point.lat, 'lng': point.lng})
+            .toList(),
+      );
+      await _routeMapController!.runJavaScript(
+        'window.__drawRoute($encodedPoints);',
+      );
+    } catch (_) {}
+  }
+
+  List<_MapPoint> _buildRouteMapPoints() {
+    final points = <_MapPoint>[];
+
+    final start = _args?.start;
+    if (start != null && start.hasCoordinates) {
+      points.add(_MapPoint(lat: start.lat!, lng: start.lng!));
+    }
+
+    final detail = _routeDetail;
+    if (detail != null) {
+      for (final segment in detail.segments) {
+        if (segment.startY != null && segment.startX != null) {
+          points.add(_MapPoint(lat: segment.startY!, lng: segment.startX!));
+        }
+        for (final station in segment.stations) {
+          points.add(_MapPoint(lat: station.y, lng: station.x));
+        }
+        if (segment.endY != null && segment.endX != null) {
+          points.add(_MapPoint(lat: segment.endY!, lng: segment.endX!));
+        }
+      }
+    }
+
+    final destination = _args?.destination;
+    if (destination != null && destination.hasCoordinates) {
+      points.add(_MapPoint(lat: destination.lat!, lng: destination.lng!));
+    }
+
+    return _dedupeMapPoints(points);
+  }
+
+  List<_MapPoint> _dedupeMapPoints(List<_MapPoint> source) {
+    final result = <_MapPoint>[];
+    for (final point in source) {
+      if (result.isEmpty) {
+        result.add(point);
+        continue;
+      }
+      final last = result.last;
+      final isSameLat = (last.lat - point.lat).abs() < 0.00001;
+      final isSameLng = (last.lng - point.lng).abs() < 0.00001;
+      if (!isSameLat || !isSameLng) {
+        result.add(point);
+      }
+    }
+    return result;
+  }
+
   Future<void> _loadRealtimeForDetail(RouteDetailResponse detail) async {
+    if (_isRealtimeRefreshing) {
+      return;
+    }
+    _isRealtimeRefreshing = true;
+
+    try {
     for (var index = 0; index < detail.segments.length; index++) {
       final segment = detail.segments[index];
       if (segment.trafficType != 1 && segment.trafficType != 2) {
         continue;
       }
-      _loadRealtimeForSegment(index, segment);
+      await _loadRealtimeForSegment(index, segment);
     }
+    } finally {
+      _isRealtimeRefreshing = false;
+    }
+  }
+
+  void _startRealtimePolling(RouteDetailResponse detail) {
+    _realtimePollingTimer?.cancel();
+    _realtimePollingTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!mounted) {
+        return;
+      }
+      _loadRealtimeForDetail(detail);
+    });
   }
 
   Future<void> _loadRealtimeForSegment(
@@ -106,26 +281,73 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     });
 
     try {
-      _RealtimePanelData data;
+      RealtimePanelData data;
       if (segment.trafficType == 1) {
-        final station = _normalizeStationName(segment.startName);
-        if (station.isEmpty) {
-          data = const _RealtimePanelData.empty();
+        final stationCandidates = RouteRealtimeAdapter.buildSubwayStationCandidates(segment);
+        if (stationCandidates.isEmpty) {
+          data = const RealtimePanelData.empty();
         } else {
-          final arrivals = await _routeApiService.searchSubwayArrival(
-            station: station,
-          );
-          data = _buildSubwayRealtime(arrivals);
+          List<Map<String, dynamic>> arrivals = const [];
+          String selectedStation = stationCandidates.first;
+          for (final station in stationCandidates) {
+            final fetched = await _routeApiService.searchSubwayArrival(
+              station: station,
+            );
+            if (kDebugMode) {
+              debugPrint('[SubwayArrival] station=$station count=${fetched.length}');
+            }
+            if (fetched.isNotEmpty) {
+              arrivals = fetched;
+              selectedStation = station;
+              break;
+            }
+          }
+
+          if (arrivals.isNotEmpty) {
+            data = RouteRealtimeAdapter.buildSubwayFromArrival(arrivals);
+          } else {
+            final lineCandidates = RouteRealtimeAdapter.buildSubwayLineCandidates(
+              segment.laneName,
+            );
+            if (lineCandidates.isEmpty) {
+              data = const RealtimePanelData.empty();
+            } else {
+              List<Map<String, dynamic>> locations = const [];
+              String selectedLine = lineCandidates.first;
+              for (final line in lineCandidates) {
+                final fetched = await _routeApiService.searchSubwayLocation(
+                  line: line,
+                );
+                if (kDebugMode) {
+                  debugPrint('[SubwayLocation] line=$line count=${fetched.length}');
+                }
+                if (fetched.isNotEmpty) {
+                  locations = fetched;
+                  selectedLine = line;
+                  break;
+                }
+              }
+              data = RouteRealtimeAdapter.buildSubwayFromLocations(
+                locations,
+                stationCandidates: stationCandidates,
+                lineName: selectedLine,
+                selectedStation: selectedStation,
+              );
+            }
+          }
         }
       } else {
         final stationId = segment.stationId?.toString();
         if (stationId == null || stationId.isEmpty) {
-          data = const _RealtimePanelData.empty();
+          data = const RealtimePanelData.empty();
         } else {
           final arrivals = await _routeApiService.searchBusArrival(
             stationId: stationId,
           );
-          data = _buildBusRealtime(arrivals, laneName: segment.laneName);
+          if (kDebugMode) {
+            debugPrint('[BusArrival] stationId=$stationId count=${arrivals.length}');
+          }
+          data = RouteRealtimeAdapter.buildBus(arrivals, laneName: segment.laneName);
         }
       }
 
@@ -141,7 +363,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
         return;
       }
       setState(() {
-        _realtimePanels[index] = const _RealtimePanelData.empty();
+        _realtimePanels[index] = const RealtimePanelData.empty();
       });
     } finally {
       if (!mounted) {
@@ -151,98 +373,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
         _loadingRealtimeSegments.remove(index);
       });
     }
-  }
-
-  _RealtimePanelData _buildSubwayRealtime(List<Map<String, dynamic>> records) {
-    if (records.isEmpty) {
-      return const _RealtimePanelData.empty();
-    }
-
-    final sorted = [...records]
-      ..sort(
-        (a, b) => _toInt(a['barvl_dt']).compareTo(_toInt(b['barvl_dt'])),
-      );
-
-    final first = sorted.first;
-    final topMinutes = _toInt(first['barvl_dt']);
-    final lineText = _toString(first['train_line_nm']);
-    final headline = '${_toMinuteLabel(topMinutes)} ${lineText.isEmpty ? '' : lineText}'.trim();
-
-    final details = sorted.take(3).map((item) {
-      final minute = _toMinuteLabel(_toInt(item['barvl_dt']));
-      final msg = _toString(item['arvl_msg2']);
-      final lane = _toString(item['train_line_nm']);
-      if (lane.isNotEmpty && msg.isNotEmpty) {
-        return '$minute · $lane · $msg';
-      }
-      if (msg.isNotEmpty) {
-        return '$minute · $msg';
-      }
-      return minute;
-    }).toList();
-
-    return _RealtimePanelData(
-      headline: headline,
-      details: details,
-      expandLabel: '지하철 도착 정보 더보기',
-    );
-  }
-
-  _RealtimePanelData _buildBusRealtime(
-    List<Map<String, dynamic>> records, {
-    String? laneName,
-  }) {
-    if (records.isEmpty) {
-      return const _RealtimePanelData.empty();
-    }
-
-    final normalized = records.map((raw) {
-      final routeNo = _firstText(raw, const [
-        'routeNo',
-        'busNo',
-        'route_name',
-        'route',
-      ]);
-      final remainMinutes = _firstMinute(raw);
-      final stationsLeft = _firstInt(raw, const [
-        'locationNo1',
-        'remainStationCnt',
-        'stationCnt',
-      ]);
-      return _BusArrivalSnapshot(
-        routeNo: routeNo,
-        remainMinutes: remainMinutes,
-        stationsLeft: stationsLeft,
-      );
-    }).toList()
-      ..sort((a, b) => a.remainMinutes.compareTo(b.remainMinutes));
-
-    final first = normalized.first;
-    final lane = laneName?.trim() ?? '';
-    final headRoute = first.routeNo.isNotEmpty ? first.routeNo : lane;
-    final headline = headRoute.isNotEmpty
-        ? '$headRoute ${_toMinuteLabel(first.remainMinutes)}'
-        : _toMinuteLabel(first.remainMinutes);
-
-    final details = normalized.take(3).map((item) {
-      final route = item.routeNo.isNotEmpty ? item.routeNo : (lane.isEmpty ? '버스' : lane);
-      final leftText = item.stationsLeft > 0 ? ' · ${item.stationsLeft}정거장 전' : '';
-      return '$route · ${_toMinuteLabel(item.remainMinutes)}$leftText';
-    }).toList();
-
-    return _RealtimePanelData(
-      headline: headline,
-      details: details,
-      expandLabel: '버스 도착 정보 더보기',
-    );
-  }
-
-  String _normalizeStationName(String? name) {
-    final text = (name ?? '').trim();
-    if (text.endsWith('역')) {
-      return text.substring(0, text.length - 1).trim();
-    }
-    return text;
   }
 
   @override
@@ -269,6 +399,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                _buildRouteMapCard(),
                 if (selectedRoute != null)
                   _buildSummaryCard(selectedRoute, _routeDetail),
                 if (_isLoading)
@@ -338,6 +469,54 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                     ],
                   ),
                 ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRouteMapCard() {
+    if (!_supportsKakaoMap || _kakaoApiKey.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return Container(
+      width: double.infinity,
+      height: 220,
+      margin: const EdgeInsets.only(bottom: 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.06),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: _routeMapController == null
+                ? const Center(child: CircularProgressIndicator())
+                : WebViewWidget(controller: _routeMapController!),
+          ),
+          Positioned(
+            left: 12,
+            top: 12,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.92),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                '경로 미리보기',
+                style: AppTextStyles.body13Bold.copyWith(color: AppColors.primaryBlue),
               ),
             ),
           ),
@@ -683,7 +862,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     );
   }
 
-  Widget _buildRealtimeDetailPanel(_RealtimePanelData? realtime) {
+  Widget _buildRealtimeDetailPanel(RealtimePanelData? realtime) {
     if (realtime == null || realtime.details.isEmpty) {
       return const SizedBox.shrink();
     }
@@ -886,73 +1065,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     return seed.isEven ? '오른쪽' : '왼쪽';
   }
 
-  String _toMinuteLabel(int minutes) {
-    if (minutes <= 0) {
-      return '곧 도착';
-    }
-    return '${minutes}분 후';
-  }
-
-  int _firstMinute(Map<String, dynamic> source) {
-    final secondValue = _firstInt(
-      source,
-      const ['arrtime', 'arrivalSec', 'leftSec'],
-    );
-    if (secondValue > 0) {
-      return (secondValue / 60).ceil();
-    }
-
-    final minuteValue = _firstInt(
-      source,
-      const ['predictTime1', 'leftTime', 'remainMin'],
-    );
-    if (minuteValue > 0) {
-      return minuteValue;
-    }
-
-    return 0;
-  }
-
-  int _firstInt(Map<String, dynamic> source, List<String> keys) {
-    for (final key in keys) {
-      final value = source[key];
-      final parsed = _toInt(value);
-      if (parsed > 0) {
-        return parsed;
-      }
-    }
-    return 0;
-  }
-
-  String _firstText(Map<String, dynamic> source, List<String> keys) {
-    for (final key in keys) {
-      final value = _toString(source[key]);
-      if (value.isNotEmpty) {
-        return value;
-      }
-    }
-    return '';
-  }
-
-  int _toInt(dynamic value) {
-    if (value is int) {
-      return value;
-    }
-    if (value is double) {
-      return value.round();
-    }
-    if (value is String) {
-      return int.tryParse(value) ?? 0;
-    }
-    return 0;
-  }
-
-  String _toString(dynamic value) {
-    if (value == null) {
-      return '';
-    }
-    return value.toString().trim();
-  }
 }
 
 class _TimelineSegment {
@@ -975,31 +1087,9 @@ class _TimelineSegment {
   final int? stationId;
 }
 
-class _RealtimePanelData {
-  const _RealtimePanelData({
-    required this.headline,
-    required this.details,
-    required this.expandLabel,
-  });
+class _MapPoint {
+  const _MapPoint({required this.lat, required this.lng});
 
-  const _RealtimePanelData.empty()
-      : headline = '',
-        details = const [],
-        expandLabel = '상세 정보 더보기';
-
-  final String headline;
-  final List<String> details;
-  final String expandLabel;
-}
-
-class _BusArrivalSnapshot {
-  const _BusArrivalSnapshot({
-    required this.routeNo,
-    required this.remainMinutes,
-    required this.stationsLeft,
-  });
-
-  final String routeNo;
-  final int remainMinutes;
-  final int stationsLeft;
+  final double lat;
+  final double lng;
 }

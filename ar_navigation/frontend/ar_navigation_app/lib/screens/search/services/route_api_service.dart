@@ -73,6 +73,25 @@ class RouteApiService {
         .toList();
   }
 
+  /// 호선명으로 실시간 지하철 위치정보를 조회한다.
+  Future<List<Map<String, dynamic>>> searchSubwayLocation({
+    required String line,
+  }) async {
+    final uri = Uri.parse('$_apiBaseUrl/api/realtime/subway/location').replace(
+      queryParameters: {'line': line.trim()},
+    );
+    final response = await _client.get(uri);
+    final decoded = _decodeJson(response);
+    final data = decoded['data'];
+    if (data is! List) {
+      return const [];
+    }
+    return data
+        .whereType<Map>()
+        .map((item) => item.cast<String, dynamic>())
+        .toList();
+  }
+
   /// 정류장 ID로 실시간 버스 도착정보를 조회한다.
   Future<List<Map<String, dynamic>>> searchBusArrival({
     required String stationId,
