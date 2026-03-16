@@ -1,20 +1,31 @@
-import 'package:geolocator/geolocator.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 
+import 'step_type.dart';
 import 'transport_type.dart';
 
-/// 화면 전환 및 UI 바인딩을 위한 교통 안내 단계 데이터.
+/// 경로(Route)를 "단계" 단위로 표현하는 모델.
 ///
-/// - BUS / SUBWAY / WALK 공통 실외 AR 화면에서 사용
-/// - `Navigator.pushNamed(..., arguments: RouteStep)` 형태로 라우팅 가능
-/// - 필요한 경우 상위 플로우(탑승/이동/하차 등)로 확장 가능
+/// - `RouteManager`가 `steps`/`currentIndex`로 현재 단계를 관리합니다.
+/// - 각 단계는 `(type + stepType)` 조합으로 어떤 화면을 보여줄지 결정합니다.
+///
+/// 예)
+/// - `WALK + AR_OUTDOOR` → `OutdoorArScreen`
+/// - `SUBWAY + AR_INDOOR` → `IndoorArScreen`
+/// - `BUS + BOARDING` → `BoardingConfirmScreen`
 class RouteStep {
-  final TransportType transportType;
-  final String destination;
-  final Position destinationPosition;
+  final TransportType type;
+  final StepType stepType;
+
+  /// UI 표시용 타이틀(목적지/정류장/역/안내 문구 등).
+  final String title;
+
+  /// 단계의 기준 좌표(AR 목적지/정류장/역 위치 등).
+  final LatLng position;
 
   const RouteStep({
-    required this.transportType,
-    required this.destination,
-    required this.destinationPosition,
+    required this.type,
+    required this.stepType,
+    required this.title,
+    required this.position,
   });
 }

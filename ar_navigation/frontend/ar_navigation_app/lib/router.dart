@@ -3,6 +3,7 @@ import 'package:ar_navigation_app/screens/search/models/route_api_models.dart';
 import 'package:ar_navigation_app/screens/search/route_selection_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import 'permission_screen.dart';
 import 'main_holder.dart';
@@ -13,6 +14,9 @@ import 'screens/ar/ar_flow_test_screen.dart';
 import 'screens/ar/models/route_step.dart';
 import 'screens/ar/models/transport_type.dart';
 import 'screens/ar/outdoor_ar_screen.dart';
+import 'screens/transport/boarding_confirm_screen.dart';
+import 'screens/transport/riding_screen.dart';
+import 'screens/transport/alighting_notification_screen.dart';
 import 'screens/transport/subway_status_screen.dart';
 
 /// 중앙 집중형 라우터 및 경로 상수 모음
@@ -29,6 +33,9 @@ class Routes {
   static const String outdoorAr = '/outdoor_ar';
   // 도보 목적지 안내 완료(도착) 화면.
   static const String destinationArrived = '/destination_arrived';
+  static const String boardingConfirm = '/boarding_confirm';
+  static const String riding = '/riding';
+  static const String alighting = '/alighting';
   static const String subwayStatus = '/subway_status';
   static const String routeSelection = '/route_selection';
   static const String routeDetail = '/route_detail';
@@ -99,11 +106,23 @@ class AppRouter {
         // 3) String: 목적지 이름(레거시)
         final args = settings.arguments;
         if (args is RouteStep) {
+          final destinationPosition = Position(
+            latitude: args.position.latitude,
+            longitude: args.position.longitude,
+            timestamp: DateTime.now(),
+            accuracy: 0,
+            altitude: 0,
+            altitudeAccuracy: 0,
+            heading: 0,
+            headingAccuracy: 0,
+            speed: 0,
+            speedAccuracy: 0,
+          );
           return MaterialPageRoute(
             builder: (_) => OutdoorArScreen(
-              transportType: args.transportType,
-              destination: args.destination,
-              destinationPosition: args.destinationPosition,
+              transportType: args.type,
+              destination: args.title,
+              destinationPosition: destinationPosition,
             ),
           );
         }
@@ -111,15 +130,31 @@ class AppRouter {
           final transportTypeArg = args['transportType'];
           final destinationPositionArg = args['destinationPosition'];
 
+          Position? destinationPosition;
+          if (destinationPositionArg is Position) {
+            destinationPosition = destinationPositionArg;
+          } else if (destinationPositionArg is LatLng) {
+            destinationPosition = Position(
+              latitude: destinationPositionArg.latitude,
+              longitude: destinationPositionArg.longitude,
+              timestamp: DateTime.now(),
+              accuracy: 0,
+              altitude: 0,
+              altitudeAccuracy: 0,
+              heading: 0,
+              headingAccuracy: 0,
+              speed: 0,
+              speedAccuracy: 0,
+            );
+          }
+
           return MaterialPageRoute(
             builder: (_) => OutdoorArScreen(
               transportType: transportTypeArg is TransportType
                   ? transportTypeArg
                   : TransportType.SUBWAY,
               destination: args['destination'] as String?,
-              destinationPosition: destinationPositionArg is Position
-                  ? destinationPositionArg
-                  : null,
+              destinationPosition: destinationPosition,
             ),
           );
         }
@@ -136,12 +171,27 @@ class AppRouter {
         final args = settings.arguments;
         if (args is Map<String, dynamic>) {
           final destinationPositionArg = args['destinationPosition'];
+          Position? destinationPosition;
+          if (destinationPositionArg is Position) {
+            destinationPosition = destinationPositionArg;
+          } else if (destinationPositionArg is LatLng) {
+            destinationPosition = Position(
+              latitude: destinationPositionArg.latitude,
+              longitude: destinationPositionArg.longitude,
+              timestamp: DateTime.now(),
+              accuracy: 0,
+              altitude: 0,
+              altitudeAccuracy: 0,
+              heading: 0,
+              headingAccuracy: 0,
+              speed: 0,
+              speedAccuracy: 0,
+            );
+          }
           return MaterialPageRoute(
             builder: (_) => DestinationArrivedScreen(
               destination: args['destination'] as String? ?? "목적지",
-              destinationPosition: destinationPositionArg is Position
-                  ? destinationPositionArg
-                  : null,
+              destinationPosition: destinationPosition,
             ),
           );
         }
@@ -150,6 +200,53 @@ class AppRouter {
         return MaterialPageRoute(
           builder: (_) =>
               DestinationArrivedScreen(destination: destination ?? "목적지"),
+        );
+
+      case Routes.boardingConfirm:
+        final args = settings.arguments;
+        if (args is Map<String, dynamic>) {
+          final transportTypeArg = args['transportType'];
+          return MaterialPageRoute(
+            builder: (_) => BoardingConfirmScreen(
+              transportType: transportTypeArg is TransportType
+                  ? transportTypeArg
+                  : TransportType.SUBWAY,
+              title: args['title'] as String? ?? '',
+            ),
+          );
+        }
+        return MaterialPageRoute(builder: (_) => const BoardingConfirmScreen());
+
+      case Routes.riding:
+        final args = settings.arguments;
+        if (args is Map<String, dynamic>) {
+          final transportTypeArg = args['transportType'];
+          return MaterialPageRoute(
+            builder: (_) => RidingScreen(
+              transportType: transportTypeArg is TransportType
+                  ? transportTypeArg
+                  : TransportType.SUBWAY,
+              title: args['title'] as String? ?? '',
+            ),
+          );
+        }
+        return MaterialPageRoute(builder: (_) => const RidingScreen());
+
+      case Routes.alighting:
+        final args = settings.arguments;
+        if (args is Map<String, dynamic>) {
+          final transportTypeArg = args['transportType'];
+          return MaterialPageRoute(
+            builder: (_) => AlightingNotificationScreen(
+              transportType: transportTypeArg is TransportType
+                  ? transportTypeArg
+                  : TransportType.SUBWAY,
+              destination: args['destination'] as String? ?? '목적지',
+            ),
+          );
+        }
+        return MaterialPageRoute(
+          builder: (_) => const AlightingNotificationScreen(),
         );
 
       case Routes.subwayStatus:

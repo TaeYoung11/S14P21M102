@@ -3,6 +3,7 @@ import 'package:geolocator/geolocator.dart';
 
 import '../../app_settings.dart';
 import '../../css_style.dart';
+import '../../route_flow/route_manager.dart';
 
 /// 목적지 도착 화면(AR 화면과 독립).
 ///
@@ -75,11 +76,21 @@ class _DestinationArrivedScreenState extends State<DestinationArrivedScreen> {
 
   void _endRoute() {
     // 경로 종료: 메인 화면으로 복귀(스택 정리).
+    final routeManager = RouteManager.instance;
+    if (routeManager.isActive) {
+      routeManager.endRoute();
+      return;
+    }
     Navigator.pushNamedAndRemoveUntil(context, '/main', (route) => false);
   }
 
   void _searchAgain() {
     // 다시 검색: 경로 검색 화면으로 복귀(스택 정리).
+    final routeManager = RouteManager.instance;
+    if (routeManager.isActive) {
+      routeManager.searchAgain();
+      return;
+    }
     Navigator.pushNamedAndRemoveUntil(
       context,
       '/route_selection',
@@ -89,118 +100,138 @@ class _DestinationArrivedScreenState extends State<DestinationArrivedScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.scaffoldBg,
-      appBar: AppBar(
-        title: const Text("도착", style: AppTextStyles.title16Bold),
-        backgroundColor: Colors.white,
-        elevation: 0,
-        centerTitle: true,
-        automaticallyImplyLeading: false,
-      ),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            children: [
-              const SizedBox(height: 18),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(22),
-                decoration: AppDecorations.card(radius: 22),
-                child: Column(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withOpacity(0.12),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.check_circle_rounded,
-                        color: AppColors.primary,
-                        size: 64,
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    const Text("목적지에 도착했습니다", style: AppTextStyles.title20Bold),
-                    const SizedBox(height: 10),
-                    Text(
-                      widget.destination.trim().isEmpty
-                          ? "목적지"
-                          : widget.destination.trim(),
-                      style: AppTextStyles.body13Bold.copyWith(
-                        color: AppColors.muted,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
-                ),
-              ),
-              const Spacer(),
-              ElevatedButton(
-                onPressed: _endRoute,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  minimumSize: const Size(double.infinity, 54),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                ),
-                child: const Text(
-                  "경로 종료",
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton(
-                onPressed: _isSavingFavorite ? null : _addFavorite,
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(double.infinity, 54),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  side: BorderSide(
-                    color: AppColors.primary.withOpacity(0.3),
-                    width: 2,
-                  ),
-                ),
-                child: _isSavingFavorite
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: AppColors.primary,
+    final routeManager = RouteManager.instance;
+
+    return PopScope(
+      canPop: !routeManager.isActive,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop) return;
+        if (routeManager.isActive) {
+          await routeManager.previousStep();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.scaffoldBg,
+        appBar: AppBar(
+          title: const Text("도착", style: AppTextStyles.title16Bold),
+          backgroundColor: Colors.white,
+          elevation: 0,
+          centerTitle: true,
+          automaticallyImplyLeading: false,
+          leading: routeManager.isActive
+              ? IconButton(
+                  onPressed: routeManager.previousStep,
+                  icon: const Icon(Icons.arrow_back_rounded),
+                )
+              : null,
+        ),
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              children: [
+                const SizedBox(height: 18),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(22),
+                  decoration: AppDecorations.card(radius: 22),
+                  child: Column(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withOpacity(0.12),
+                          shape: BoxShape.circle,
                         ),
-                      )
-                    : const Text(
-                        "즐겨찾기 추가",
-                        style: TextStyle(
+                        child: const Icon(
+                          Icons.check_circle_rounded,
                           color: AppColors.primary,
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
+                          size: 64,
                         ),
                       ),
-              ),
-              const SizedBox(height: 12),
-              TextButton(
-                onPressed: _searchAgain,
-                child: const Text(
-                  "다시 검색",
-                  style: TextStyle(
-                    color: AppColors.muted,
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
+                      const SizedBox(height: 18),
+                      const Text(
+                        "목적지에 도착했습니다",
+                        style: AppTextStyles.title20Bold,
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        widget.destination.trim().isEmpty
+                            ? "목적지"
+                            : widget.destination.trim(),
+                        style: AppTextStyles.body13Bold.copyWith(
+                          color: AppColors.muted,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
                   ),
                 ),
-              ),
-              const SizedBox(height: 8),
-            ],
+                const Spacer(),
+                ElevatedButton(
+                  onPressed: _endRoute,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    minimumSize: const Size(double.infinity, 54),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                  ),
+                  child: const Text(
+                    "경로 종료",
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton(
+                  onPressed: _isSavingFavorite ? null : _addFavorite,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(double.infinity, 54),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    side: BorderSide(
+                      color: AppColors.primary.withOpacity(0.3),
+                      width: 2,
+                    ),
+                  ),
+                  child: _isSavingFavorite
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: AppColors.primary,
+                          ),
+                        )
+                      : const Text(
+                          "즐겨찾기 추가",
+                          style: TextStyle(
+                            color: AppColors.primary,
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                ),
+                const SizedBox(height: 12),
+                TextButton(
+                  onPressed: _searchAgain,
+                  child: const Text(
+                    "다시 검색",
+                    style: TextStyle(
+                      color: AppColors.muted,
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
+            ),
           ),
         ),
       ),

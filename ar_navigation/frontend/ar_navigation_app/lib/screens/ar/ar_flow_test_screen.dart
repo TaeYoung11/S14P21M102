@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:geolocator/geolocator.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../css_style.dart';
+import '../../route_flow/route_manager.dart';
 import 'models/route_step.dart';
+import 'models/step_type.dart';
 import 'models/transport_type.dart';
 
 /// 개발/QA용 AR 기능 테스트 화면.
@@ -41,37 +43,27 @@ class _ArFlowTestScreenState extends State<ArFlowTestScreen> {
     switch (type) {
       case TransportType.BUS:
         return RouteStep(
-          transportType: TransportType.BUS,
-          destination: _busName,
-          destinationPosition: _pos(_busLat, _busLng),
+          type: TransportType.BUS,
+          stepType: StepType.AR_OUTDOOR,
+          title: _busName,
+          position: const LatLng(_busLat, _busLng),
         );
       case TransportType.SUBWAY:
         return RouteStep(
-          transportType: TransportType.SUBWAY,
-          destination: _subwayName,
-          destinationPosition: _pos(_subwayLat, _subwayLng),
+          type: TransportType.SUBWAY,
+          stepType: StepType.AR_OUTDOOR,
+          title: _subwayName,
+          position: const LatLng(_subwayLat, _subwayLng),
         );
       case TransportType.WALK:
         return RouteStep(
-          transportType: TransportType.WALK,
-          destination: _walkName,
-          destinationPosition: _pos(_walkLat, _walkLng),
+          type: TransportType.WALK,
+          stepType: StepType.AR_OUTDOOR,
+          title: _walkName,
+          position: const LatLng(_walkLat, _walkLng),
         );
     }
   }
-
-  static Position _pos(double lat, double lng) => Position(
-    latitude: lat,
-    longitude: lng,
-    timestamp: DateTime.now(),
-    accuracy: 0,
-    altitude: 0,
-    altitudeAccuracy: 0,
-    heading: 0,
-    headingAccuracy: 0,
-    speed: 0,
-    speedAccuracy: 0,
-  );
 
   IconData _iconFor(TransportType type) {
     switch (type) {
@@ -108,8 +100,8 @@ class _ArFlowTestScreenState extends State<ArFlowTestScreen> {
       context,
       '/destination_arrived',
       arguments: {
-        'destination': step.destination,
-        'destinationPosition': step.destinationPosition,
+        'destination': step.title,
+        'destinationPosition': step.position,
       },
     );
   }
@@ -189,12 +181,12 @@ class _ArFlowTestScreenState extends State<ArFlowTestScreen> {
                   children: [
                     Text("목적지", style: AppTextStyles.body12Muted),
                     const SizedBox(height: 6),
-                    Text(step.destination, style: AppTextStyles.title16Bold),
+                    Text(step.title, style: AppTextStyles.title16Bold),
                     const SizedBox(height: 14),
                     Text("좌표", style: AppTextStyles.body12Muted),
                     const SizedBox(height: 6),
                     Text(
-                      "${step.destinationPosition.latitude.toStringAsFixed(4)}, ${step.destinationPosition.longitude.toStringAsFixed(4)}",
+                      "${step.position.latitude.toStringAsFixed(4)}, ${step.position.longitude.toStringAsFixed(4)}",
                       style: AppTextStyles.body13Bold.copyWith(
                         color: AppColors.muted,
                       ),
@@ -236,6 +228,30 @@ class _ArFlowTestScreenState extends State<ArFlowTestScreen> {
                   side: BorderSide(
                     color: AppColors.primary.withOpacity(0.3),
                     width: 2,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              ElevatedButton.icon(
+                onPressed: () {
+                  RouteManager.instance.startRoute(
+                    RouteManager.buildSampleRoute(),
+                  );
+                },
+                icon: const Icon(Icons.alt_route_rounded, color: Colors.white),
+                label: const Text(
+                  "샘플 경로 실행",
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.black87,
+                  minimumSize: const Size(double.infinity, 54),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
                   ),
                 ),
               ),
