@@ -33,23 +33,17 @@ class RouteRealtimeAdapter {
     final topMinutes = _secondsToMinutesCeil(topSeconds);
     final topStops = _estimateSubwayStopsAway(first, topMinutes);
     final lineText = _toString(first['train_line_nm']);
+    final formatDirectionText = lineText.isNotEmpty ? ' / $lineText 방면' : '';
     final headline =
-        '${lineText.isEmpty ? '지하철' : lineText} ${_formatRealtimeStatus(topStops, topMinutes)}'
+        '${topMinutes}분 / ${topStops}정거장 전$formatDirectionText'
             .trim();
 
     final details = sorted.take(3).map((item) {
       final minutes = _secondsToMinutesCeil(_toInt(item['barvl_dt']));
       final stops = _estimateSubwayStopsAway(item, minutes);
-      final status = _formatRealtimeStatus(stops, minutes);
-      final msg = _toString(item['arvl_msg2']);
       final lane = _toString(item['train_line_nm']);
-      if (lane.isNotEmpty && msg.isNotEmpty) {
-        return '$lane · $status · $msg';
-      }
-      if (msg.isNotEmpty) {
-        return '$status · $msg';
-      }
-      return status;
+      final dirText = lane.isNotEmpty ? ' / $lane 방면' : '';
+      return '${minutes}분 / ${stops}정거장 전$dirText';
     }).toList();
 
     return RealtimePanelData(
@@ -129,11 +123,10 @@ class RouteRealtimeAdapter {
     }
 
     final first = matched.first;
-    final headline = '$selectedStation $lineName ${_subwayLocationStatusLabel(first.trainStatus)}';
+    final headline = '${_subwayLocationStatusLabel(first.trainStatus)} / $selectedStation 방면';
     final details = matched.take(3).map((item) {
       final trainNoText = item.trainNo.isEmpty ? '' : '열차 ${item.trainNo} · ';
-      final directionText = item.updnLine == 0 ? '상행' : '하행';
-      return '$trainNoText$directionText · ${_subwayLocationStatusLabel(item.trainStatus)}';
+      return '$trainNoText${_subwayLocationStatusLabel(item.trainStatus)} / $selectedStation 방면';
     }).toList();
 
     return RealtimePanelData(

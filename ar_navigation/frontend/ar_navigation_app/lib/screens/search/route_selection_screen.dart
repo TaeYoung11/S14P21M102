@@ -9,6 +9,7 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../../css_style.dart';
 import '../../router.dart';
+import '../../background_navigation_service.dart';
 import '../home/map/kakao_map_html.dart';
 import '../home/utils/address_formatter.dart';
 import '../home/widgets/place_keyword_dialog.dart';
@@ -16,6 +17,7 @@ import '../home/widgets/place_selection_sheet.dart';
 import 'models/route_api_models.dart';
 import 'services/route_api_service.dart';
 import 'services/route_realtime_adapter.dart';
+import 'utils/route_colors.dart';
 
 class RouteSelectionScreen extends StatefulWidget {
   const RouteSelectionScreen({
@@ -473,7 +475,29 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: () {
+                        // 사용자 요청에 따라 임시 안내 종료 기능 추가
+                        setState(() {
+                          _showRouteList = false;
+                          _routes = const [];
+                        });
+                        BackgroundNavigationService.stop();
+                      },
+                      icon: const Icon(Icons.stop_circle_outlined, size: 16),
+                      label: const Text('임시 안내 종료', style: TextStyle(fontSize: 12)),
+                      style: TextButton.styleFrom(
+                        foregroundColor: Colors.redAccent,
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   Expanded(
                     child: AnimatedSwitcher(
                       duration: const Duration(milliseconds: 250),
@@ -689,6 +713,15 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
   }
 
   Future<void> _loadRouteDetail() async {
+    if (_isWalkingOnlyRoute(widget.route)) {
+      if (!mounted) return;
+      setState(() {
+        _routeDetail = _buildWalkingOnlyDetail(widget.route);
+        _isLoadingDetail = false;
+      });
+      return;
+    }
+
     try {
       final detail = await _routeApiService.searchRouteDetail(
         start: widget.startLocation,
@@ -711,6 +744,39 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
         _errorMessage = '상세 정보 로드 실패';
       });
     }
+  }
+
+  bool _isWalkingOnlyRoute(RoutePathSummary route) {
+    if (route.pathIndex < 0) {
+      return true;
+    }
+    return route.segments.isNotEmpty &&
+        route.segments.every((segment) => segment.trafficType == 3);
+  }
+
+  RouteDetailResponse _buildWalkingOnlyDetail(RoutePathSummary route) {
+    final segments = route.segments
+        .map(
+          (segment) => RouteSegmentDetail(
+            trafficType: segment.trafficType,
+            sectionTime: segment.sectionTime,
+            distance: segment.distance,
+            stations: const [],
+            startName: segment.startName,
+            endName: segment.endName,
+            laneName: segment.laneName,
+          ),
+        )
+        .toList();
+
+    return RouteDetailResponse(
+      pathIndex: route.pathIndex,
+      pathType: route.pathType,
+      totalTime: route.totalTime,
+      totalFare: route.totalFare,
+      totalWalk: route.totalWalk,
+      segments: segments,
+    );
   }
 
   Future<void> _loadRealtimeForDetail(RouteDetailResponse detail) async {
@@ -831,42 +897,6 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
     return '$numberText원';
   }
 
-  Color _segmentColor(int type) {
-    switch (type) {
-      case 1:
-        return const Color(0xFF2B9E5A); // Subway green
-      case 2:
-        return const Color(0xFF4B89DC); // Bus blue
-      case 3:
-        return const Color(0xFFAAAAAA); // Walk gray
-      case 4:
-      case 5:
-      case 6:
-      case 7:
-        return const Color(0xFF8652A1); // Train purple
-      default:
-        return AppColors.primary;
-    }
-  }
-
-  IconData _segmentIcon(int type) {
-    switch (type) {
-      case 1:
-        return Icons.subway;
-      case 2:
-        return Icons.directions_bus;
-      case 3:
-        return Icons.directions_walk;
-      case 4:
-      case 5:
-      case 6:
-      case 7:
-        return Icons.train;
-      default:
-        return Icons.route;
-    }
-  }
-
   String _formatTimeRange(int totalMinutes) {
     final now = DateTime.now();
     final arrival = now.add(Duration(minutes: totalMinutes));
@@ -879,6 +909,111 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
     }
 
     return '${formatTime(now)} - ${formatTime(arrival)}';
+  }
+
+  String _segmentModeLabel(int trafficType, String? laneName) {
+    final lane = (laneName ?? '').trim();
+
+    if (trafficType == 1) {
+      final lineName = _extractSubwayLineName(lane);
+      final service = _extractServiceType(lane);
+      if (lineName.isNotEmpty && service.isNotEmpty) {
+        return '$lineName / $service';
+      }
+      if (lineName.isNotEmpty) {
+        return lineName;
+      }
+      if (service.isNotEmpty) {
+        return '지하철 / $service';
+      }
+      return '지하철';
+    }
+
+    if (trafficType == 2) {
+      final service = _extractServiceType(lane);
+      if (service.isNotEmpty) {
+        return '버스 / $service';
+      }
+      return '버스';
+    }
+
+    if (trafficType == 3) {
+      return '도보';
+    }
+
+    return '이동';
+  }
+
+  String _extractSubwayLineName(String lane) {
+    if (lane.isEmpty) {
+      return '';
+    }
+
+    final numbered = RegExp(r'(?:[1-9]|1[0-2])호선').firstMatch(lane)?.group(0);
+    if (numbered != null) {
+      return numbered;
+    }
+
+    const knownLines = [
+      '경의중앙선',
+      '수인분당선',
+      '신분당선',
+      '공항철도',
+      '경춘선',
+      '경강선',
+      '서해선',
+      '우이신설선',
+      '신림선',
+      '인천 1호선',
+      '인천 2호선',
+    ];
+
+    for (final line in knownLines) {
+      if (lane.contains(line)) {
+        return line;
+      }
+    }
+
+    return '';
+  }
+
+  String _extractServiceType(String lane) {
+    if (lane.contains('직행')) {
+      return '직행';
+    }
+    if (lane.contains('급행')) {
+      return '급행';
+    }
+    if (lane.contains('특급')) {
+      return '특급';
+    }
+    if (lane.contains('광역')) {
+      return '광역';
+    }
+    if (lane.contains('간선')) {
+      return '간선';
+    }
+    if (lane.contains('지선')) {
+      return '지선';
+    }
+    if (lane.contains('순환')) {
+      return '순환';
+    }
+    if (lane.contains('마을')) {
+      return '마을';
+    }
+    return '';
+  }
+
+  bool _shouldShowLaneName(String modeLabel, String? laneName) {
+    final lane = (laneName ?? '').trim();
+    if (lane.isEmpty) {
+      return false;
+    }
+    if (modeLabel.contains(lane) || lane.contains(modeLabel)) {
+      return false;
+    }
+    return true;
   }
 
   @override
@@ -902,19 +1037,31 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
             )
             .toList();
 
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withAlpha((0.04 * 255).round()),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+    return GestureDetector(
+      onTap: () {
+        Navigator.pushNamed(
+          context,
+          Routes.routeDetail,
+          arguments: RouteDetailArguments(
+            start: widget.startLocation,
+            destination: widget.destinationLocation,
+            selectedRoute: route,
           ),
-        ],
-      ),
-      child: Column(
+        );
+      },
+      child: Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withAlpha((0.04 * 255).round()),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // Header Part
@@ -1029,7 +1176,7 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
           ),
         ],
       ),
-    );
+    ));
   }
 
   Widget _buildHorizontalTimeline(
@@ -1037,7 +1184,7 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
     int totalTime,
   ) {
     return Container(
-      height: 12,
+      height: 20,
       width: double.infinity,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(6),
@@ -1052,12 +1199,43 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
                 .toInt();
             if (flex <= 0) return const SizedBox.shrink();
 
+            final labelText = '${segment.sectionTime}분';
+
             return Expanded(
               flex: flex,
               child: Container(
-                margin: EdgeInsets.only(right: 1), // small gap between segments
+                margin: const EdgeInsets.only(right: 1), // small gap between segments
                 decoration: BoxDecoration(
-                  color: _segmentColor(segment.trafficType),
+                  color: RouteColors.getColor(segment.trafficType, segment.laneName ?? segment.startName),
+                ),
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          RouteColors.getIcon(segment.trafficType),
+                          size: 10,
+                          color: Colors.white,
+                        ),
+                        const SizedBox(width: 2),
+                        Flexible(
+                          child: Text(
+                            labelText,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.clip,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             );
@@ -1072,13 +1250,15 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
     RouteSegmentDetail segment,
     bool isLast,
   ) {
-    if (segment.trafficType == 3 && segment.sectionTime < 2) {
-      if (!isLast) return const SizedBox.shrink();
+    // Hide walk segments completely in the details list
+    if (segment.trafficType == 3) {
+      return const SizedBox.shrink();
     }
 
     final realtime = _realtimePanels[index];
     final isLoading = _loadingRealtimeSegments.contains(index);
-    final color = _segmentColor(segment.trafficType);
+    final color = RouteColors.getColor(segment.trafficType, segment.laneName ?? segment.startName);
+    final modeLabel = _segmentModeLabel(segment.trafficType, segment.laneName);
 
     return IntrinsicHeight(
       child: Row(
@@ -1099,7 +1279,7 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
                         : null,
                   ),
                   child: Icon(
-                    _segmentIcon(segment.trafficType),
+                    RouteColors.getIcon(segment.trafficType),
                     size: 12,
                     color: segment.trafficType == 3 ? color : Colors.white,
                   ),
@@ -1134,11 +1314,18 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
                             if (segment.laneName != null &&
                                 segment.laneName!.isNotEmpty) ...[
                               Text(
-                                segment.laneName!,
+                                modeLabel,
                                 style: AppTextStyles.body15Bold.copyWith(
                                   color: color,
                                 ),
                               ),
+                              if (_shouldShowLaneName(modeLabel, segment.laneName)) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  segment.laneName!,
+                                  style: AppTextStyles.muted13,
+                                ),
+                              ],
                               const SizedBox(height: 2),
                             ],
                             Text(

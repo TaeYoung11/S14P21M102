@@ -41,9 +41,12 @@ class RouteApiService {
     required RouteLocation start,
     required RouteLocation destination,
   }) async {
-    final uri = _buildUri('/api/route', start: start, destination: destination);
-    final response = await _client.get(uri);
-    return RouteListResponse.fromJson(_decodeJson(response));
+    final decoded = await _requestRouteJson(
+      endpointPath: '/route',
+      start: start,
+      destination: destination,
+    );
+    return RouteListResponse.fromJson(decoded);
   }
 
   /// 목록에서 선택한 path_index 기준으로 상세 구간을 조회한다.
@@ -52,14 +55,81 @@ class RouteApiService {
     required RouteLocation destination,
     required int pathIndex,
   }) async {
-    final uri = _buildUri(
-      '/api/route/detail',
+    final decoded = await _requestRouteJson(
+      endpointPath: '/route/detail',
       start: start,
       destination: destination,
       extraQuery: {'path_index': '$pathIndex'},
     );
-    final response = await _client.get(uri);
-    return RouteDetailResponse.fromJson(_decodeJson(response));
+    return RouteDetailResponse.fromJson(decoded);
+  }
+
+  Future<Map<String, dynamic>> _requestRouteJson({
+    required String endpointPath,
+    required RouteLocation start,
+    required RouteLocation destination,
+    Map<String, String>? extraQuery,
+  }) async {
+    final uris = _buildRouteCandidateUris(
+      endpointPath: endpointPath,
+      start: start,
+      destination: destination,
+      extraQuery: extraQuery,
+    );
+
+    RouteApiException? lastError;
+    for (final uri in uris) {
+      try {
+        final response = await _client.get(uri);
+        return _decodeJson(response);
+      } on RouteApiException catch (error) {
+        lastError = error;
+      } catch (_) {
+      }
+    }
+
+    if (lastError != null) {
+      throw lastError;
+    }
+
+    throw const RouteApiException('경로 API 호출에 실패했습니다.');
+  }
+
+  List<Uri> _buildRouteCandidateUris({
+    required String endpointPath,
+    required RouteLocation start,
+    required RouteLocation destination,
+    Map<String, String>? extraQuery,
+  }) {
+    final base = _apiBaseUrl;
+    final normalizedPath = endpointPath.startsWith('/')
+        ? endpointPath
+        : '/$endpointPath';
+    final endpoints = <String>{};
+
+    // base가 /api로 끝나는 경우: /api/route 와 /api/api/route 둘 다 시도
+    if (base.endsWith('/api')) {
+      endpoints.add('$base$normalizedPath');
+      endpoints.add('$base/api$normalizedPath');
+    } else {
+      // base가 루트인 경우: /api/route 우선, /route 보조
+      endpoints.add('$base/api$normalizedPath');
+      endpoints.add('$base$normalizedPath');
+    }
+
+    return endpoints
+        .map((raw) {
+          return Uri.parse(raw).replace(
+            queryParameters: {
+              'sx': '${start.lng}',
+              'sy': '${start.lat}',
+              'ex': '${destination.lng}',
+              'ey': '${destination.lat}',
+              ...?extraQuery,
+            },
+          );
+        })
+        .toList();
   }
 
   /// 역 이름으로 실시간 지하철 도착정보를 조회한다.
@@ -155,24 +225,6 @@ class RouteApiService {
           (raw) => Uri.parse(raw).replace(queryParameters: queryParameters),
         )
         .toList();
-  }
-
-  Uri _buildUri(
-    String path, {
-    required RouteLocation start,
-    required RouteLocation destination,
-    Map<String, String>? extraQuery,
-  }) {
-    // 백엔드는 sx/sy/ex/ey(경도/위도) 쿼리 파라미터를 사용한다.
-    return Uri.parse('$_apiBaseUrl$path').replace(
-      queryParameters: {
-        'sx': '${start.lng}',
-        'sy': '${start.lat}',
-        'ex': '${destination.lng}',
-        'ey': '${destination.lat}',
-        ...?extraQuery,
-      },
-    );
   }
 
   Map<String, dynamic> _decodeJson(http.Response response) {

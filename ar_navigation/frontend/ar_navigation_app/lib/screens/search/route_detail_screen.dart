@@ -13,6 +13,7 @@ import '../home/map/kakao_map_html.dart';
 import 'models/route_api_models.dart';
 import 'services/route_api_service.dart';
 import 'services/route_realtime_adapter.dart';
+import 'utils/route_colors.dart';
 
 class RouteDetailScreen extends StatefulWidget {
   const RouteDetailScreen({super.key, this.arguments});
@@ -658,6 +659,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                   visible: !isFirst,
                   trafficType: trafficType,
                   height: 14,
+                  color: color,
                 ),
                 Container(
                   width: 24,
@@ -673,6 +675,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                   visible: !isLast,
                   trafficType: trafficType,
                   height: 22,
+                  color: color,
                 ),
               ],
             ),
@@ -697,10 +700,15 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   }
 
   Widget _buildSegmentCard(int index, _TimelineSegment segment, {required bool isLast}) {
+    if (segment.trafficType == 3) {
+      return const SizedBox.shrink();
+    }
+
     final realtime = _realtimePanels[index];
     final isRealtimeLoading = _loadingRealtimeSegments.contains(index);
     final isExpanded = _expandedSegments.contains(index);
     final canExpand = realtime != null && realtime.details.isNotEmpty;
+    final segmentColor = RouteColors.getColor(segment.trafficType, segment.laneName ?? segment.startName);
 
     return IntrinsicHeight(
       child: Row(
@@ -714,6 +722,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                   visible: true,
                   trafficType: segment.trafficType,
                   height: 14,
+                  color: segmentColor,
                 ),
                 Container(
                   width: 24,
@@ -722,20 +731,21 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                     color: Colors.white,
                     shape: BoxShape.circle,
                     border: Border.all(
-                      color: _segmentColor(segment.trafficType),
+                      color: segmentColor,
                       width: 2,
                     ),
                   ),
                   child: Icon(
-                    _segmentIcon(segment.trafficType),
+                    RouteColors.getIcon(segment.trafficType),
                     size: 14,
-                    color: _segmentColor(segment.trafficType),
+                    color: segmentColor,
                   ),
                 ),
                 _buildConnector(
                   visible: !isLast,
                   trafficType: segment.trafficType,
                   height: 28,
+                  color: segmentColor,
                 ),
               ],
             ),
@@ -749,7 +759,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
-                  color: _segmentColor(segment.trafficType).withOpacity(0.16),
+                  color: segmentColor.withOpacity(0.16),
                 ),
               ),
               child: Column(
@@ -763,13 +773,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: _segmentColor(segment.trafficType).withOpacity(0.12),
+                          color: segmentColor.withOpacity(0.12),
                           borderRadius: BorderRadius.circular(99),
                         ),
                         child: Text(
                           _segmentTypeLabel(segment.trafficType),
                           style: AppTextStyles.body13Bold.copyWith(
-                            color: _segmentColor(segment.trafficType),
+                            color: segmentColor,
                           ),
                         ),
                       ),
@@ -918,6 +928,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     required bool visible,
     required int trafficType,
     required double height,
+    Color? color,
   }) {
     if (!visible) {
       return SizedBox(height: height);
@@ -947,7 +958,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
       width: 3,
       height: height,
       decoration: BoxDecoration(
-        color: _segmentColor(trafficType),
+        color: color ?? const Color(0xFFBBC2CC),
         borderRadius: BorderRadius.circular(99),
       ),
     );
@@ -967,28 +978,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
       (match) => ',',
     );
     return '$numberText원';
-  }
-
-  IconData _segmentIcon(int trafficType) {
-    switch (trafficType) {
-      case 1:
-        return Icons.directions_subway_rounded;
-      case 2:
-        return Icons.directions_bus_rounded;
-      default:
-        return Icons.directions_walk_rounded;
-    }
-  }
-
-  Color _segmentColor(int trafficType) {
-    switch (trafficType) {
-      case 1:
-        return const Color(0xFF18A44A);
-      case 2:
-        return const Color(0xFFE04F5F);
-      default:
-        return const Color(0xFF99A1AD);
-    }
   }
 
   String _segmentTypeLabel(int trafficType) {
