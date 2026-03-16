@@ -5,8 +5,7 @@ use crate::AppState;
 use crate::services::odsay::OdsayService;
 use crate::services::congestion::{CongestionRequest, current_day_type, current_time_slot};
 
-//  쿼리 파라미터
-
+// 쿼리 파라미터 
 #[derive(Deserialize, ToSchema)]
 pub struct RouteQuery {
     /// 출발지 경도 (예: 127.0276)
@@ -142,6 +141,20 @@ pub struct RouteDetailResponse {
     pub segments: Vec<SegmentDetailSchema>,
 }
 
+fn haversine_distance(sx: f64, sy: f64, ex: f64, ey: f64) -> f64 {
+    let r = 6371000.0_f64; 
+    let lat1 = sy.to_radians();
+    let lat2 = ey.to_radians();
+    let d_lat = (ey - sy).to_radians();
+    let d_lng = (ex - sx).to_radians();
+
+    let a = (d_lat / 2.0).sin().powi(2)
+        + lat1.cos() * lat2.cos() * (d_lng / 2.0).sin().powi(2);
+    let c = 2.0 * a.sqrt().atan2((1.0 - a).sqrt());
+
+    r * c 
+}
+
 // 핸들러
 
 /// 혼잡도 정렬 경로 목록 조회
@@ -160,10 +173,14 @@ pub struct RouteDetailResponse {
         (status = 500, description = "경로 조회 실패"),
     )
 )]
+
 pub async fn search_route(
     state: web::Data<AppState>,
     query: web::Query<RouteQuery>,
 ) -> HttpResponse {
+
+    let distance = haversine_distance(query.sx, query.sy, query.ex, query.ey);
+    println!("[Route] 거리: {:.0}m → 도보 + 대중교통 동시 탐색", distance);
 
     let cache_key = format!(
         "route:list:{:.4}:{:.4}:{:.4}:{:.4}",
@@ -176,85 +193,113 @@ pub async fn search_route(
             .body(cached);
     }
 
-    let raw = match state.odsay.search_route(query.sx, query.sy, query.ex, query.ey).await {
-        Ok(r)  => r,
-        Err(e) => return HttpResponse::InternalServerError().body(format!("에러: {}", e)),
+    // 도보 + 대중교통 동시 탐색
+    let (walking_result, transit_raw) = tokio::join!(
+        state.routes.search_walking_route(query.sy, query.sx, query.ey, query.ex),
+        state.odsay.search_route(query.sx, query.sy, query.ex, query.ey),
+    );
+
+    // 도보 결과
+    let walking = match walking_result {
+        Ok(r)  => Some(r),
+        Err(e) => {
+            eprintln!("[Route] 도보 조회 실패: {}", e);
+            None
+        }
     };
 
-    let mut result = OdsayService::to_route_list(&raw);
+    // 대중교통 결과
+    let transit = match transit_raw {
+        Ok(raw) => {
+            let mut result = OdsayService::to_route_list(&raw);
 
-    let day_type  = current_day_type();
-    let time_slot = current_time_slot();
-    let known_lines = ["1호선","2호선","3호선","4호선","5호선","6호선","7호선","8호선"];
+            // 혼잡도 정렬
+            let day_type  = current_day_type();
+            let time_slot = current_time_slot();
+            let known_lines = ["1호선","2호선","3호선","4호선","5호선","6호선","7호선","8호선"];
 
-    let mut batch_requests: Vec<CongestionRequest> = vec![];
-    let mut path_segment_map: Vec<(usize, usize)> = vec![];
+            let mut batch_requests: Vec<CongestionRequest> = vec![];
+            let mut path_segment_map: Vec<(usize, usize)> = vec![];
 
-    for (path_idx, path) in result.paths.iter().enumerate() {
-        for (seg_idx, seg) in path.segments.iter().enumerate() {
-            if seg.traffic_type == 1 {
-                if let Some(lane_name) = &seg.lane_name {
-                    if let (Some(start_name), Some(_end_name)) = (&seg.start_name, &seg.end_name) {
-                        let line_name = lane_name
-                            .replace("수도권 ", "")
-                            .replace("(급행)", "")
-                            .trim()
-                            .to_string();
+            for (path_idx, path) in result.paths.iter().enumerate() {
+                for (seg_idx, seg) in path.segments.iter().enumerate() {
+                    if seg.traffic_type == 1 {
+                        if let Some(lane_name) = &seg.lane_name {
+                            if let (Some(start_name), Some(_end_name)) = (&seg.start_name, &seg.end_name) {
+                                let line_name = lane_name
+                                    .replace("수도권 ", "")
+                                    .replace("(급행)", "")
+                                    .trim()
+                                    .to_string();
 
-                        if !known_lines.contains(&line_name.as_str()) {
-                            continue;
+                                if !known_lines.contains(&line_name.as_str()) {
+                                    continue;
+                                }
+
+                                batch_requests.push(CongestionRequest {
+                                    day_type:     day_type.clone(),
+                                    line:         line_name,
+                                    station_no:   0,
+                                    station_name: start_name.clone(),
+                                    direction:    "상선".to_string(),
+                                    time_slot,
+                                });
+                                path_segment_map.push((path_idx, seg_idx));
+                            }
                         }
-
-                        batch_requests.push(CongestionRequest {
-                            day_type:     day_type.clone(),
-                            line:         line_name,
-                            station_no:   0,
-                            station_name: start_name.clone(),
-                            direction:    "상선".to_string(),
-                            time_slot,
-                        });
-                        path_segment_map.push((path_idx, seg_idx));
                     }
                 }
             }
-        }
-    }
 
-    if !batch_requests.is_empty() {
-        if let Ok(predictions) = state.congestion.predict_batch(batch_requests).await {
-            let mut path_congestion: Vec<(usize, f64, usize)> = result.paths.iter()
-                .enumerate()
-                .map(|(i, _)| (i, 0.0_f64, 0_usize))
-                .collect();
+            if !batch_requests.is_empty() {
+                if let Ok(predictions) = state.congestion.predict_batch(batch_requests).await {
+                    let mut path_congestion: Vec<(usize, f64, usize)> = result.paths.iter()
+                        .enumerate()
+                        .map(|(i, _)| (i, 0.0_f64, 0_usize))
+                        .collect();
 
-            for (pred, (path_idx, _)) in predictions.iter().zip(path_segment_map.iter()) {
-                path_congestion[*path_idx].1 += pred.congestion;
-                path_congestion[*path_idx].2 += 1;
+                    for (pred, (path_idx, _)) in predictions.iter().zip(path_segment_map.iter()) {
+                        path_congestion[*path_idx].1 += pred.congestion;
+                        path_congestion[*path_idx].2 += 1;
+                    }
+
+                    let mut scored: Vec<(usize, f64)> = path_congestion.iter()
+                        .map(|(idx, total, count)| {
+                            let avg = if *count > 0 { total / *count as f64 } else { 50.0 };
+                            (*idx, avg)
+                        })
+                        .collect();
+
+                    scored.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+
+                    result.paths = scored.iter()
+                        .map(|(idx, _)| result.paths[*idx].clone())
+                        .collect();
+                }
             }
 
-            let mut scored: Vec<(usize, f64)> = path_congestion.iter()
-                .map(|(idx, total, count)| {
-                    let avg = if *count > 0 { total / *count as f64 } else { 50.0 };
-                    (*idx, avg)
-                })
-                .collect();
-
-            scored.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
-
-            result.paths = scored.iter()
-                .map(|(idx, _)| result.paths[*idx].clone())
-                .collect();
+            Some(result)
         }
-    }
+        Err(e) => {
+            eprintln!("[Route] 대중교통 조회 실패: {}", e);
+            None
+        }
+    };
 
-    if let Ok(json) = serde_json::to_string(&result) {
+    let response = serde_json::json!({
+        "distance_m": distance as i64,
+        "walking": walking,
+        "transit": transit,
+    });
+
+    if let Ok(json) = serde_json::to_string(&response) {
         let _ = state.cache.set_route(&cache_key, &json).await;
         return HttpResponse::Ok()
             .content_type("application/json")
             .body(json);
     }
 
-    HttpResponse::Ok().json(result)
+    HttpResponse::Ok().json(response)
 }
 
 /// 경로 상세 조회 (AR waypoint 포함)
