@@ -353,20 +353,38 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
         children: [
           _buildCameraView(),
           _buildArOverlay(),
-          _buildTopNav(),
-          _buildActionButtons(),
-          Positioned(bottom: 120, left: 20, child: IgnorePointer(child: _buildMiniMap())),
-          Positioned(bottom: 0, left: 0, right: 0, child: _buildInfoPanel()),
-          if (remainingDistance < 50)
-            Positioned(
-              bottom: 110, right: 20,
-              child: FloatingActionButton.extended(
-                onPressed: () => _showEntranceConfirm(),
-                backgroundColor: AppColors.primary,
-                icon: const Icon(Icons.login, color: Colors.white),
-                label: Text("$_targetEntrance 진입", style: const TextStyle(color: Colors.white)),
-              ),
+          SafeArea(
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                _buildTopNav(),
+                _buildActionButtons(),
+                Positioned(
+                  bottom: 120,
+                  left: 20,
+                  child: IgnorePointer(child: _buildMiniMap()),
+                ),
+                Positioned(
+                  bottom: 0,
+                  left: 0,
+                  right: 0,
+                  child: _buildInfoPanel(),
+                ),
+                if (remainingDistance < 50)
+                  Positioned(
+                    bottom: 110,
+                    right: 20,
+                    child: FloatingActionButton.extended(
+                      onPressed: () => _showEntranceConfirm(),
+                      backgroundColor: AppColors.primary,
+                      icon: const Icon(Icons.login, color: Colors.white),
+                      label: Text("$_targetEntrance 진입",
+                          style: const TextStyle(color: Colors.white)),
+                    ),
+                  ),
+              ],
             ),
+          ),
         ],
       ),
     );
@@ -374,7 +392,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
 
   /// 수동 카메라 재설정 버튼 UI
   Widget _buildActionButtons() => Positioned(
-    top: 110, right: 20,
+    top: 70, right: 20, // Adjusted from 110 to 70 for SafeArea
     child: Column(
       children: [
         FloatingActionButton.small(
@@ -457,7 +475,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
   /// 상단 네비게이션 바
   Widget _buildTopNav() {
     return Positioned(
-      top: 50, left: 20, right: 20,
+      top: 10, left: 20, right: 20, // Adjusted from 50 to 10 for SafeArea
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [

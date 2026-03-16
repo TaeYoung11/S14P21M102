@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'css_style.dart';
@@ -12,9 +13,56 @@ class PermissionScreen extends StatefulWidget {
   State<PermissionScreen> createState() => _PermissionScreenState();
 }
 
-class _PermissionScreenState extends State<PermissionScreen> {
+class _PermissionScreenState extends State<PermissionScreen>
+    with WidgetsBindingObserver {
   static const String _permissionApprovedKey = 'permission_approved_once';
   bool _isHandlingPermission = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _syncPermissionState();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _syncPermissionState();
+    }
+  }
+
+  Future<void> _syncPermissionState() async {
+    if (_isHandlingPermission) return;
+    final granted = await _areRequiredPermissionsGranted();
+    if (!granted || !mounted) return;
+    await _markApprovedAndGoMain();
+  }
+
+  Future<bool> _areRequiredPermissionsGranted() async {
+    final cameraGranted = await Permission.camera.isGranted;
+    final geoPermission = await Geolocator.checkPermission();
+    final locationGranted = geoPermission == LocationPermission.always ||
+        geoPermission == LocationPermission.whileInUse;
+    return cameraGranted && locationGranted;
+  }
+
+  Future<void> _markApprovedAndGoMain() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_permissionApprovedKey, true);
+
+    if (!mounted) return;
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(builder: (context) => const MainHolder()),
+    );
+  }
 
   // 권한 요청 및 화면 전환 로직
   Future<void> _handlePermissions(BuildContext context) async {
@@ -24,27 +72,24 @@ class _PermissionScreenState extends State<PermissionScreen> {
     _isHandlingPermission = true;
 
     // 카메라 및 위치 권한 요청
-    Map<Permission, PermissionStatus> statuses = await [
+    final statuses = await [
       Permission.camera,
       Permission.location,
     ].request();
 
-    // 2. 모든 권한이 허용되었는지 확인
-    bool isCameraGranted = statuses[Permission.camera]!.isGranted;
-    bool isLocationGranted = statuses[Permission.location]!.isGranted;
+    // Android 기기마다 Permission.location 결과가 다르게 보고될 수 있어
+    // geolocator의 실제 위치 권한 상태를 함께 확인한다.
+    var geoPermission = await Geolocator.checkPermission();
+    if (geoPermission == LocationPermission.denied) {
+      geoPermission = await Geolocator.requestPermission();
+    }
+
+    final isCameraGranted = statuses[Permission.camera]?.isGranted ?? false;
+    final isLocationGranted = geoPermission == LocationPermission.always ||
+        geoPermission == LocationPermission.whileInUse;
 
     if (isCameraGranted && isLocationGranted) {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_permissionApprovedKey, true);
-
-      // 3. 승인 완료 시 메인 화면(MainHolder)으로 이동
-      // pushReplacement를 사용하여 이전 권한 화면을 스택에서 제거합니다.
-      if (context.mounted) {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (context) => const MainHolder()),
-        );
-      }
+      await _markApprovedAndGoMain();
     } else {
       // 4. 거부 시 안내 팝업 (설정창 유도 가능)
       if (context.mounted) {
@@ -92,49 +137,51 @@ class _PermissionScreenState extends State<PermissionScreen> {
               child: Container(color: Colors.black.withValues(alpha: 0.2)),
             ),
           ),
-          Center(
-            child: Material(
-              color: Colors.transparent,
-              child: Container(
-                width: MediaQuery.of(context).size.width * 0.85,
-                padding: const EdgeInsets.all(24),
-                decoration: AppDecorations.permissionCard,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text("권한 안내", style: AppTextStyles.title20Bold),
-                    const SizedBox(height: 20),
-                    _buildIconTile(
-                      Icons.camera_alt_outlined,
-                      "카메라",
-                      "AR 길 안내 및 주변 인식",
-                    ),
-                    const SizedBox(height: 12),
-                    _buildIconTile(
-                      Icons.location_on_outlined,
-                      "위치",
-                      "현재 위치 실시간 경로 안내",
-                    ),
-                    const SizedBox(height: 32),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 56,
-                      child: ElevatedButton(
-                        onPressed: () => _handlePermissions(context),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primaryBlue,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
+          SafeArea(
+            child: Center(
+              child: Material(
+                color: Colors.transparent,
+                child: Container(
+                  width: MediaQuery.of(context).size.width * 0.85,
+                  padding: const EdgeInsets.all(24),
+                  decoration: AppDecorations.permissionCard,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text("권한 안내", style: AppTextStyles.title20Bold),
+                      const SizedBox(height: 20),
+                      _buildIconTile(
+                        Icons.camera_alt_outlined,
+                        "카메라",
+                        "AR 길 안내 및 주변 인식",
+                      ),
+                      const SizedBox(height: 12),
+                      _buildIconTile(
+                        Icons.location_on_outlined,
+                        "위치",
+                        "현재 위치 실시간 경로 안내",
+                      ),
+                      const SizedBox(height: 32),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 56,
+                        child: ElevatedButton(
+                          onPressed: () => _handlePermissions(context),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primaryBlue,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                          ),
+                          child: const Text(
+                            "확인 및 시작",
+                            style: AppTextStyles.white16,
                           ),
                         ),
-                        child: const Text(
-                          "확인 및 시작",
-                          style: AppTextStyles.white16,
-                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
