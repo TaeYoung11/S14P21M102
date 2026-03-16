@@ -11,6 +11,7 @@ import 'package:camera/camera.dart';
 import 'package:flutter_compass/flutter_compass.dart';
 
 import '../../css_style.dart';
+import '../../route_flow/route_manager.dart';
 import '../transport/subway_check_dialogs.dart';
 import 'models/transport_type.dart';
 
@@ -403,46 +404,57 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Stack(
-        children: [
-          _buildCameraView(),
-          _buildArOverlay(),
-          SafeArea(
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                _buildTopNav(),
-                _buildActionButtons(),
-                Positioned(
-                  bottom: 120,
-                  left: 20,
-                  child: IgnorePointer(child: _buildMiniMap()),
-                ),
-                Positioned(
-                  bottom: 0,
-                  left: 0,
-                  right: 0,
-                  child: _buildInfoPanel(),
-                ),
-                if (_isNearTarget)
+    final routeManager = RouteManager.instance;
+
+    return PopScope(
+      canPop: !routeManager.isActive,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop) return;
+        if (routeManager.isActive) {
+          await routeManager.previousStep();
+        }
+      },
+      child: Scaffold(
+        body: Stack(
+          children: [
+            _buildCameraView(),
+            _buildArOverlay(),
+            SafeArea(
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  _buildTopNav(),
+                  _buildActionButtons(),
                   Positioned(
-                    bottom: 110,
-                    right: 20,
-                    child: FloatingActionButton.extended(
-                      onPressed: _onNearTargetAction,
-                      backgroundColor: AppColors.primary,
-                      icon: Icon(_nearTargetActionIcon, color: Colors.white),
-                      label: Text(
-                        _nearTargetActionLabel,
-                        style: const TextStyle(color: Colors.white),
+                    bottom: 120,
+                    left: 20,
+                    child: IgnorePointer(child: _buildMiniMap()),
+                  ),
+                  Positioned(
+                    bottom: 0,
+                    left: 0,
+                    right: 0,
+                    child: _buildInfoPanel(),
+                  ),
+                  if (_isNearTarget)
+                    Positioned(
+                      bottom: 110,
+                      right: 20,
+                      child: FloatingActionButton.extended(
+                        onPressed: _onNearTargetAction,
+                        backgroundColor: AppColors.primary,
+                        icon: Icon(_nearTargetActionIcon, color: Colors.white),
+                        label: Text(
+                          _nearTargetActionLabel,
+                          style: const TextStyle(color: Colors.white),
+                        ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -665,7 +677,14 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
               backgroundColor: Colors.white24,
               child: Icon(Icons.arrow_back, color: Colors.white),
             ),
-            onPressed: () => Navigator.pop(context),
+            onPressed: () {
+              final routeManager = RouteManager.instance;
+              if (routeManager.isActive) {
+                routeManager.previousStep();
+              } else {
+                Navigator.pop(context);
+              }
+            },
           ),
           Column(
             children: [
@@ -817,7 +836,12 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
         _showBusStopArrivals();
         return;
       case TransportType.WALK:
-        _goToDestinationArrived();
+        final routeManager = RouteManager.instance;
+        if (routeManager.isActive) {
+          routeManager.nextStep();
+        } else {
+          _goToDestinationArrived();
+        }
         return;
     }
   }
@@ -879,6 +903,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
   ///
   /// 선택 즉시 목적지(이름/좌표)를 샘플 데이터로 교체해 UI 변경을 확인할 수 있습니다.
   Widget _buildTransportTypeSelector() {
+    final isTestEnabled = !RouteManager.instance.isActive;
     final iconData = switch (_transportType) {
       TransportType.BUS => Icons.directions_bus_filled_rounded,
       TransportType.SUBWAY => Icons.subway_rounded,
@@ -890,8 +915,9 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
       height: 48,
       child: Center(
         child: PopupMenuButton<TransportType>(
-          tooltip: "TransportType 선택 (테스트)",
-          onSelected: _setTransportTypeForTest,
+          enabled: isTestEnabled,
+          tooltip: isTestEnabled ? "TransportType 선택 (테스트)" : null,
+          onSelected: isTestEnabled ? _setTransportTypeForTest : null,
           itemBuilder: (context) => const [
             PopupMenuItem(value: TransportType.BUS, child: Text("BUS")),
             PopupMenuItem(value: TransportType.SUBWAY, child: Text("SUBWAY")),
@@ -979,6 +1005,37 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
                 etaText: "5분 후 도착",
                 remainingStopsText: "3정류장 전",
               ),
+              if (RouteManager.instance.isActive) ...[
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: () {
+                      Navigator.pop(context);
+                      RouteManager.instance.nextStep();
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                    ),
+                    icon: const Icon(
+                      Icons.check_circle_rounded,
+                      color: Colors.white,
+                    ),
+                    label: const Text(
+                      "탑승 확인으로",
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         );
@@ -1106,6 +1163,12 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
   Future<void> _transitionToIndoor(String entranceName) async {
     await _stopCamera();
     if (!mounted) return;
+
+    final routeManager = RouteManager.instance;
+    if (routeManager.isActive) {
+      await routeManager.nextStep();
+      return;
+    }
 
     Navigator.pushReplacementNamed(
       context,

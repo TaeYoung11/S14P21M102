@@ -3,13 +3,19 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../../css_style.dart';
 import '../../router.dart';
+import '../../route_flow/route_manager.dart';
+import '../ar/models/route_step.dart';
+import '../ar/models/step_type.dart';
+import '../ar/models/transport_type.dart';
 import '../home/map/kakao_map_html.dart';
+
 import 'models/route_api_models.dart';
 import 'services/route_api_service.dart';
 import 'services/route_realtime_adapter.dart';
@@ -798,10 +804,35 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                   onPressed: args == null
                       ? null
                       : () {
+                          final routeManager = RouteManager.instance;
+                          final destination = args.destination;
+
+                          // Step 기반 내비게이션 활성화(최소 경로: 도보 AR → 도착 화면).
+                          // 목적지 좌표가 없는 경우에는 기존 방식(단일 화면)으로 fallback.
+                          final lat = destination.lat;
+                          final lng = destination.lng;
+                          if (lat != null && lng != null) {
+                            routeManager.startRoute([
+                              RouteStep(
+                                type: TransportType.WALK,
+                                stepType: StepType.AR_OUTDOOR,
+                                title: destination.name,
+                                position: LatLng(lat, lng),
+                              ),
+                              RouteStep(
+                                type: TransportType.WALK,
+                                stepType: StepType.DESTINATION,
+                                title: destination.name,
+                                position: LatLng(lat, lng),
+                              ),
+                            ], replace: false);
+                            return;
+                          }
+
                           Navigator.pushNamed(
                             context,
                             Routes.outdoorAr,
-                            arguments: args.destination.name,
+                            arguments: destination.name,
                           );
                         },
                   style: ElevatedButton.styleFrom(

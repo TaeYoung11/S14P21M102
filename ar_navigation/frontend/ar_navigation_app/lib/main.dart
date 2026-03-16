@@ -5,7 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app_settings.dart';
 import 'background_navigation_service.dart';
 import 'css_style.dart';
-import 'router.dart'; 
+import 'route_flow/route_manager.dart';
+import 'router.dart';
 import 'main_holder.dart';
 import 'permission_screen.dart';
 
@@ -53,8 +54,7 @@ Future<void> main() async {
   }
 
   final prefs = await SharedPreferences.getInstance();
-  final isPermissionApproved =
-      prefs.getBool(kPermissionApprovedKey) ?? false;
+  final isPermissionApproved = prefs.getBool(kPermissionApprovedKey) ?? false;
 
   runApp(MyApp(isPermissionApproved: isPermissionApproved));
 }
@@ -70,8 +70,11 @@ class MyApp extends StatelessWidget {
       title: 'AR Navigation',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
-      onGenerateRoute: AppRouter.generateRoute, 
-      home: isPermissionApproved ? const MainHolder() : const PermissionScreen(),
+      navigatorKey: RouteManager.instance.navigatorKey,
+      onGenerateRoute: AppRouter.generateRoute,
+      home: isPermissionApproved
+          ? const MainHolder()
+          : const PermissionScreen(),
     );
   }
 }

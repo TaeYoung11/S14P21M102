@@ -3,13 +3,14 @@ import 'package:camera/camera.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../../css_style.dart';
+import '../../route_flow/route_manager.dart';
 import '../transport/subway_check_dialogs.dart';
 
 /// 실내 AR 네비게이션 화면
 /// 카메라 프리뷰 위에 AR 안내 화살표와 목적지 정보를 표시합니다.
 class IndoorArScreen extends StatefulWidget {
   final String? entranceName; // 진입한 입구 이름
-  final String? mode;         // 'exit_transfer' 등 특정 안내 모드
+  final String? mode; // 'exit_transfer' 등 특정 안내 모드
 
   const IndoorArScreen({super.key, this.entranceName, this.mode});
 
@@ -17,7 +18,8 @@ class IndoorArScreen extends StatefulWidget {
   State<IndoorArScreen> createState() => _IndoorArScreenState();
 }
 
-class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObserver {
+class _IndoorArScreenState extends State<IndoorArScreen>
+    with WidgetsBindingObserver {
   CameraController? _cameraController;
   bool _isCameraInitialized = false;
   bool _cameraPermissionDenied = false;
@@ -26,6 +28,7 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
   bool _isContinuousFocusSupported = true;
   bool _isContinuousExposureSupported = true;
   String? _currentSubTarget; // 현재 안내 중인 세부 목적지
+  bool _isHandlingBack = false;
 
   @override
   void initState() {
@@ -46,14 +49,16 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _prepareCamera();
-    } else if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
+    } else if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
       _stopCamera();
     }
   }
 
   /// 카메라 초기화 및 설정
   Future<void> _prepareCamera() async {
-    if (_isInitializing || (_cameraController != null && _cameraController!.value.isInitialized)) {
+    if (_isInitializing ||
+        (_cameraController != null && _cameraController!.value.isInitialized)) {
       return;
     }
 
@@ -101,8 +106,11 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
 
   /// 카메라 설정을 지속적 자동 모드로 최적화 (글자 인식 대응)
   Future<void> _optimizeCameraSettings({bool force = false}) async {
-    if (_cameraController == null || !_cameraController!.value.isInitialized || _isSettingCamera) return;
-    
+    if (_cameraController == null ||
+        !_cameraController!.value.isInitialized ||
+        _isSettingCamera)
+      return;
+
     _isSettingCamera = true;
     try {
       // 자동 노출 모드 설정 (지속적으로 노출 조절)
@@ -110,7 +118,9 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
         try {
           await _cameraController!.setExposureMode(ExposureMode.auto);
         } catch (_) {
-          await _cameraController!.setExposureMode(ExposureMode.locked).catchError((e) => null);
+          await _cameraController!
+              .setExposureMode(ExposureMode.locked)
+              .catchError((e) => null);
         }
       }
 
@@ -119,7 +129,9 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
         try {
           await _cameraController!.setFocusMode(FocusMode.auto);
         } catch (_) {
-          await _cameraController!.setFocusMode(FocusMode.locked).catchError((e) => null);
+          await _cameraController!
+              .setFocusMode(FocusMode.locked)
+              .catchError((e) => null);
         }
       }
     } finally {
@@ -142,7 +154,8 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
 
   /// 카메라 설정 재보정 (화면이 흐리거나 어두울 때 사용)
   Future<void> _refreshCamera() async {
-    if (_cameraController == null || !_cameraController!.value.isInitialized) return;
+    if (_cameraController == null || !_cameraController!.value.isInitialized)
+      return;
     await _optimizeCameraSettings(force: true);
   }
 
@@ -152,7 +165,7 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
       canPop: false,
       onPopInvokedWithResult: (didPop, result) async {
         if (didPop) return;
-        _goBack();
+        await _goBack();
       },
       child: Scaffold(
         backgroundColor: Colors.black,
@@ -166,7 +179,12 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
                   _buildTopOverlay(),
                   _buildArArrow(),
                   _buildActionButtons(),
-                  Positioned(bottom: 0, left: 0, right: 0, child: _buildInfoPanel()),
+                  Positioned(
+                    bottom: 0,
+                    left: 0,
+                    right: 0,
+                    child: _buildInfoPanel(),
+                  ),
                 ],
               ),
             ),
@@ -176,68 +194,105 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
     );
   }
 
-  void _goBack() async {
-    await _stopCamera();
-    if (!mounted) return;
-    Navigator.pop(context);
+  Future<void> _goBack() async {
+    if (_isHandlingBack) return;
+    _isHandlingBack = true;
+    try {
+      await _stopCamera();
+      if (!mounted) return;
+
+      final routeManager = RouteManager.instance;
+      if (routeManager.isActive) {
+        await routeManager.previousStep();
+        return;
+      }
+
+      Navigator.pop(context);
+    } finally {
+      if (mounted) _isHandlingBack = false;
+    }
   }
 
   /// 상단 안내 오버레이 (목적지 정보 표시)
   Widget _buildTopOverlay() => Positioned(
-    top: 10, left: 20, right: 20, // Adjusted from 60 to 10 for SafeArea
+    top: 10,
+    left: 20,
+    right: 20, // Adjusted from 60 to 10 for SafeArea
     child: Row(
       children: [
         IconButton(
-          icon: const CircleAvatar(backgroundColor: Colors.white24, child: Icon(Icons.arrow_back, color: Colors.white)),
+          icon: const CircleAvatar(
+            backgroundColor: Colors.white24,
+            child: Icon(Icons.arrow_back, color: Colors.white),
+          ),
           onPressed: _goBack,
         ),
         const SizedBox(width: 10),
         Expanded(
           child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 20), 
-            decoration: AppDecorations.notice.copyWith(color: Colors.black.withOpacity(0.6)), 
+            padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 20),
+            decoration: AppDecorations.notice.copyWith(
+              color: Colors.black.withOpacity(0.6),
+            ),
             child: Column(
               children: [
                 Text(
-                  _currentSubTarget ?? (widget.mode == 'exit_transfer' ? "출구 및 환승 안내" : (widget.entranceName ?? "지하철 승강장 안내")), 
-                  style: AppTextStyles.white16Bold
-                ), 
-                const SizedBox(height: 4), 
-                const Text("화살표를 따라 이동하세요", style: AppTextStyles.white12SemiBold)
-              ]
-            )
+                  _currentSubTarget ??
+                      (widget.mode == 'exit_transfer'
+                          ? "출구 및 환승 안내"
+                          : (widget.entranceName ?? "지하철 승강장 안내")),
+                  style: AppTextStyles.white16Bold,
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  "화살표를 따라 이동하세요",
+                  style: AppTextStyles.white12SemiBold,
+                ),
+              ],
+            ),
           ),
         ),
       ],
-    )
+    ),
   );
 
   /// 화면 중앙 AR 방향 지시 화살표
   Widget _buildArArrow() => Center(
     child: Icon(
-      Icons.navigation_rounded, 
-      size: 120, 
-      color: AppColors.primary.withOpacity(0.9), 
+      Icons.navigation_rounded,
+      size: 120,
+      color: AppColors.primary.withOpacity(0.9),
       shadows: const [Shadow(color: Colors.black45, blurRadius: 15)],
     ),
   );
 
   /// 우측 상단 유틸리티 버튼 (카메라 재설정 등)
   Widget _buildActionButtons() => Positioned(
-    top: 80, right: 20, // Adjusted from 130 to 80 for SafeArea
+    top: 80,
+    right: 20, // Adjusted from 130 to 80 for SafeArea
     child: Column(
       children: [
         FloatingActionButton.small(
           heroTag: "refresh_cam_indoor",
           onPressed: _refreshCamera,
           backgroundColor: Colors.black.withOpacity(0.5),
-          child: const Icon(Icons.refresh_rounded, color: Colors.white, size: 20),
+          child: const Icon(
+            Icons.refresh_rounded,
+            color: Colors.white,
+            size: 20,
+          ),
         ),
         const SizedBox(height: 6),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-          decoration: BoxDecoration(color: Colors.black38, borderRadius: BorderRadius.circular(4)),
-          child: const Text("카메라 재설정", style: TextStyle(color: Colors.white, fontSize: 9)),
+          decoration: BoxDecoration(
+            color: Colors.black38,
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: const Text(
+            "카메라 재설정",
+            style: TextStyle(color: Colors.white, fontSize: 9),
+          ),
         ),
       ],
     ),
@@ -246,7 +301,9 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
   /// 카메라 프리뷰 렌더링
   Widget _buildCameraView() {
     if (_cameraPermissionDenied) return _errorView('카메라 권한이 필요합니다');
-    if (_isCameraInitialized && _cameraController != null && _cameraController!.value.isInitialized) {
+    if (_isCameraInitialized &&
+        _cameraController != null &&
+        _cameraController!.value.isInitialized) {
       return GestureDetector(
         onTap: _refreshCamera,
         child: SizedBox.expand(
@@ -261,7 +318,9 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
         ),
       );
     }
-    return const Center(child: CircularProgressIndicator(color: AppColors.primary));
+    return const Center(
+      child: CircularProgressIndicator(color: AppColors.primary),
+    );
   }
 
   /// 하단 목적지 정보 및 제어 패널
@@ -279,12 +338,29 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(widget.mode == 'exit_transfer' ? "현재 위치" : "목적지", style: AppTextStyles.body12Muted),
-                  Text(widget.mode == 'exit_transfer' ? "잠실역 승강장" : "역삼역 2번 출구", style: AppTextStyles.title20Bold),
+                  Text(
+                    widget.mode == 'exit_transfer' ? "현재 위치" : "목적지",
+                    style: AppTextStyles.body12Muted,
+                  ),
+                  Text(
+                    widget.entranceName ??
+                        (widget.mode == 'exit_transfer'
+                            ? "잠실역 승강장"
+                            : "역삼역 2번 출구"),
+                    style: AppTextStyles.title20Bold,
+                  ),
                 ],
               ),
               ElevatedButton(
-                onPressed: () {
+                onPressed: () async {
+                  final routeManager = RouteManager.instance;
+                  if (routeManager.isActive) {
+                    await _stopCamera();
+                    if (!mounted) return;
+                    await routeManager.nextStep();
+                    return;
+                  }
+
                   if (widget.mode == 'exit_transfer') {
                     _goToOutdoorLoading();
                   } else {
@@ -293,11 +369,15 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
                 },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primary,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
                 child: Text(
-                  widget.mode == 'exit_transfer' ? "안내 종료" : "탑승 확인", 
-                  style: const TextStyle(color: Colors.white)
+                  RouteManager.instance.isActive
+                      ? "다음"
+                      : (widget.mode == 'exit_transfer' ? "안내 종료" : "탑승 확인"),
+                  style: const TextStyle(color: Colors.white),
                 ),
               ),
             ],
@@ -308,23 +388,23 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
                 _QuickGuideItem(
-                  icon: Icons.exit_to_app, 
-                  label: "1번 출구", 
+                  icon: Icons.exit_to_app,
+                  label: "1번 출구",
                   onTap: () => _startSpecificGuidance("잠실역 1번 출구 안내"),
                 ),
                 _QuickGuideItem(
-                  icon: Icons.edit_note_rounded, 
-                  label: "직접 입력", 
+                  icon: Icons.edit_note_rounded,
+                  label: "직접 입력",
                   onTap: _showManualExitInput,
                 ),
                 _QuickGuideItem(
-                  icon: Icons.sync, 
-                  label: "8호선 환승", 
+                  icon: Icons.sync,
+                  label: "8호선 환승",
                   onTap: () => _startSpecificGuidance("8호선 환승 안내"),
                 ),
               ],
-            )
-          ]
+            ),
+          ],
         ],
       ),
     ),
@@ -334,11 +414,11 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
   void _goToOutdoorLoading() async {
     await _stopCamera();
     if (!mounted) return;
-    
+
     Navigator.pushReplacementNamed(
-      context, 
-      '/loading_outdoor', 
-      arguments: "실외 모드로 전환 중..."
+      context,
+      '/loading_outdoor',
+      arguments: "실외 모드로 전환 중...",
     );
   }
 
@@ -362,7 +442,9 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
               keyboardType: TextInputType.text,
               decoration: InputDecoration(
                 hintText: "예: 3번 출구",
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
               autofocus: true,
             ),
@@ -382,7 +464,9 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.primary,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
             ),
             child: const Text("확인", style: TextStyle(color: Colors.white)),
           ),
@@ -413,8 +497,8 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
         title: "탑승 확인",
         content: "열차에 안전하게 탑승하셨나요?\n탑승 확인 시 열차 이동 안내로 전환됩니다.",
         onConfirm: () async {
-          Navigator.pop(context); 
-          await _stopCamera();    
+          Navigator.pop(context);
+          await _stopCamera();
           if (!mounted) return;
           Navigator.pushReplacementNamed(context, '/subway_status');
         },
@@ -425,7 +509,9 @@ class _IndoorArScreenState extends State<IndoorArScreen> with WidgetsBindingObse
 
   Widget _errorView(String msg) => Container(
     color: Colors.black,
-    child: Center(child: Text(msg, style: const TextStyle(color: Colors.white))),
+    child: Center(
+      child: Text(msg, style: const TextStyle(color: Colors.white)),
+    ),
   );
 }
 
@@ -435,7 +521,11 @@ class _QuickGuideItem extends StatelessWidget {
   final String label;
   final VoidCallback onTap;
 
-  const _QuickGuideItem({required this.icon, required this.label, required this.onTap});
+  const _QuickGuideItem({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -451,7 +541,14 @@ class _QuickGuideItem extends StatelessWidget {
               child: Icon(icon, color: AppColors.primary, size: 20),
             ),
             const SizedBox(height: 6),
-            Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.black87)),
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+                color: Colors.black87,
+              ),
+            ),
           ],
         ),
       ),
