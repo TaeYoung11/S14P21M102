@@ -3,6 +3,11 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use tokio::time;
+use tokio::sync::Mutex;
+use std::time::Instant;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::collections::HashMap;
 
 use crate::services::kafka::KafkaProducer;
 
@@ -250,7 +255,12 @@ impl SeoulService {
 
 // 카프카 프로듀서
 
-pub async fn run_subway_producer(service: SeoulService, producer: KafkaProducer) {
+pub async fn run_subway_producer(
+    service:       SeoulService,
+    producer:      KafkaProducer,
+    is_navigating: Arc<AtomicUsize>,
+    nav_sessions:  Arc<Mutex<HashMap<String, Instant>>>,
+) {
     println!("[Seoul] 지하철 실시간 Kafka 프로듀서 시작");
 
     let mut location_interval = time::interval(Duration::from_secs(POSITION_INTERVAL_SECS));
@@ -259,10 +269,25 @@ pub async fn run_subway_producer(service: SeoulService, producer: KafkaProducer)
     loop {
         tokio::select! {
             _ = location_interval.tick() => {
-                produce_train_location(&service, &producer).await;
+                {
+                    let mut sessions = nav_sessions.lock().await;
+                    let before = sessions.len();
+                    sessions.retain(|_, expires_at| Instant::now() < *expires_at);
+                    let after = sessions.len();
+                    if before != after {
+                        is_navigating.store(after, Ordering::Relaxed);
+                        println!("[Navigation] 만료 세션 정리: {}개 제거 / 남은 세션: {}개",
+                            before - after, after);
+                    }
+                }
+                if is_navigating.load(Ordering::Relaxed) > 0 {
+                    produce_train_location(&service, &producer).await;
+                }
             }
             _ = arrival_interval.tick() => {
-                produce_arrival_info(&service, &producer).await;
+                if is_navigating.load(Ordering::Relaxed) > 0 {
+                    produce_arrival_info(&service, &producer).await;
+                }
             }
         }
     }
