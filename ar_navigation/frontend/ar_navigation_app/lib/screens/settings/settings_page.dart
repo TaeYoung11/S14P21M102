@@ -6,6 +6,10 @@ import '../../background_navigation_service.dart';
 import '../../css_style.dart';
 import '../home/widgets/transit_guide_sheet.dart';
 
+/// 앱 설정 화면.
+///
+/// - 백그라운드 길안내(알림/배터리 최적화 제외) 설정
+/// - 개발/QA용 AR 기능 테스트 진입(`/ar_flow_test`)
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
 
@@ -216,6 +220,16 @@ class _SettingsPageState extends State<SettingsPage> {
                       title: '대중교통 요금/환승 안내',
                       subtitle: '환승 할인 규칙과 이용 가이드를 확인하세요.',
                       onTap: () => showTransitGuideSheet(context: context),
+                    ),
+                    const Divider(height: 1),
+                    // 개발/QA용: BUS/SUBWAY/WALK 실외 AR + 도착 화면 빠른 테스트.
+                    _settingItem(
+                      context: context,
+                      icon: Icons.bug_report_rounded,
+                      title: 'AR 기능 테스트',
+                      subtitle: '버스/지하철/도보 실외 AR 및 도착 화면을 테스트합니다.',
+                      onTap: () =>
+                          Navigator.pushNamed(context, '/ar_flow_test'),
                     ),
                     const Divider(height: 1),
                     _switchSettingItem(

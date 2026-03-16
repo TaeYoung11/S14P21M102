@@ -2,11 +2,16 @@ import 'package:ar_navigation_app/screens/search/route_detail_screen.dart';
 import 'package:ar_navigation_app/screens/search/models/route_api_models.dart';
 import 'package:ar_navigation_app/screens/search/route_selection_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 
 import 'permission_screen.dart';
 import 'main_holder.dart';
 import 'screens/transition/loading_screen.dart';
+import 'screens/transition/destination_arrived_screen.dart';
 import 'screens/ar/indoor_ar_screen.dart';
+import 'screens/ar/ar_flow_test_screen.dart';
+import 'screens/ar/models/route_step.dart';
+import 'screens/ar/models/transport_type.dart';
 import 'screens/ar/outdoor_ar_screen.dart';
 import 'screens/transport/subway_status_screen.dart';
 
@@ -16,15 +21,23 @@ import 'screens/transport/subway_status_screen.dart';
 class Routes {
   static const String permission = '/';
   static const String mainHolder = '/main';
+  // 개발/QA용 테스트 진입 화면.
+  static const String arFlowTest = '/ar_flow_test';
   static const String loadingIndoor = '/loading_indoor';
   static const String loadingOutdoor = '/loading_outdoor'; // 실외 로딩 추가
   static const String indoorAr = '/indoor_ar';
   static const String outdoorAr = '/outdoor_ar';
+  // 도보 목적지 안내 완료(도착) 화면.
+  static const String destinationArrived = '/destination_arrived';
   static const String subwayStatus = '/subway_status';
   static const String routeSelection = '/route_selection';
   static const String routeDetail = '/route_detail';
 }
 
+/// 앱 전역 라우터.
+///
+/// - `Navigator.pushNamed`/`pushReplacementNamed`를 통한 화면 전환을 일원화
+/// - 일부 라우트는 테스트/호환을 위해 여러 arguments 타입을 동시에 지원
 class AppRouter {
   static Route<dynamic>? generateRoute(RouteSettings settings) {
     switch (settings.name) {
@@ -33,6 +46,9 @@ class AppRouter {
 
       case Routes.mainHolder:
         return MaterialPageRoute(builder: (_) => const MainHolder());
+
+      case Routes.arFlowTest:
+        return MaterialPageRoute(builder: (_) => const ArFlowTestScreen());
 
       case Routes.loadingIndoor:
         final args = settings.arguments as dynamic;
@@ -77,9 +93,63 @@ class AppRouter {
         );
 
       case Routes.outdoorAr:
-        final destination = settings.arguments as String?;
+        // arguments 지원(호환/테스트 목적):
+        // 1) RouteStep: transportType + 목적지 + 좌표(권장)
+        // 2) Map: {transportType, destination, destinationPosition}
+        // 3) String: 목적지 이름(레거시)
+        final args = settings.arguments;
+        if (args is RouteStep) {
+          return MaterialPageRoute(
+            builder: (_) => OutdoorArScreen(
+              transportType: args.transportType,
+              destination: args.destination,
+              destinationPosition: args.destinationPosition,
+            ),
+          );
+        }
+        if (args is Map<String, dynamic>) {
+          final transportTypeArg = args['transportType'];
+          final destinationPositionArg = args['destinationPosition'];
+
+          return MaterialPageRoute(
+            builder: (_) => OutdoorArScreen(
+              transportType: transportTypeArg is TransportType
+                  ? transportTypeArg
+                  : TransportType.SUBWAY,
+              destination: args['destination'] as String?,
+              destinationPosition: destinationPositionArg is Position
+                  ? destinationPositionArg
+                  : null,
+            ),
+          );
+        }
+
+        final destination = args as String?;
         return MaterialPageRoute(
           builder: (_) => OutdoorArScreen(destination: destination ?? ""),
+        );
+
+      case Routes.destinationArrived:
+        // arguments 지원:
+        // - Map: {destination, destinationPosition(Position)}
+        // - String: 목적지 이름(레거시)
+        final args = settings.arguments;
+        if (args is Map<String, dynamic>) {
+          final destinationPositionArg = args['destinationPosition'];
+          return MaterialPageRoute(
+            builder: (_) => DestinationArrivedScreen(
+              destination: args['destination'] as String? ?? "목적지",
+              destinationPosition: destinationPositionArg is Position
+                  ? destinationPositionArg
+                  : null,
+            ),
+          );
+        }
+
+        final destination = args as String?;
+        return MaterialPageRoute(
+          builder: (_) =>
+              DestinationArrivedScreen(destination: destination ?? "목적지"),
         );
 
       case Routes.subwayStatus:

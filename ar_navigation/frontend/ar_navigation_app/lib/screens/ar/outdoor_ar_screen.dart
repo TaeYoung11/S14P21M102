@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -8,32 +10,61 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:camera/camera.dart';
 import 'package:flutter_compass/flutter_compass.dart';
 
-import '../../css_style.dart'; 
+import '../../css_style.dart';
 import '../transport/subway_check_dialogs.dart';
+import 'models/transport_type.dart';
 
-/// 실외 AR 네비게이션 화면
-/// 카메라 프리뷰 기반의 AR 가이드와 실시간 미니맵을 제공합니다.
+/// 실외 AR 네비게이션 화면(BUS/SUBWAY/WALK 공통).
+///
+/// 핵심 기술
+/// - `camera` + `permission_handler`: 카메라 프리뷰/권한 처리
+/// - `geolocator`: GPS 스트림 기반 현재 위치/남은 거리 계산
+/// - `flutter_compass`: 나침반 헤딩(미니맵/AR 화살표 회전)
+/// - `webview_flutter` + Kakao Maps JS: 하단 미니맵 렌더링 및 JS 브릿지(updateLocation/updateHeading)
+///
+/// 핵심 기능
+/// - `TransportType`에 따라 UI(텍스트/아이콘/버튼 동작) 분기
+/// - 도착 임계값(BUS/SUBWAY: 50m, WALK: 15m) 내에서 도착/진입 액션 제공
+/// - (디버그) TEST 버튼으로 도착 액션을 강제로 실행해 플로우를 빠르게 검증
 class OutdoorArScreen extends StatefulWidget {
-  final String? destination;              // 목적지 이름
-  final Position? destinationPosition;    // 목적지 위경도 좌표
-  final bool isActive;                   // 활성화 여부
+  final String? destination; // 목적지 이름
+  final Position? destinationPosition; // 목적지 위경도 좌표
+  final bool isActive; // 활성화 여부
+  final TransportType transportType; // 이동 수단 타입 (버스/지하철/도보)
 
   const OutdoorArScreen({
     super.key,
     this.destination,
     this.destinationPosition,
     this.isActive = true,
+    this.transportType = TransportType.SUBWAY,
   });
 
   @override
   State<OutdoorArScreen> createState() => _OutdoorArScreenState();
 }
 
-class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingObserver {
-  double remainingDistance = 45.0;         // 남은 거리 (단위: m)
-  String _targetEntrance = "역삼역 2번";     // 목표 입구 명칭
-  Position? _currentPosition;              // 실시간 현재 위치
-  WebViewController? _miniMapController;   // 카카오맵 컨트롤러
+class _OutdoorArScreenState extends State<OutdoorArScreen>
+    with WidgetsBindingObserver {
+  static const String _busTestName = "강남역 버스정류장 1번";
+  static const double _busTestLat = 37.4979;
+  static const double _busTestLng = 127.0276;
+
+  static const String _subwayTestName = "역삼역 2번 출구";
+  static const double _subwayTestLat = 37.5013;
+  static const double _subwayTestLng = 127.0396;
+
+  static const String _walkTestName = "강남역 11번 출구";
+  static const double _walkTestLat = 37.4983;
+  static const double _walkTestLng = 127.0280;
+
+  double remainingDistance = 45.0; // 남은 거리 (단위: m)
+  late TransportType _transportType;
+  String _targetEntrance = ""; // 안내 대상(정류장/출구/목적지) 텍스트
+  double? _destinationLatitude;
+  double? _destinationLongitude;
+  Position? _currentPosition; // 실시간 현재 위치
+  WebViewController? _miniMapController; // 카카오맵 컨트롤러
   bool _isMapReady = false;
 
   CameraController? _cameraController;
@@ -53,6 +84,10 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+
+    _transportType = widget.transportType;
+    _applyInitialTarget();
+
     _initializeMiniMap();
     _startLocationTracking();
     _startCompassTracking();
@@ -63,7 +98,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _compassSubscription?.cancel();
-    _stopCamera(); 
+    _stopCamera();
     super.dispose();
   }
 
@@ -92,7 +127,8 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
 
   /// 미니맵의 현재 위치 마커 방향(나침반) 동기화
   Future<void> _updateHeading() async {
-    if (!_isMapReady || _miniMapController == null || _headingDegrees == null) return;
+    if (!_isMapReady || _miniMapController == null || _headingDegrees == null)
+      return;
     _lastHeadingSent = _headingDegrees;
     await _miniMapController!.runJavaScript('updateHeading($_headingDegrees);');
   }
@@ -104,14 +140,16 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
       if (widget.isActive) {
         _prepareCamera();
       }
-    } else if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
+    } else if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
       _stopCamera();
     }
   }
 
   /// 실외 환경에 최적화된 카메라 설정
   Future<void> _prepareCamera() async {
-    if (_isInitializing || (_cameraController != null && _cameraController!.value.isInitialized)) {
+    if (_isInitializing ||
+        (_cameraController != null && _cameraController!.value.isInitialized)) {
       return;
     }
 
@@ -124,7 +162,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
         return;
       }
     }
-    
+
     try {
       _isInitializing = true;
       if (!mounted) return;
@@ -133,8 +171,8 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
       if (cameras.isEmpty) return;
 
       _cameraController = CameraController(
-        cameras.first, 
-        ResolutionPreset.max, 
+        cameras.first,
+        ResolutionPreset.max,
         enableAudio: false,
       );
 
@@ -159,8 +197,11 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
 
   /// 카메라 설정을 지속적 자동 모드로 최적화 (글자 인식 대응)
   Future<void> _optimizeCameraSettings({bool force = false}) async {
-    if (_cameraController == null || !_cameraController!.value.isInitialized || _isSettingCamera) return;
-    
+    if (_cameraController == null ||
+        !_cameraController!.value.isInitialized ||
+        _isSettingCamera)
+      return;
+
     _isSettingCamera = true;
     try {
       // 자동 노출 모드 설정 (지속적으로 노출 조절)
@@ -168,7 +209,9 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
         try {
           await _cameraController!.setExposureMode(ExposureMode.auto);
         } catch (_) {
-          await _cameraController!.setExposureMode(ExposureMode.locked).catchError((e) => null);
+          await _cameraController!
+              .setExposureMode(ExposureMode.locked)
+              .catchError((e) => null);
         }
       }
 
@@ -177,7 +220,9 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
         try {
           await _cameraController!.setFocusMode(FocusMode.auto);
         } catch (_) {
-          await _cameraController!.setFocusMode(FocusMode.locked).catchError((e) => null);
+          await _cameraController!
+              .setFocusMode(FocusMode.locked)
+              .catchError((e) => null);
         }
       }
     } finally {
@@ -203,16 +248,20 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
     Geolocator.getPositionStream(
       locationSettings: const LocationSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: 1, 
+        distanceFilter: 1,
       ),
     ).listen((Position position) {
       if (!mounted) return;
       setState(() {
         _currentPosition = position;
-        if (widget.destinationPosition != null) {
+        final destLat = _destinationLatitude;
+        final destLng = _destinationLongitude;
+        if (destLat != null && destLng != null) {
           remainingDistance = Geolocator.distanceBetween(
-            position.latitude, position.longitude,
-            widget.destinationPosition!.latitude, widget.destinationPosition!.longitude,
+            position.latitude,
+            position.longitude,
+            destLat,
+            destLng,
           );
         }
       });
@@ -227,10 +276,12 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(const Color(0x00000000))
       ..setNavigationDelegate(
-        NavigationDelegate(onPageFinished: (_) {
-          if (!mounted) return;
-          setState(() => _isMapReady = true);
-        }),
+        NavigationDelegate(
+          onPageFinished: (_) {
+            if (!mounted) return;
+            setState(() => _isMapReady = true);
+          },
+        ),
       )
       ..loadHtmlString(_buildFixedMapHtml(kakaoApiKey));
     setState(() => _miniMapController = controller);
@@ -333,8 +384,11 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
 
   /// 지도 위 현재 위치 마커 동기화
   Future<void> _updateMarkerPosition() async {
-    if (!_isMapReady || _miniMapController == null || _currentPosition == null) return;
-    await _miniMapController!.runJavaScript('updateLocation(${_currentPosition!.latitude}, ${_currentPosition!.longitude});');
+    if (!_isMapReady || _miniMapController == null || _currentPosition == null)
+      return;
+    await _miniMapController!.runJavaScript(
+      'updateLocation(${_currentPosition!.latitude}, ${_currentPosition!.longitude});',
+    );
     if (_headingDegrees != null) {
       await _updateHeading();
     }
@@ -342,7 +396,8 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
 
   /// 카메라 설정 재보정
   Future<void> _refreshCamera() async {
-    if (_cameraController == null || !_cameraController!.value.isInitialized) return;
+    if (_cameraController == null || !_cameraController!.value.isInitialized)
+      return;
     await _optimizeCameraSettings(force: true);
   }
 
@@ -370,16 +425,18 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
                   right: 0,
                   child: _buildInfoPanel(),
                 ),
-                if (remainingDistance < 50)
+                if (_isNearTarget)
                   Positioned(
                     bottom: 110,
                     right: 20,
                     child: FloatingActionButton.extended(
-                      onPressed: () => _showEntranceConfirm(),
+                      onPressed: _onNearTargetAction,
                       backgroundColor: AppColors.primary,
-                      icon: const Icon(Icons.login, color: Colors.white),
-                      label: Text("$_targetEntrance 진입",
-                          style: const TextStyle(color: Colors.white)),
+                      icon: Icon(_nearTargetActionIcon, color: Colors.white),
+                      label: Text(
+                        _nearTargetActionLabel,
+                        style: const TextStyle(color: Colors.white),
+                      ),
                     ),
                   ),
               ],
@@ -392,21 +449,61 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
 
   /// 수동 카메라 재설정 버튼 UI
   Widget _buildActionButtons() => Positioned(
-    top: 70, right: 20, // Adjusted from 110 to 70 for SafeArea
+    top: 70,
+    right: 20, // Adjusted from 110 to 70 for SafeArea
     child: Column(
       children: [
         FloatingActionButton.small(
           heroTag: "refresh_cam_outdoor",
           onPressed: _refreshCamera,
           backgroundColor: Colors.black.withOpacity(0.3),
-          child: const Icon(Icons.refresh_rounded, color: Colors.white, size: 20),
+          child: const Icon(
+            Icons.refresh_rounded,
+            color: Colors.white,
+            size: 20,
+          ),
         ),
         const SizedBox(height: 4),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-          decoration: BoxDecoration(color: Colors.black26, borderRadius: BorderRadius.circular(4)),
-          child: const Text("카메라 재설정", style: TextStyle(color: Colors.white, fontSize: 8)),
+          decoration: BoxDecoration(
+            color: Colors.black26,
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: const Text(
+            "카메라 재설정",
+            style: TextStyle(color: Colors.white, fontSize: 8),
+          ),
         ),
+        // 개발/QA용: 실제 거리와 무관하게 도착 액션(팝업/화면 전환)을 빠르게 테스트.
+        if (kDebugMode) ...[
+          const SizedBox(height: 10),
+          FloatingActionButton.small(
+            heroTag: "test_action_outdoor",
+            onPressed: () {
+              setState(() => remainingDistance = 0);
+              _onNearTargetAction();
+            },
+            backgroundColor: Colors.black.withOpacity(0.3),
+            child: const Icon(
+              Icons.science_rounded,
+              color: Colors.white,
+              size: 20,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: Colors.black26,
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: const Text(
+              "TEST",
+              style: TextStyle(color: Colors.white, fontSize: 8),
+            ),
+          ),
+        ],
       ],
     ),
   );
@@ -422,7 +519,9 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
       );
     }
 
-    if (_cameraInitialized && _cameraController != null && _cameraController!.value.isInitialized) {
+    if (_cameraInitialized &&
+        _cameraController != null &&
+        _cameraController!.value.isInitialized) {
       return GestureDetector(
         onTap: _refreshCamera,
         child: SizedBox.expand(
@@ -448,22 +547,56 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
 
   /// AR 화살표 및 거리 정보 오버레이
   Widget _buildArOverlay() {
+    final transportIconData = switch (_transportType) {
+      TransportType.BUS => Icons.directions_bus_filled_rounded,
+      TransportType.SUBWAY => Icons.subway_rounded,
+      TransportType.WALK => Icons.directions_walk_rounded,
+    };
+
+    final label = switch (_transportType) {
+      TransportType.BUS => "앞 정류장",
+      TransportType.SUBWAY => "앞 출구",
+      TransportType.WALK => "목적지",
+    };
+
+    final arrowRotationRadians = _computeArrowRotationRadians();
+
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            Icons.navigation, 
-            size: 100, 
-            color: AppColors.primaryBlue.withOpacity(0.85),
-            shadows: const [Shadow(color: Colors.black26, blurRadius: 8)],
+          Stack(
+            alignment: Alignment.center,
+            children: [
+              Transform.rotate(
+                angle: arrowRotationRadians,
+                child: Icon(
+                  Icons.navigation_rounded,
+                  size: 120,
+                  color: AppColors.primaryBlue.withOpacity(0.85),
+                  shadows: const [Shadow(color: Colors.black26, blurRadius: 8)],
+                ),
+              ),
+              Positioned(
+                bottom: 4,
+                child: CircleAvatar(
+                  radius: 18,
+                  backgroundColor: Colors.white.withOpacity(0.92),
+                  child: Icon(
+                    transportIconData,
+                    color: AppColors.primary,
+                    size: 20,
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 10),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             decoration: AppDecorations.arBadge,
             child: Text(
-              "${remainingDistance.toInt()}m 앞 목적지", 
+              "${remainingDistance.toInt()}m $label",
               style: AppTextStyles.white20Bold,
             ),
           ),
@@ -472,40 +605,111 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
     );
   }
 
+  /// AR 화살표 회전(radians) 계산.
+  ///
+  /// - 목적지 방위각(bearing: 북=0°, 시계방향 증가)과
+  /// - 현재 헤딩(나침반) 차이를 사용해 "사용자 기준" 방향으로 회전.
+  double _computeArrowRotationRadians() {
+    final heading = _headingDegrees;
+    final current = _currentPosition;
+    final destLat = _destinationLatitude;
+    final destLng = _destinationLongitude;
+
+    if (heading == null ||
+        current == null ||
+        destLat == null ||
+        destLng == null) {
+      return 0;
+    }
+
+    final bearing = _bearingBetween(
+      current.latitude,
+      current.longitude,
+      destLat,
+      destLng,
+    );
+
+    final relative = bearing - heading;
+    return relative * math.pi / 180;
+  }
+
+  /// 두 좌표 사이의 방위각(bearing)을 계산합니다.
+  ///
+  /// - 반환값 범위: 0~360
+  /// - 0°는 북쪽(위), 시계방향으로 증가
+  double _bearingBetween(double lat1, double lon1, double lat2, double lon2) {
+    final phi1 = lat1 * math.pi / 180;
+    final phi2 = lat2 * math.pi / 180;
+    final deltaLambda = (lon2 - lon1) * math.pi / 180;
+
+    final y = math.sin(deltaLambda) * math.cos(phi2);
+    final x =
+        math.cos(phi1) * math.sin(phi2) -
+        math.sin(phi1) * math.cos(phi2) * math.cos(deltaLambda);
+
+    final theta = math.atan2(y, x);
+    return (theta * 180 / math.pi + 360) % 360;
+  }
+
   /// 상단 네비게이션 바
   Widget _buildTopNav() {
     return Positioned(
-      top: 10, left: 20, right: 20, // Adjusted from 50 to 10 for SafeArea
+      top: 10,
+      left: 20,
+      right: 20, // Adjusted from 50 to 10 for SafeArea
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           IconButton(
-            icon: const CircleAvatar(backgroundColor: Colors.white24, child: Icon(Icons.arrow_back, color: Colors.white)),
+            icon: const CircleAvatar(
+              backgroundColor: Colors.white24,
+              child: Icon(Icons.arrow_back, color: Colors.white),
+            ),
             onPressed: () => Navigator.pop(context),
           ),
           Column(
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                decoration: AppDecorations.notice.copyWith(color: Colors.black.withOpacity(0.5)),
-                child: Text(widget.destination ?? "안내 중", style: AppTextStyles.white16Bold),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 10,
+                ),
+                decoration: AppDecorations.notice.copyWith(
+                  color: Colors.black.withOpacity(0.5),
+                ),
+                child: Text(
+                  _targetEntrance.isEmpty ? "안내 중" : _targetEntrance,
+                  style: AppTextStyles.white16Bold,
+                ),
               ),
               const SizedBox(height: 8),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: AppDecorations.notice.copyWith(color: Colors.black.withOpacity(0.4)),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: AppDecorations.notice.copyWith(
+                  color: Colors.black.withOpacity(0.4),
+                ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.explore_rounded, color: Colors.white, size: 14),
+                    const Icon(
+                      Icons.explore_rounded,
+                      color: Colors.white,
+                      size: 14,
+                    ),
                     const SizedBox(width: 4),
-                    Text("${_headingDegrees?.toInt() ?? 0}°", style: AppTextStyles.white12SemiBold),
+                    Text(
+                      "${_headingDegrees?.toInt() ?? 0}°",
+                      style: AppTextStyles.white12SemiBold,
+                    ),
                   ],
                 ),
               ),
             ],
           ),
-          const SizedBox(width: 48),
+          _buildTransportTypeSelector(),
         ],
       ),
     );
@@ -513,32 +717,318 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
 
   /// 미니맵 위젯
   Widget _buildMiniMap() => Container(
-    width: 140, height: 140, 
-    decoration: AppDecorations.miniMapBox, 
+    width: 140,
+    height: 140,
+    decoration: AppDecorations.miniMapBox,
     child: ClipRRect(
-      borderRadius: BorderRadius.circular(13), 
-      child: _miniMapController == null ? const Center(child: CircularProgressIndicator()) : WebViewWidget(controller: _miniMapController!)
-    )
+      borderRadius: BorderRadius.circular(13),
+      child: _miniMapController == null
+          ? const Center(child: CircularProgressIndicator())
+          : WebViewWidget(controller: _miniMapController!),
+    ),
   );
 
   /// 하단 안내 정보 요약 패널
   Widget _buildInfoPanel() => Container(
-    height: 100, 
-    decoration: AppDecorations.infoPanel, 
+    height: 100,
+    decoration: AppDecorations.infoPanel,
     child: Row(
-      mainAxisAlignment: MainAxisAlignment.spaceEvenly, 
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
-        _infoColumn("남은 거리", "${remainingDistance.toInt()}m"), 
-        const VerticalDivider(indent: 25, endIndent: 25), 
-        _infoColumn("안내 입구", _targetEntrance.split(' ').last)
-      ]
-    )
+        _infoColumn("남은 거리", "${remainingDistance.toInt()}m"),
+        const VerticalDivider(indent: 25, endIndent: 25),
+        _infoColumn(switch (_transportType) {
+          TransportType.BUS => "안내 정류장",
+          TransportType.SUBWAY => "안내 출구",
+          TransportType.WALK => "목적지",
+        }, _targetShortText),
+      ],
+    ),
   );
 
   Widget _infoColumn(String label, String value) => Column(
-    mainAxisAlignment: MainAxisAlignment.center, 
-    children: [Text(label, style: AppTextStyles.body12Muted), Text(value, style: AppTextStyles.title20Bold)]
+    mainAxisAlignment: MainAxisAlignment.center,
+    children: [
+      Text(label, style: AppTextStyles.body12Muted),
+      Text(value, style: AppTextStyles.title20Bold),
+    ],
   );
+
+  String get _targetShortText {
+    final tokens = _targetEntrance
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((e) => e.isNotEmpty)
+        .toList();
+    if (tokens.isEmpty) return _targetEntrance;
+    if (tokens.length == 1) return tokens.first;
+    return "${tokens[tokens.length - 2]} ${tokens.last}";
+  }
+
+  /// 도착/진입 액션 노출 임계값(m).
+  ///
+  /// - BUS/SUBWAY: 정류장/출구 주변(약 50m)에서 액션 버튼 노출
+  /// - WALK: 목적지 근처(약 15m)에서 "도착" 플로우로 전환
+  double get _nearTargetThresholdMeters {
+    switch (_transportType) {
+      case TransportType.WALK:
+        return 15;
+      case TransportType.BUS:
+      case TransportType.SUBWAY:
+        return 50;
+    }
+  }
+
+  bool get _isNearTarget => remainingDistance < _nearTargetThresholdMeters;
+
+  IconData get _nearTargetActionIcon {
+    switch (_transportType) {
+      case TransportType.SUBWAY:
+        return Icons.login_rounded;
+      case TransportType.BUS:
+        return Icons.directions_bus_filled_rounded;
+      case TransportType.WALK:
+        return Icons.flag_rounded;
+    }
+  }
+
+  String get _nearTargetActionLabel {
+    switch (_transportType) {
+      case TransportType.SUBWAY:
+        return "${_targetShortText} 진입";
+      case TransportType.BUS:
+        return "${_targetShortText} 도착";
+      case TransportType.WALK:
+        return "${_targetShortText} 도착";
+    }
+  }
+
+  /// 목적지 근접 시(또는 TEST 버튼) 실행되는 다음 단계 액션.
+  ///
+  /// - SUBWAY: 지하철 입구 진입 확인 → 실내 AR 로딩으로 전환
+  /// - BUS: 정류장 도착 버스 정보(테스트) 시트 표시
+  /// - WALK: 목적지 도착 화면으로 전환
+  void _onNearTargetAction() {
+    switch (_transportType) {
+      case TransportType.SUBWAY:
+        _showEntranceConfirm();
+        return;
+      case TransportType.BUS:
+        _showBusStopArrivals();
+        return;
+      case TransportType.WALK:
+        _goToDestinationArrived();
+        return;
+    }
+  }
+
+  void _applyInitialTarget() {
+    // 목적지 좌표가 전달되지 않으면, 요구사항의 테스트 데이터를 사용해 화면을 바로 검증할 수 있게 함.
+    final providedPos = widget.destinationPosition;
+    if (providedPos != null) {
+      _targetEntrance = widget.destination?.trim().isNotEmpty == true
+          ? widget.destination!.trim()
+          : "안내 중";
+      _destinationLatitude = providedPos.latitude;
+      _destinationLongitude = providedPos.longitude;
+      return;
+    }
+
+    final fallback = _testTargetFor(_transportType);
+    _targetEntrance = fallback.name;
+    _destinationLatitude = fallback.lat;
+    _destinationLongitude = fallback.lng;
+  }
+
+  ({String name, double lat, double lng}) _testTargetFor(TransportType type) {
+    switch (type) {
+      case TransportType.BUS:
+        return (name: _busTestName, lat: _busTestLat, lng: _busTestLng);
+      case TransportType.SUBWAY:
+        return (
+          name: _subwayTestName,
+          lat: _subwayTestLat,
+          lng: _subwayTestLng,
+        );
+      case TransportType.WALK:
+        return (name: _walkTestName, lat: _walkTestLat, lng: _walkTestLng);
+    }
+  }
+
+  void _setTransportTypeForTest(TransportType type) {
+    final target = _testTargetFor(type);
+    setState(() {
+      _transportType = type;
+      _targetEntrance = target.name;
+      _destinationLatitude = target.lat;
+      _destinationLongitude = target.lng;
+
+      final current = _currentPosition;
+      if (current != null) {
+        remainingDistance = Geolocator.distanceBetween(
+          current.latitude,
+          current.longitude,
+          target.lat,
+          target.lng,
+        );
+      }
+    });
+  }
+
+  /// (테스트) 우측 상단 TransportType 선택 메뉴.
+  ///
+  /// 선택 즉시 목적지(이름/좌표)를 샘플 데이터로 교체해 UI 변경을 확인할 수 있습니다.
+  Widget _buildTransportTypeSelector() {
+    final iconData = switch (_transportType) {
+      TransportType.BUS => Icons.directions_bus_filled_rounded,
+      TransportType.SUBWAY => Icons.subway_rounded,
+      TransportType.WALK => Icons.directions_walk_rounded,
+    };
+
+    return SizedBox(
+      width: 48,
+      height: 48,
+      child: Center(
+        child: PopupMenuButton<TransportType>(
+          tooltip: "TransportType 선택 (테스트)",
+          onSelected: _setTransportTypeForTest,
+          itemBuilder: (context) => const [
+            PopupMenuItem(value: TransportType.BUS, child: Text("BUS")),
+            PopupMenuItem(value: TransportType.SUBWAY, child: Text("SUBWAY")),
+            PopupMenuItem(value: TransportType.WALK, child: Text("WALK")),
+          ],
+          child: CircleAvatar(
+            backgroundColor: Colors.white24,
+            child: Icon(iconData, color: Colors.white),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 도보 목적지 도착 → 목적지 도착 화면으로 전환
+  void _goToDestinationArrived() async {
+    await _stopCamera();
+    if (!mounted) return;
+
+    final lat = _destinationLatitude;
+    final lng = _destinationLongitude;
+
+    final Position? destinationPosition = (lat != null && lng != null)
+        ? Position(
+            latitude: lat,
+            longitude: lng,
+            timestamp: DateTime.now(),
+            accuracy: 0,
+            altitude: 0,
+            altitudeAccuracy: 0,
+            heading: 0,
+            headingAccuracy: 0,
+            speed: 0,
+            speedAccuracy: 0,
+          )
+        : null;
+
+    Navigator.pushReplacementNamed(
+      context,
+      '/destination_arrived',
+      arguments: {
+        'destination': _targetEntrance.isEmpty ? "목적지" : _targetEntrance,
+        'destinationPosition': destinationPosition,
+      },
+    );
+  }
+
+  void _showBusStopArrivals() {
+    showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) {
+        final bottomPadding = MediaQuery.viewPaddingOf(context).bottom;
+        return Container(
+          decoration: AppDecorations.infoPanel,
+          padding: EdgeInsets.fromLTRB(20, 16, 20, 20 + bottomPadding),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 44,
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: Colors.grey[300],
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(_targetEntrance, style: AppTextStyles.title20Bold),
+              const SizedBox(height: 6),
+              const Text("가장 먼저 도착하는 버스(테스트)", style: AppTextStyles.muted13),
+              const SizedBox(height: 14),
+              _busArrivalRow(
+                busNumber: "241",
+                etaText: "2분 후 도착",
+                remainingStopsText: "1정류장 전",
+              ),
+              const SizedBox(height: 10),
+              _busArrivalRow(
+                busNumber: "502",
+                etaText: "5분 후 도착",
+                remainingStopsText: "3정류장 전",
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _busArrivalRow({
+    required String busNumber,
+    required String etaText,
+    required String remainingStopsText,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF4F8FF),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFD7E3FA)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFD7E3FA)),
+            ),
+            child: Text(
+              busNumber,
+              style: AppTextStyles.body15Bold.copyWith(
+                color: AppColors.primaryBlue,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(etaText, style: AppTextStyles.body15Bold),
+                const SizedBox(height: 4),
+                Text(remainingStopsText, style: AppTextStyles.muted13),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   /// 입구 진입 확인 다이얼로그 표시
   void _showEntranceConfirm() {
@@ -579,7 +1069,9 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
               controller: controller,
               decoration: InputDecoration(
                 hintText: "예: 역삼역 3번",
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
               autofocus: true,
             ),
@@ -599,7 +1091,9 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.primary,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
             ),
             child: const Text("확인", style: TextStyle(color: Colors.white)),
           ),
@@ -612,14 +1106,14 @@ class _OutdoorArScreenState extends State<OutdoorArScreen> with WidgetsBindingOb
   Future<void> _transitionToIndoor(String entranceName) async {
     await _stopCamera();
     if (!mounted) return;
-    
+
     Navigator.pushReplacementNamed(
-      context, 
-      '/loading_indoor', 
+      context,
+      '/loading_indoor',
       arguments: {
         'message': "$entranceName 진입 중...",
         'entranceName': entranceName,
-      }
+      },
     );
   }
 }
