@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
 
@@ -115,25 +114,11 @@ class RouteApiService {
         firstSuccessPayload ??= decoded;
         final data = decoded['data'];
         if (data is List && data.isNotEmpty) {
-          if (kDebugMode) {
-            debugPrint('[RouteApiService] realtime hit uri=$uri count=${data.length}');
-          }
           return decoded;
-        }
-
-        if (kDebugMode) {
-          final count = data is List ? data.length : -1;
-          debugPrint('[RouteApiService] realtime empty uri=$uri count=$count');
         }
       } on RouteApiException catch (error) {
         lastError = error;
-        if (kDebugMode) {
-          debugPrint('[RouteApiService] realtime error uri=$uri status=${error.statusCode} message=${error.message}');
-        }
-      } catch (error) {
-        if (kDebugMode) {
-          debugPrint('[RouteApiService] realtime unknown error uri=$uri error=$error');
-        }
+      } catch (_) {
       }
     }
 
