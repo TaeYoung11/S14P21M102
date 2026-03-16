@@ -145,19 +145,96 @@ class RouteListResponse {
   final List<RoutePathSummary> paths;
 
   factory RouteListResponse.fromJson(Map<String, dynamic> json) {
-    final pathsRaw = json['paths'];
+    // 백엔드 응답이 {paths:[...]} 또는 {transit:{paths:[...]}} 둘 다 올 수 있어 호환 처리한다.
+    dynamic pathsRaw = json['paths'];
+    if (pathsRaw is! List) {
+      final transit = json['transit'];
+      if (transit is Map) {
+        pathsRaw = transit['paths'];
+      }
+    }
+
+    final parsedPaths = pathsRaw is List
+        ? pathsRaw
+              .whereType<Map>()
+              .map(
+                (item) => RoutePathSummary.fromJson(item.cast<String, dynamic>()),
+              )
+              .toList()
+        : <RoutePathSummary>[];
+
+    if (parsedPaths.isNotEmpty) {
+      return RouteListResponse(paths: parsedPaths);
+    }
+
+    final walkingOnly = _buildWalkingOnlyPath(json['walking']);
+    if (walkingOnly != null) {
+      return RouteListResponse(paths: [walkingOnly]);
+    }
+
     return RouteListResponse(
-      paths: pathsRaw is List
-          ? pathsRaw
-                .whereType<Map>()
-                .map(
-                  (item) =>
-                      RoutePathSummary.fromJson(item.cast<String, dynamic>()),
-                )
-                .toList()
-          : const [],
+      paths: const [],
     );
   }
+}
+
+RoutePathSummary? _buildWalkingOnlyPath(dynamic walking) {
+  if (walking is! Map) {
+    return null;
+  }
+
+  final features = walking['features'];
+  if (features is! List || features.isEmpty) {
+    return null;
+  }
+
+  Map<String, dynamic>? summaryProps;
+  for (final feature in features) {
+    if (feature is! Map) {
+      continue;
+    }
+    final props = feature['properties'];
+    if (props is! Map) {
+      continue;
+    }
+
+    final propsMap = props.cast<String, dynamic>();
+    if (propsMap.containsKey('totalTime') || propsMap.containsKey('totalDistance')) {
+      summaryProps = propsMap;
+      break;
+    }
+  }
+
+  if (summaryProps == null) {
+    return null;
+  }
+
+  final totalDistance = _readInt(summaryProps['totalDistance']);
+  final totalTimeSec = _readInt(summaryProps['totalTime']);
+  final totalMinutes = totalTimeSec > 0 ? (totalTimeSec + 59) ~/ 60 : 0;
+
+  return RoutePathSummary(
+    pathIndex: -1,
+    pathType: 3,
+    totalTime: totalMinutes,
+    totalDistance: totalDistance.toDouble(),
+    totalFare: 0,
+    totalWalk: totalDistance,
+    busCount: 0,
+    subwayCount: 0,
+    firstStart: '출발지',
+    lastEnd: '목적지',
+    segments: [
+      RouteSegmentSummary(
+        trafficType: 3,
+        sectionTime: totalMinutes,
+        distance: totalDistance,
+        startName: '출발지',
+        endName: '목적지',
+        laneName: null,
+      ),
+    ],
+  );
 }
 
 /// 상세 API에서 제공하는 정류장/역 waypoint 정보.

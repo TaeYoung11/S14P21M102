@@ -38,6 +38,7 @@ String buildKakaoMapHtml({
       let locationFovLayer = null;
       let locationArrowLayer = null;
       let destinationOverlay = null;
+      let routePolyline = null;
       let mapInitRequested = false;
       window.__mapReady = false;
       window.__fovVisible = false;
@@ -423,6 +424,77 @@ String buildKakaoMapHtml({
           destinationOverlay.setPosition(position);
         }
       }
+
+      window.__drawRoute = function(rawPoints) {
+        try {
+          if (!map || !window.kakao || !kakao.maps) {
+            return;
+          }
+
+          let points = rawPoints;
+          if (typeof rawPoints === 'string') {
+            points = JSON.parse(rawPoints);
+          }
+
+          if (!Array.isArray(points) || points.length === 0) {
+            return;
+          }
+
+          const path = [];
+          const bounds = new kakao.maps.LatLngBounds();
+
+          points.forEach(function(item) {
+            const lat = Number(item && item.lat);
+            const lng = Number(item && item.lng);
+            if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+              return;
+            }
+            const position = createLatLng(lat, lng);
+            if (!position) {
+              return;
+            }
+            path.push(position);
+            bounds.extend(position);
+          });
+
+          if (path.length === 0) {
+            return;
+          }
+
+          if (routePolyline) {
+            routePolyline.setMap(null);
+          }
+
+          routePolyline = new kakao.maps.Polyline({
+            path: path,
+            strokeWeight: 6,
+            strokeColor: '#1F67D8',
+            strokeOpacity: 0.88,
+            strokeStyle: 'solid',
+            endArrow: true,
+          });
+          routePolyline.setMap(map);
+
+          const start = points[0];
+          const end = points[points.length - 1];
+          if (start) {
+            createOrMoveMarker(Number(start.lat), Number(start.lng));
+          }
+          if (end) {
+            createOrMoveDestinationMarker(Number(end.lat), Number(end.lng));
+          }
+
+          if (path.length === 1) {
+            map.setCenter(path[0]);
+          } else {
+            map.setBounds(bounds, 36, 36, 36, 36);
+          }
+        } catch (e) {
+          if (typeof MapError !== 'undefined') {
+            MapError.postMessage(String(e));
+          }
+        }
+      };
 
       function initMap() {
         try {
