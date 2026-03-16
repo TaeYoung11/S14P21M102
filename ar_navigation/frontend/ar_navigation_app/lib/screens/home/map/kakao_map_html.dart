@@ -12,6 +12,20 @@ String buildKakaoMapHtml({
     <script id="kakao-sdk" type="text/javascript" src="https://dapi.kakao.com/v2/maps/sdk.js?autoload=false&appkey=$kakaoApiKey&libraries=services,clusterer,drawing"></script>
     <style>
       html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; }
+
+      @keyframes mapRipple {
+        0% {
+          transform: translate(-50%, -50%) scale(0.85);
+          opacity: 0.52;
+        }
+        70% {
+          opacity: 0.16;
+        }
+        100% {
+          transform: translate(-50%, -50%) scale(2.35);
+          opacity: 0;
+        }
+      }
     </style>
   </head>
   <body>
@@ -19,9 +33,10 @@ String buildKakaoMapHtml({
     <script>
       let map = null;
       let locationOverlay = null;
-      // headingLayer: 회전하는 화살표/부채꼴 컨테이너, fovLayer: 표시 on/off 대상.
+      // headingLayer: 회전하는 화살표/부채꼴 컨테이너, fovLayer/arrowLayer: 표시 on/off 대상.
       let locationHeadingLayer = null;
       let locationFovLayer = null;
+      let locationArrowLayer = null;
       let destinationOverlay = null;
       let mapInitRequested = false;
       window.__mapReady = false;
@@ -259,6 +274,31 @@ String buildKakaoMapHtml({
           headingLayer.style.transform = 'translate(-50%, -50%) rotate(0deg)';
           headingLayer.style.transformOrigin = '50% 50%';
 
+          const rippleA = document.createElement('div');
+          rippleA.style.position = 'absolute';
+          rippleA.style.left = '50%';
+          rippleA.style.top = '50%';
+          rippleA.style.width = '14px';
+          rippleA.style.height = '14px';
+          rippleA.style.borderRadius = '50%';
+          rippleA.style.border = '2px solid rgba(26,115,232,0.45)';
+          rippleA.style.transform = 'translate(-50%, -50%)';
+          rippleA.style.animation = 'mapRipple 2200ms ease-out infinite';
+          marker.appendChild(rippleA);
+
+          const rippleB = document.createElement('div');
+          rippleB.style.position = 'absolute';
+          rippleB.style.left = '50%';
+          rippleB.style.top = '50%';
+          rippleB.style.width = '14px';
+          rippleB.style.height = '14px';
+          rippleB.style.borderRadius = '50%';
+          rippleB.style.border = '2px solid rgba(26,115,232,0.34)';
+          rippleB.style.transform = 'translate(-50%, -50%)';
+          rippleB.style.animation = 'mapRipple 2200ms ease-out infinite';
+          rippleB.style.animationDelay = '1100ms';
+          marker.appendChild(rippleB);
+
           // FOV는 회전 레이어 내부에 두어 heading 변화 시 함께 회전한다.
           const fan = document.createElement('div');
           fan.style.position = 'absolute';
@@ -284,6 +324,8 @@ String buildKakaoMapHtml({
           arrow.style.borderBottom = '20px solid #0A66E8';
           arrow.style.transform = 'translate(-50%, -116%)';
           arrow.style.filter = 'drop-shadow(0 2px 3px rgba(10,102,232,0.35))';
+          arrow.style.opacity = '1';
+          arrow.style.transition = 'opacity 160ms ease';
           headingLayer.appendChild(arrow);
           marker.appendChild(headingLayer);
 
@@ -302,6 +344,7 @@ String buildKakaoMapHtml({
 
           locationHeadingLayer = headingLayer;
           locationFovLayer = fan;
+          locationArrowLayer = arrow;
           locationOverlay = new kakao.maps.CustomOverlay({
             position: position,
             content: marker,
@@ -337,17 +380,19 @@ String buildKakaoMapHtml({
 
       window.__setFovVisible = function(visible) {
         try {
-          if (!locationFovLayer) {
+          if (!locationFovLayer || !locationArrowLayer) {
             return;
           }
           window.__fovVisible = !!visible;
-          // 모드 OFF 시에도 화살표는 유지하고 부채꼴만 숨긴다.
+          // 기본 상태: 화살표 ON / 부채꼴 OFF, 토글 상태: 화살표 OFF / 부채꼴 ON
           if (window.__fovVisible) {
             locationFovLayer.style.opacity = '1';
             locationFovLayer.style.transform = 'translate(-50%, -50%) scale(1)';
+            locationArrowLayer.style.opacity = '0';
           } else {
             locationFovLayer.style.opacity = '0';
             locationFovLayer.style.transform = 'translate(-50%, -50%) scale(0.86)';
+            locationArrowLayer.style.opacity = '1';
           }
         } catch (e) {
           if (typeof MapError !== 'undefined') {
