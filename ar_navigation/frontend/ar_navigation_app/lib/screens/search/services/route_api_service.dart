@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
 
@@ -74,6 +75,94 @@ class RouteApiService {
       start: start,
       destination: destination,
     );
+  }
+
+  /// 카카오 모빌리티 길찾기(차도) 경로의 polyline 점 목록을 조회한다.
+  ///
+  /// 반환 포맷: `[{lat: .., lng: ..}, ...]`
+  Future<List<Map<String, double>>> searchDrivingRoadPoints({
+    required RouteLocation start,
+    required RouteLocation destination,
+  }) async {
+    if (!start.hasCoordinates || !destination.hasCoordinates) {
+      return const [];
+    }
+
+    final restKey =
+        (dotenv.env['KAKAO_REST_API_KEY'] ?? dotenv.env['KAKAO_REST_KEY'] ?? '')
+            .trim();
+    if (restKey.isEmpty) {
+      return const [];
+    }
+
+    final uri = Uri.https('apis-navi.kakaomobility.com', '/v1/directions', {
+      'origin': '${start.lng},${start.lat}',
+      'destination': '${destination.lng},${destination.lat}',
+      'priority': 'RECOMMEND',
+      'road_details': 'false',
+    });
+
+    try {
+      final response = await _client.get(
+        uri,
+        headers: {'Authorization': 'KakaoAK $restKey'},
+      );
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return const [];
+      }
+
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is! Map<String, dynamic>) {
+        return const [];
+      }
+
+      final routes = decoded['routes'];
+      if (routes is! List || routes.isEmpty || routes.first is! Map) {
+        return const [];
+      }
+
+      final firstRoute = routes.first as Map;
+      final sections = firstRoute['sections'];
+      if (sections is! List) {
+        return const [];
+      }
+
+      final points = <Map<String, double>>[];
+      for (final section in sections) {
+        if (section is! Map) {
+          continue;
+        }
+        final roads = section['roads'];
+        if (roads is! List) {
+          continue;
+        }
+
+        for (final road in roads) {
+          if (road is! Map) {
+            continue;
+          }
+
+          final rawVertices = road['vertexes'] ?? road['vertices'];
+          if (rawVertices is! List || rawVertices.length < 2) {
+            continue;
+          }
+
+          for (var i = 0; i + 1 < rawVertices.length; i += 2) {
+            final lng = _readDoubleAny(rawVertices[i]);
+            final lat = _readDoubleAny(rawVertices[i + 1]);
+            if (lat == null || lng == null) {
+              continue;
+            }
+            points.add({'lat': lat, 'lng': lng});
+          }
+        }
+      }
+
+      return points;
+    } catch (_) {
+      return const [];
+    }
   }
 
   Future<Map<String, dynamic>> _requestRouteJson({
@@ -170,11 +259,18 @@ class RouteApiService {
   Future<List<Map<String, dynamic>>> searchBusArrival({
     required String stationId,
   }) async {
+    if (kDebugMode) {
+      debugPrint('[BUS-RT][API] request station_id=${stationId.trim()}');
+    }
     final decoded = await _requestRealtimeJson(
       endpointPath: '/realtime/bus/arrival',
       queryParameters: {'station_id': stationId.trim()},
     );
-    return _extractRecordList(decoded['data']);
+    final records = _extractRecordList(decoded['data']);
+    if (kDebugMode) {
+      debugPrint('[BUS-RT][API] response station_id=${stationId.trim()} records=${records.length}');
+    }
+    return records;
   }
 
   Future<Map<String, dynamic>> _requestRealtimeJson({
@@ -187,15 +283,19 @@ class RouteApiService {
     );
 
     RouteApiException? lastError;
-    Map<String, dynamic>? firstSuccessPayload;
+    Map<String, dynamic>? bestPayload;
+    var bestRecordCount = -1;
 
     for (final uri in uris) {
       try {
         final response = await _client.get(uri);
         final decoded = _decodeJson(response);
-        firstSuccessPayload ??= decoded;
-        final data = decoded['data'];
-        if (data is List && data.isNotEmpty) {
+        final recordCount = _countRealtimeRecords(decoded['data']);
+        if (recordCount > bestRecordCount) {
+          bestRecordCount = recordCount;
+          bestPayload = decoded;
+        }
+        if (recordCount > 0) {
           return decoded;
         }
       } on RouteApiException catch (error) {
@@ -204,8 +304,8 @@ class RouteApiService {
       }
     }
 
-    if (firstSuccessPayload != null) {
-      return firstSuccessPayload;
+    if (bestPayload != null) {
+      return bestPayload;
     }
 
     if (lastError != null) {
@@ -213,6 +313,19 @@ class RouteApiService {
     }
 
     throw const RouteApiException('실시간 API 호출에 실패했습니다.');
+  }
+
+  int _countRealtimeRecords(dynamic data) {
+    if (data == null) {
+      return 0;
+    }
+
+    final directListCount = _extractList(data).length;
+    if (directListCount > 0) {
+      return directListCount;
+    }
+
+    return _extractRecordList(data).length;
   }
 
   List<Uri> _buildRealtimeCandidateUris({
@@ -338,5 +451,15 @@ class RouteApiService {
     return trimmed.endsWith('/')
         ? trimmed.substring(0, trimmed.length - 1)
         : trimmed;
+  }
+
+  static double? _readDoubleAny(dynamic value) {
+    if (value is num) {
+      return value.toDouble();
+    }
+    if (value is String) {
+      return double.tryParse(value);
+    }
+    return null;
   }
 }

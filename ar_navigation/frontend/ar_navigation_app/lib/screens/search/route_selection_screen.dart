@@ -63,26 +63,56 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
   String? _routeErrorMessage;
   List<RoutePathSummary> _routes = const [];
   _SortMode _sortMode = _SortMode.none;
+  bool _isApplyingSort = false;
+  int _sortRevision = 0;
+  final ScrollController _routeListScrollController = ScrollController();
 
   List<RoutePathSummary> get _sortedRoutes {
     final list = List<RoutePathSummary>.from(_routes);
     switch (_sortMode) {
       case _SortMode.transfers:
         list.sort((a, b) => a.transferCount.compareTo(b.transferCount));
+        break;
       case _SortMode.time:
         list.sort((a, b) => a.totalTime.compareTo(b.totalTime));
+        break;
       case _SortMode.walk:
         list.sort((a, b) => a.totalWalk.compareTo(b.totalWalk));
+        break;
       case _SortMode.none:
         break;
     }
     return list;
   }
 
-  void _setSort(_SortMode mode) {
+  Future<void> _setSort(_SortMode mode) async {
+    if (_isApplyingSort || _isLoadingRoutes || _routes.isEmpty) {
+      return;
+    }
+    final nextMode = _sortMode == mode ? _SortMode.none : mode;
     setState(() {
-      _sortMode = _sortMode == mode ? _SortMode.none : mode;
+      _isApplyingSort = true;
     });
+
+    // 짧은 적용 상태를 보여 사용자에게 정렬 반응을 명확히 전달한다.
+    await Future<void>.delayed(const Duration(milliseconds: 240));
+    if (!mounted) {
+      return;
+    }
+
+    setState(() {
+      _sortMode = nextMode;
+      _isApplyingSort = false;
+      _sortRevision++;
+    });
+
+    if (_routeListScrollController.hasClients) {
+      await _routeListScrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      );
+    }
   }
 
   @override
@@ -106,6 +136,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
     }
     _startController.dispose();
     _destinationController.dispose();
+    _routeListScrollController.dispose();
     super.dispose();
   }
 
@@ -348,6 +379,9 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
       setState(() {
         _routes = filteredPaths;
         _isLoadingRoutes = false;
+        _sortMode = _SortMode.none;
+        _isApplyingSort = false;
+        _sortRevision++;
 
         if (_routes.isEmpty && response.paths.isNotEmpty) {
           _routeErrorMessage = '수도권 내에서 이동 가능한 경로가 없습니다.';
@@ -574,6 +608,27 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
       );
     }
 
+    if (_isApplyingSort) {
+      return Center(
+        key: ValueKey('route-sort-loading-$_sortRevision'),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(strokeWidth: 2.5),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              '정렬 적용 중...',
+              style: AppTextStyles.muted13,
+            ),
+          ],
+        ),
+      );
+    }
+
     if (_routeErrorMessage != null) {
       return Center(
         key: const ValueKey('route-error'),
@@ -601,13 +656,13 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
 
     final sorted = _sortedRoutes;
     return ListView.separated(
-      key: ValueKey('route-list-${_sortMode.index}'),
+      key: ValueKey('route-list-${_sortMode.name}-$_sortRevision'),
+      controller: _routeListScrollController,
       itemCount: sorted.length,
       separatorBuilder: (context, index) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
         final route = sorted[index];
         return DetailedRouteCard(
-          key: ValueKey('route-${route.pathIndex}-${_sortMode.index}-$index'),
           route: route,
           label: _buildRouteLabel(route, index),
           startLocation: _startLocation!,
@@ -740,32 +795,44 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
   }
 
   Widget _buildSortBar() {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          _SortChip(
-            label: '최소 환승',
-            icon: Icons.transfer_within_a_station_rounded,
-            selected: _sortMode == _SortMode.transfers,
-            onTap: () => _setSort(_SortMode.transfers),
+    return Column(
+      children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              _SortChip(
+                label: '최소 환승',
+                icon: Icons.transfer_within_a_station_rounded,
+                selected: _sortMode == _SortMode.transfers,
+                loading: _isApplyingSort,
+                onTap: () => _setSort(_SortMode.transfers),
+              ),
+              const SizedBox(width: 8),
+              _SortChip(
+                label: '최소 시간',
+                icon: Icons.access_time_rounded,
+                selected: _sortMode == _SortMode.time,
+                loading: _isApplyingSort,
+                onTap: () => _setSort(_SortMode.time),
+              ),
+              const SizedBox(width: 8),
+              _SortChip(
+                label: '최소 도보',
+                icon: Icons.directions_walk_rounded,
+                selected: _sortMode == _SortMode.walk,
+                loading: _isApplyingSort,
+                onTap: () => _setSort(_SortMode.walk),
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          _SortChip(
-            label: '최소 시간',
-            icon: Icons.access_time_rounded,
-            selected: _sortMode == _SortMode.time,
-            onTap: () => _setSort(_SortMode.time),
+        ),
+        if (_isApplyingSort)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: LinearProgressIndicator(minHeight: 2.5),
           ),
-          const SizedBox(width: 8),
-          _SortChip(
-            label: '최소 도보',
-            icon: Icons.directions_walk_rounded,
-            selected: _sortMode == _SortMode.walk,
-            onTap: () => _setSort(_SortMode.walk),
-          ),
-        ],
-      ),
+      ],
     );
   }
 
@@ -776,65 +843,72 @@ class _SortChip extends StatelessWidget {
     required this.label,
     required this.icon,
     required this.selected,
+    required this.loading,
     required this.onTap,
   });
 
   final String label;
   final IconData icon;
   final bool selected;
+  final bool loading;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.primaryBlue : Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: selected ? AppColors.primaryBlue : const Color(0xFFD0D0D0),
-          ),
-          boxShadow: selected
-              ? [
-                  BoxShadow(
-                    color: AppColors.primaryBlue.withAlpha(40),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
+    return AnimatedOpacity(
+      duration: const Duration(milliseconds: 140),
+      opacity: loading ? 0.7 : 1,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: loading ? null : onTap,
+          borderRadius: BorderRadius.circular(22),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            decoration: BoxDecoration(
+              color: selected ? AppColors.primaryBlue : Colors.white,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: selected
+                    ? AppColors.primaryBlue
+                    : const Color(0xFFD0D0D0),
+              ),
+              boxShadow: selected
+                  ? [
+                      BoxShadow(
+                        color: AppColors.primaryBlue.withAlpha(40),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3),
+                      ),
+                    ]
+                  : [],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (selected) ...[
+                  const Icon(Icons.check_rounded, size: 14, color: Colors.white),
+                  const SizedBox(width: 3),
+                ],
+                Icon(
+                  icon,
+                  size: 14,
+                  color: selected ? Colors.white : Colors.black54,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: selected ? Colors.white : Colors.black87,
                   ),
-                ]
-              : [],
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              icon,
-              size: 14,
-              color: selected ? Colors.white : Colors.black54,
+                ),
+              ],
             ),
-            const SizedBox(width: 4),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: selected ? Colors.white : Colors.black87,
-              ),
-            ),
-            const SizedBox(width: 6),
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              width: 6,
-              height: 6,
-              decoration: BoxDecoration(
-                color: selected ? Colors.white : Colors.transparent,
-                shape: BoxShape.circle,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

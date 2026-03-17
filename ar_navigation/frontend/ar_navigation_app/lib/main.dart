@@ -18,7 +18,7 @@ Future<void> main() async {
   const String hardcodedKakaoJsKey = '545a941948da1f771f0750a8d262b52b';
 
   String kakaoApiKey = '';
-  String kakaoBaseUrl = 'https://localhost:8080/';
+  String kakaoBaseUrl = 'https://localhost:8080/q';
 
   try {
     await dotenv.load(fileName: '.env');
@@ -87,4 +87,5 @@ class MyApp extends StatelessWidget {
           : const PermissionScreen(),
     );
   }
+  
 }

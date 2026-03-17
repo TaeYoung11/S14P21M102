@@ -73,8 +73,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
   bool _cameraPermissionDenied = false;
   bool _isInitializing = false;
   bool _isSettingCamera = false;
-  bool _isContinuousFocusSupported = true;
-  bool _isContinuousExposureSupported = true;
+
 
   // 나침반 관련 상태
   StreamSubscription<CompassEvent>? _compassSubscription;
@@ -128,8 +127,9 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
 
   /// 미니맵의 현재 위치 마커 방향(나침반) 동기화
   Future<void> _updateHeading() async {
-    if (!_isMapReady || _miniMapController == null || _headingDegrees == null)
+    if (!_isMapReady || _miniMapController == null || _headingDegrees == null) {
       return;
+    }
     _lastHeadingSent = _headingDegrees;
     await _miniMapController!.runJavaScript('updateHeading($_headingDegrees);');
   }
@@ -200,8 +200,9 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
   Future<void> _optimizeCameraSettings({bool force = false}) async {
     if (_cameraController == null ||
         !_cameraController!.value.isInitialized ||
-        _isSettingCamera)
+        _isSettingCamera) {
       return;
+    }
 
     _isSettingCamera = true;
     try {
@@ -385,8 +386,9 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
 
   /// 지도 위 현재 위치 마커 동기화
   Future<void> _updateMarkerPosition() async {
-    if (!_isMapReady || _miniMapController == null || _currentPosition == null)
+    if (!_isMapReady || _miniMapController == null || _currentPosition == null) {
       return;
+    }
     await _miniMapController!.runJavaScript(
       'updateLocation(${_currentPosition!.latitude}, ${_currentPosition!.longitude});',
     );
@@ -397,8 +399,9 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
 
   /// 카메라 설정 재보정
   Future<void> _refreshCamera() async {
-    if (_cameraController == null || !_cameraController!.value.isInitialized)
+    if (_cameraController == null || !_cameraController!.value.isInitialized) {
       return;
+    }
     await _optimizeCameraSettings(force: true);
   }
 
@@ -814,11 +817,11 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
   String get _nearTargetActionLabel {
     switch (_transportType) {
       case TransportType.SUBWAY:
-        return "${_targetShortText} 진입";
+        return "$_targetShortText 진입";
       case TransportType.BUS:
-        return "${_targetShortText} 도착";
+        return "$_targetShortText 도착";
       case TransportType.WALK:
-        return "${_targetShortText} 도착";
+        return "$_targetShortText 도착";
     }
   }
 

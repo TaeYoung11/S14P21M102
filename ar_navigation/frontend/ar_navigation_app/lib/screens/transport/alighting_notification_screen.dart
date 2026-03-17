@@ -57,7 +57,7 @@ class _AlightingNotificationScreenState
 
   /// 기기 진동 발생 로직
   Future<void> _triggerVibration() async {
-    if (await Vibration.hasVibrator() ?? false) {
+    if (await Vibration.hasVibrator() == true) {
       Vibration.vibrate(pattern: [500, 1000, 500, 1000]);
     }
   }

@@ -804,6 +804,93 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     });
   }
 
+  List<String> _buildBusStationIdCandidates(RouteSegmentDetail segment) {
+    final candidates = <String>[];
+    final seen = <String>{};
+
+    void addId(int? stationId) {
+      if (stationId == null) {
+        return;
+      }
+      final value = stationId.toString();
+      if (value.isEmpty || !seen.add(value)) {
+        return;
+      }
+      candidates.add(value);
+    }
+
+    addId(segment.stationId);
+
+    final normalizedStart = RouteRealtimeAdapter.normalizeStationName(
+      segment.startName,
+    );
+
+    for (final station in segment.stations) {
+      if (RouteRealtimeAdapter.normalizeStationName(station.name) ==
+          normalizedStart) {
+        addId(station.stationId);
+      }
+    }
+
+    for (final station in segment.stations) {
+      addId(station.stationId);
+    }
+
+    return candidates;
+  }
+
+  Future<RealtimePanelData> _resolveBusRealtimeData(
+    RouteSegmentDetail segment,
+  ) async {
+    final stationIdCandidates = _buildBusStationIdCandidates(segment);
+
+    if (kDebugMode) {
+      debugPrint(
+        '[BUS-RT] start lane=${segment.laneName} busId=${segment.busId} stationIds=${stationIdCandidates.join('|')}',
+      );
+    }
+
+    if (stationIdCandidates.isEmpty) {
+      if (kDebugMode) {
+        debugPrint(
+          '[BUS-RT] skip lane=${segment.laneName} reason=missing_station_id',
+        );
+      }
+      return const RealtimePanelData.empty();
+    }
+
+    for (final stationId in stationIdCandidates) {
+      final arrivals = await _routeApiService.searchBusArrival(
+        stationId: stationId,
+      );
+
+      final panel = RouteRealtimeAdapter.buildBus(
+        arrivals,
+        laneName: segment.laneName,
+      );
+
+      if (kDebugMode) {
+        final sample = arrivals.isNotEmpty
+            ? arrivals.first
+            : const <String, dynamic>{};
+        final routeNames = arrivals
+            .take(8)
+            .map((e) => (e['routeNm'] ?? e['routeNo'] ?? '').toString())
+            .where((e) => e.isNotEmpty)
+            .join('|');
+        debugPrint(
+          '[BUS-RT] lane=${segment.laneName} stationId=$stationId count=${arrivals.length} matched=${panel.headline.isNotEmpty} routes=$routeNames sampleKeys=${sample.keys.take(10).join(',')}',
+        );
+      }
+
+      if (panel.headline.isNotEmpty || panel.message != null) {
+        return panel;
+      }
+    }
+
+    return const RealtimePanelData.empty();
+  }
+
   Future<void> _loadRealtimeForSegment(
     int index,
     RouteSegmentDetail segment,
@@ -873,15 +960,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
           }
         }
       } else {
-        final stationId = segment.stationId?.toString();
-        if (stationId == null || stationId.isEmpty) {
-          data = const RealtimePanelData.empty();
-        } else {
-          final arrivals = await _routeApiService.searchBusArrival(
-            stationId: stationId,
-          );
-          data = RouteRealtimeAdapter.buildBus(arrivals, laneName: segment.laneName);
-        }
+        data = await _resolveBusRealtimeData(segment);
       }
 
       if (!mounted) {
@@ -892,6 +971,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
         _realtimePanels[index] = data;
       });
     } catch (_) {
+      if (kDebugMode) {
+        debugPrint(
+          '[BUS-RT] error lane=${segment.laneName} stationId=${segment.stationId} busId=${segment.busId}',
+        );
+      }
       if (!mounted) {
         return;
       }
@@ -1088,7 +1172,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
       return const SizedBox.shrink();
     }
 
-    return Container(
+    return SizedBox(
       width: double.infinity,
       height: double.infinity,
       child: _routeMapController == null
@@ -1280,41 +1364,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(
-            width: 34,
-            child: Column(
-              children: [
-                _buildConnector(
-                  visible: true,
-                  trafficType: segment.trafficType,
-                  height: 14,
-                  color: segmentColor,
-                ),
-                Container(
-                  width: 24,
-                  height: 24,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: segmentColor,
-                      width: 2,
-                    ),
-                  ),
-                  child: Icon(
-                    RouteColors.getIcon(segment.trafficType),
-                    size: 14,
-                    color: segmentColor,
-                  ),
-                ),
-                _buildConnector(
-                  visible: !isLast,
-                  trafficType: segment.trafficType,
-                  height: 28,
-                  color: segmentColor,
-                ),
-              ],
-            ),
+          _buildSegmentTimelineRail(
+            trafficType: segment.trafficType,
+            color: segmentColor,
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -1397,7 +1449,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                             Text(
                               isExpanded
                                   ? '상세 접기'
-                                  : (realtime?.expandLabel ?? '상세 정보 더보기'),
+                                  : '상세 정보 더보기',
                               style: AppTextStyles.body13Bold.copyWith(
                                 color: AppColors.primaryBlue,
                               ),
@@ -1420,6 +1472,70 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                   _buildMicroCopy(segment),
                 ],
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSegmentTimelineRail({
+    required int trafficType,
+    required Color color,
+  }) {
+    const railWidth = 34.0;
+    const iconSize = 24.0;
+    const iconTop = 14.0;
+    const connectorWidth = 3.0;
+
+    return SizedBox(
+      width: railWidth,
+      child: Stack(
+        children: [
+          Positioned(
+            left: (railWidth - connectorWidth) / 2,
+            top: 0,
+            width: connectorWidth,
+            height: iconTop,
+            child: _buildConnector(
+              visible: true,
+              trafficType: trafficType,
+              height: iconTop,
+              color: color,
+            ),
+          ),
+          Positioned(
+            left: (railWidth - iconSize) / 2,
+            top: iconTop,
+            width: iconSize,
+            height: iconSize,
+            child: Container(
+              width: iconSize,
+              height: iconSize,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: color,
+                  width: 2,
+                ),
+              ),
+              child: Icon(
+                RouteColors.getIcon(trafficType),
+                size: 14,
+                color: color,
+              ),
+            ),
+          ),
+          Positioned(
+            left: (railWidth - connectorWidth) / 2,
+            top: iconTop + iconSize,
+            right: (railWidth - connectorWidth) / 2,
+            bottom: 0,
+            child: _buildConnector(
+              visible: true,
+              trafficType: trafficType,
+              color: color,
             ),
           ),
         ],
@@ -1536,41 +1652,65 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   Widget _buildConnector({
     required bool visible,
     required int trafficType,
-    required double height,
+    double? height,
     Color? color,
   }) {
+    final resolvedHeight = height;
+
     if (!visible) {
-      return SizedBox(height: height);
+      if (resolvedHeight != null) {
+        return SizedBox(height: resolvedHeight);
+      }
+      return const SizedBox.expand();
     }
 
     if (trafficType == 3) {
-      return SizedBox(
-        height: height,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-          children: List.generate(
-            (height / 4).floor().clamp(2, 8),
-            (_) => Container(
-              width: 3,
-              height: 3,
-              decoration: const BoxDecoration(
-                shape: BoxShape.circle,
-                color: Color(0xFFBBC2CC),
+      Widget dottedConnector = LayoutBuilder(
+        builder: (context, constraints) {
+          final dynamicHeight = constraints.maxHeight.isFinite
+              ? constraints.maxHeight
+              : 0.0;
+          final effectiveHeight = resolvedHeight ?? dynamicHeight;
+          final dotCount = (effectiveHeight / 6).floor().clamp(2, 14);
+
+          return Column(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: List.generate(
+              dotCount,
+              (_) => Container(
+                width: 3,
+                height: 3,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Color(0xFFBBC2CC),
+                ),
               ),
             ),
-          ),
-        ),
+          );
+        },
       );
+
+      if (resolvedHeight != null) {
+        dottedConnector = SizedBox(height: resolvedHeight, child: dottedConnector);
+      }
+      return dottedConnector;
     }
 
-    return Container(
-      width: 3,
-      height: height,
-      decoration: BoxDecoration(
-        color: color ?? const Color(0xFFBBC2CC),
-        borderRadius: BorderRadius.circular(99),
+    final line = Center(
+      child: Container(
+        width: 3,
+        height: resolvedHeight ?? double.infinity,
+        decoration: BoxDecoration(
+          color: color ?? const Color(0xFFBBC2CC),
+          borderRadius: BorderRadius.circular(99),
+        ),
       ),
     );
+
+    if (resolvedHeight != null) {
+      return SizedBox(height: resolvedHeight, child: line);
+    }
+    return line;
   }
 
   String _buildArrivalText(int durationMinutes) {

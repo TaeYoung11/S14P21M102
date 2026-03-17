@@ -25,8 +25,7 @@ class _IndoorArScreenState extends State<IndoorArScreen>
   bool _cameraPermissionDenied = false;
   bool _isInitializing = false;
   bool _isSettingCamera = false;
-  bool _isContinuousFocusSupported = true;
-  bool _isContinuousExposureSupported = true;
+
   String? _currentSubTarget; // 현재 안내 중인 세부 목적지
   bool _isHandlingBack = false;
 
@@ -108,8 +107,9 @@ class _IndoorArScreenState extends State<IndoorArScreen>
   Future<void> _optimizeCameraSettings({bool force = false}) async {
     if (_cameraController == null ||
         !_cameraController!.value.isInitialized ||
-        _isSettingCamera)
+        _isSettingCamera) {
       return;
+    }
 
     _isSettingCamera = true;
     try {
@@ -154,8 +154,9 @@ class _IndoorArScreenState extends State<IndoorArScreen>
 
   /// 카메라 설정 재보정 (화면이 흐리거나 어두울 때 사용)
   Future<void> _refreshCamera() async {
-    if (_cameraController == null || !_cameraController!.value.isInitialized)
+    if (_cameraController == null || !_cameraController!.value.isInitialized) {
       return;
+    }
     await _optimizeCameraSettings(force: true);
   }
 
