@@ -9,6 +9,7 @@ use tokio::sync::Mutex;
 use serde::Deserialize;
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
+use actix_web_prom::PrometheusMetricsBuilder;
 
 mod services;
 mod api;
@@ -135,8 +136,14 @@ async fn main() -> std::io::Result<()> {
 
     let openapi = ApiDoc::openapi();
 
+    let prometheus = PrometheusMetricsBuilder::new("backend")
+        .endpoint("/metrics")
+        .build()
+        .unwrap();
+
     HttpServer::new(move || {
         App::new()
+            .wrap(prometheus.clone())
             .app_data(state.clone())
             .service(
                 SwaggerUi::new("/swagger-ui/{_:.*}")
