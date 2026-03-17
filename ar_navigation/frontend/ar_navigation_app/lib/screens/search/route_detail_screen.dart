@@ -36,12 +36,17 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   final RouteApiService _routeApiService = RouteApiService();
   final bool _supportsKakaoMap = !kIsWeb;
 
+  // 상세 응답/에러/로딩 상태
   RouteDetailResponse? _routeDetail;
   String? _errorMessage;
   bool _isLoading = true;
+
+  // 카카오 맵(WebView) 상태
   bool _isRouteMapReady = false;
   String _kakaoApiKey = '';
   WebViewController? _routeMapController;
+
+  // 실시간 정보 폴링 상태
   Timer? _realtimePollingTimer;
   bool _isRealtimeRefreshing = false;
   bool _walkingGeoJsonRequested = false;
@@ -83,6 +88,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   }
 
   Future<void> _initializeRouteMap() async {
+    // 로컬/원격 설정값이 http로 들어와도 WebView mixed-content 이슈를 줄이기 위해 https 우선 처리.
     final configuredBaseUrl =
         dotenv.env['KAKAO_BASE_URL'] ?? 'https://localhost:8080/';
     final baseUrl = configuredBaseUrl.startsWith('http://')
@@ -142,6 +148,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   }
 
   Future<void> _loadRouteDetail() async {
+    // 선택 정보가 없거나 좌표가 없으면 API 호출 전에 즉시 종료.
     final args = _args;
     if (args == null) {
       setState(() {
@@ -160,6 +167,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     }
 
     if (_isWalkingOnlyRoute(args.selectedRoute)) {
+      // 도보-only 경로는 목록 응답 데이터만으로 상세 모델을 구성해 즉시 렌더링.
       final walkingDetail = _buildWalkingOnlyDetail(args.selectedRoute);
       setState(() {
         _routeDetail = walkingDetail;
@@ -245,6 +253,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   }
 
   Future<void> _syncRouteMap() async {
+    // 지도 준비 전에는 스크립트 호출을 하지 않는다.
     if (!_isRouteMapReady || _routeMapController == null) {
       return;
     }

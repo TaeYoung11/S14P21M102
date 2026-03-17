@@ -396,6 +396,7 @@ class RouteApiService {
     required String endpointPath,
     required Map<String, String> queryParameters,
   }) async {
+    // 동일 endpoint를 여러 base-path 조합으로 호출하고, 레코드 수가 가장 많은 payload를 우선 사용.
     final uris = _buildRealtimeCandidateUris(
       endpointPath: endpointPath,
       queryParameters: queryParameters,
@@ -532,6 +533,7 @@ class RouteApiService {
   }
 
   List<Map<String, dynamic>> _extractRecordList(dynamic value) {
+    // 실시간 API는 중첩 키 구조가 자주 바뀌므로 재귀적으로 레코드 리스트를 탐색한다.
     if (value is List) {
       return value
           .whereType<Map>()

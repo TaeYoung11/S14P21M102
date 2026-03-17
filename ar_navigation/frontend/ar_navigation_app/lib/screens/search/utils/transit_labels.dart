@@ -1,4 +1,6 @@
+/// 교통수단 라벨/호선명/서비스 타입 표준화 유틸리티.
 class TransitLabels {
+  /// 카드 상단에 표시할 '수단 / 호선 / 서비스' 형태의 라벨을 구성한다.
   static String buildModeLabel(int trafficType, String? laneName) {
     final lane = (laneName ?? '').trim();
 
@@ -173,6 +175,7 @@ class TransitLabels {
     return '';
   }
 
+  /// 모드 라벨과 lane 이름이 사실상 동일하면 lane 텍스트 중복 노출을 생략한다.
   static bool shouldShowLaneName(String modeLabel, String? laneName) {
     final lane = (laneName ?? '').trim();
     if (lane.isEmpty) {

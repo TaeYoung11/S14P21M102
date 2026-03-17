@@ -22,6 +22,7 @@ import 'services/route_realtime_adapter.dart';
 import 'utils/route_colors.dart';
 import 'utils/transit_labels.dart';
 
+// 경로 목록 정렬 기준
 enum _SortMode { none, transfers, time, walk }
 
 class RouteSelectionScreen extends StatefulWidget {
@@ -71,6 +72,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
   List<RecentPlaceSearch> _recentPlaceSearches = const [];
 
   List<RoutePathSummary> get _sortedRoutes {
+    // 원본 순서를 보존하기 위해 복사본을 정렬한다.
     final list = List<RoutePathSummary>.from(_routes);
     switch (_sortMode) {
       case _SortMode.transfers:
@@ -133,6 +135,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
   }
 
   Future<void> _loadSearchAssistData() async {
+    // 최근 검색어는 UX 보조 정보라 화면 진입 시 비동기로 로드한다.
     final recentSearches = await AppSettingsStorage.getRecentPlaceSearches();
     if (!mounted) {
       return;
@@ -307,6 +310,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
     }
 
     final completer = Completer<List<Map<String, String?>>?>();
+    // 현재 검색 요청의 응답 목적지를 교체한다.
     _searchResultCompleter = completer;
 
     try {
