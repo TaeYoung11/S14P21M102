@@ -344,38 +344,8 @@ impl OdsayService {
         );
 
         let text = self.client.get(&url).send().await?.text().await?;
-        let mut json: serde_json::Value = serde_json::from_str(&text)
+        let json: serde_json::Value = serde_json::from_str(&text)
             .unwrap_or(serde_json::json!({"error": "파싱 실패"}));
-        let parts: Vec<&str> = map_object.split('@').collect();
-
-        if parts.len() == 2 {
-            let coords: Vec<&str> = parts[0].split(':').collect();
-            if coords.len() == 2 {
-                let base_x = coords[0].parse::<f64>().unwrap_or(0.0);
-                let base_y = coords[1].parse::<f64>().unwrap_or(0.0);
-
-                // graphPos 좌표 보정
-                if let Some(lanes) = json["result"]["lane"].as_array_mut() {
-                    for lane in lanes.iter_mut() {
-                        if let Some(sections) = lane["section"].as_array_mut() {
-                            for section in sections.iter_mut() {
-                                if let Some(positions) = section["graphPos"].as_array_mut() {
-                                    for pos in positions.iter_mut() {
-                                        if let (Some(x), Some(y)) = (
-                                            pos["x"].as_f64(),
-                                            pos["y"].as_f64(),
-                                        ) {
-                                            pos["x"] = serde_json::json!(base_x + x);
-                                            pos["y"] = serde_json::json!(base_y + y);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
 
         Ok(json)
     }
