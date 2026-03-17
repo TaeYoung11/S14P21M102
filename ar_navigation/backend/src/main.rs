@@ -21,6 +21,7 @@ pub struct AppState {
     pub congestion: services::congestion::CongestionService,
     pub cache:      services::cache::CacheService,
     pub seoul:      services::seoul::SeoulService,
+    pub gyeonggi: services::gyeonggi::GyeonggiService,
     pub is_navigating: Arc<AtomicUsize>,
     pub nav_sessions: Arc<Mutex<HashMap<String, Instant>>>,
 }
@@ -89,6 +90,7 @@ async fn main() -> std::io::Result<()> {
     let tmap_key   = env::var("TMAP_API_KEY").expect("TMAP_API_KEY가 설정되지 않았습니다");
     let kakao_key  = env::var("KAKAO_API_KEY").expect("KAKAO_API_KEY가 설정되지 않았습니다");
     let seoul_key  = env::var("SEOUL_API_KEY").expect("SEOUL_API_KEY가 설정되지 않았습니다");
+    let gyeonggi_key = env::var("GYEONGGI_API_KEY").expect("GYEONGGI_API_KEY가 설정되지 않았습니다");
     let ai_url     = env::var("AI_SERVER_URL").expect("AI_SERVER_URL이 설정되지 않았습니다");
     let valkey_url = env::var("VALKEY_URL").unwrap_or("redis://127.0.0.1:6379".to_string());
 
@@ -131,6 +133,7 @@ async fn main() -> std::io::Result<()> {
         congestion:    services::congestion::CongestionService::new(ai_url),
         cache:         services::cache::CacheService::new(&valkey_url),
         seoul:         services::seoul::SeoulService::new(seoul_key),
+        gyeonggi:      services::gyeonggi::GyeonggiService::new(gyeonggi_key),
         is_navigating: Arc::clone(&is_navigating),
         nav_sessions:  Arc::clone(&nav_sessions),
     });
