@@ -22,6 +22,9 @@ pub struct StationQuery {
 #[derive(Deserialize, ToSchema)]
 pub struct BusArrivalQuery {
     pub station_id: String,
+    pub route_id: Option<String>,
+    pub local_station_id: Option<String>,  
+    pub local_route_id: Option<String>,   
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -164,6 +167,7 @@ pub async fn get_arrival_info(
         (status = 503, description = "실시간 데이터 조회 실패"),
     )
 )]
+
 pub async fn get_bus_arrival(
     query: web::Query<BusArrivalQuery>,
     state: web::Data<AppState>,
@@ -178,14 +182,62 @@ pub async fn get_bus_arrival(
         }));
     }
 
+    // 1. ODSay 먼저 시도
     match state.odsay.get_bus_arrival(&query.station_id).await {
         Ok(data) => {
-            if let Ok(json) = serde_json::to_string(&data) {
-                let _ = state.cache.set_realtime(&cache_key, &json).await;
+            let has_realtime = data["result"]["real"]
+                .as_array()
+                .map(|a| !a.is_empty())
+                .unwrap_or(false);
+
+            if has_realtime {
+                if let Ok(json) = serde_json::to_string(&data) {
+                    let _ = state.cache.set_realtime(&cache_key, &json).await;
+                }
+                return HttpResponse::Ok().json(serde_json::json!({
+                    "source": "odsay",
+                    "data": data
+                }));
             }
+
+            // 2. ODSay 실시간 없으면 경기버스 시도
+            if let (Some(local_station), Some(local_route)) =
+                (&query.local_station_id, &query.local_route_id)
+            {
+
+                match state.gyeonggi.get_bus_arrival(local_station, local_route).await {
+                    Ok(Some(arrival)) => {
+                        if let Ok(json) = serde_json::to_string(&arrival) {
+                            let _ = state.cache.set_realtime(&cache_key, &json).await;
+                        }
+                        return HttpResponse::Ok().json(serde_json::json!({
+                            "source": "gyeonggi",
+                            "data": arrival
+                        }));
+                    }
+                    Ok(None) => {
+                        return HttpResponse::Ok().json(serde_json::json!({
+                            "source": "gyeonggi",
+                            "data": null,
+                            "message": "해당 정류소의 도착 정보가 없습니다."
+                        }));
+                    }
+                    Err(e) => {
+                        eprintln!("[Gyeonggi] 버스 도착 조회 실패: {}", e);
+                        return HttpResponse::Ok().json(serde_json::json!({
+                            "source": "gyeonggi",
+                            "data": null,
+                            "message": "경기버스 도착 정보 조회에 실패했습니다."
+                        }));
+                    }
+                }
+            }
+
+            // 3. local ID 없거나 둘 다 실패
             HttpResponse::Ok().json(serde_json::json!({
-                "source": "api",
-                "data": data
+                "source": "none",
+                "data": null,
+                "message": "실시간 버스 도착 정보가 없습니다."
             }))
         }
         Err(e) => {

@@ -72,6 +72,8 @@ pub struct SegmentDetail {
     pub end_exit_y: Option<f64>,
     pub station_id: Option<i64>,    // 지하철/버스 정류장 ID (실시간 조회용)
     pub bus_id: Option<i64>,
+    pub bus_local_id: Option<String>,      
+    pub local_station_id: Option<String>,  
     pub map_object: Option<String>,
 }
 
@@ -83,6 +85,7 @@ pub struct StationPoint {
     pub x: f64,
     pub y: f64,
     pub station_id: Option<i64>,
+    pub local_station_id: Option<String>,
 }
 
 pub struct OdsayService {
@@ -194,6 +197,16 @@ impl OdsayService {
                 None
             };
 
+            let bus_local_id = if traffic_type == 2 {
+                sp["lane"][0]["busLocalBlID"].as_str().map(|s| s.to_string())
+            } else {
+                None
+            };
+
+            let local_station_id = sp["startLocalStationID"]
+                .as_str()
+                .map(|s| s.to_string());
+
             let map_object = match traffic_type {
                 1 => {
                     let lane_id   = sp["lane"][0]["subwayCode"].as_i64().unwrap_or(0);
@@ -229,6 +242,7 @@ impl OdsayService {
                         .and_then(|s| s.parse::<f64>().ok())
                         .unwrap_or(0.0),
                     station_id: st["stationID"].as_i64(),
+                    local_station_id: st["localStationID"].as_str().map(|s| s.to_string()),  // ← 추가
                 })
                 .collect();
 
@@ -251,6 +265,8 @@ impl OdsayService {
                 end_exit_y: sp["endExitY"].as_f64(),
                 station_id: sp["startID"].as_i64(),
                 bus_id,
+                bus_local_id,       
+                local_station_id,
                 map_object,
             }
         }).collect();
