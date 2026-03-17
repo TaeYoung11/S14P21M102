@@ -71,6 +71,16 @@ class MyApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       navigatorKey: RouteManager.instance.navigatorKey,
+      builder: (context, child) {
+        // MediaQuery를 사용하여 앱 전체의 텍스트 크기를 일괄 조절합니다.
+        // 0.85를 더 작게 하려면 0.8, 더 크게 하려면 0.9 등으로 조절하세요. (기본값 1.0)
+        return MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: const TextScaler.linear(0.9)),
+          child: child!,
+        );
+      },
       onGenerateRoute: AppRouter.generateRoute,
       home: isPermissionApproved
           ? const MainHolder()

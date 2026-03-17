@@ -19,7 +19,7 @@ class RouteColors {
     '8호선': Color(0xFFE6186C),
     '9호선': Color(0xFFBDB092),
     '경의중앙선': Color(0xFF77C4A3),
-    '수인분당선': Color(0xFFF5A200),
+    '수인.분당선': Color(0xFFF5A200),
     '경춘선': Color(0xFF0C8E72),
     '공항철도': Color(0xFF0090D2),
     '신분당선': Color(0xFFD4003B),
