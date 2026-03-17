@@ -32,6 +32,11 @@ pub struct RouteDetailQuery {
     pub path_index: Option<usize>,
 }
 
+#[derive(Deserialize, ToSchema)]
+pub struct LaneQuery {
+    pub map_object: String,
+}
+
 // 응답 스키마 (Swagger 문서용)
 
 #[derive(Serialize, ToSchema)]
@@ -129,6 +134,7 @@ pub struct SegmentDetailSchema {
     pub station_id: Option<i64>,
     /// 버스 노선 ID (탑승 후 위치 추적용)
     pub bus_id: Option<i64>,
+    pub map_object: Option<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -381,5 +387,29 @@ pub async fn search_walking(
     match state.routes.search_walking_route(query.sy, query.sx, query.ey, query.ex).await {
         Ok(result) => HttpResponse::Ok().json(result),
         Err(e)     => HttpResponse::InternalServerError().body(format!("에러: {}", e)),
+    }
+}
+
+/// 노선 그래픽 데이터 조회 (실제 도로/철로 좌표)
+#[utoipa::path(
+    get,
+    path = "/api/route/lane",
+    tag = "경로",
+    params(
+        ("map_object" = String, Query, description = "경로 탐색 결과의 mapObject 값"),
+    ),
+    responses(
+        (status = 200, description = "노선 그래픽 좌표 데이터"),
+        (status = 500, description = "조회 실패"),
+    )
+)]
+pub async fn get_lane_graphic(
+    state: web::Data<AppState>,
+    query: web::Query<LaneQuery>,
+) -> HttpResponse {
+    match state.odsay.get_lane_graphic(&query.map_object).await {
+        Ok(result) => HttpResponse::Ok().json(result),
+        Err(e) => HttpResponse::InternalServerError()
+            .body(format!("노선 그래픽 조회 실패: {}", e)),
     }
 }
