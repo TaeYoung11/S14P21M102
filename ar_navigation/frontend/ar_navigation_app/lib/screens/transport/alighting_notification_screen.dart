@@ -4,18 +4,22 @@ import '../../app_settings.dart';
 import '../../css_style.dart';
 import '../../router.dart';
 import '../../route_flow/route_manager.dart';
+import '../../utils/vibration_util.dart';
+import '../ar/models/route_step.dart';
 import '../ar/models/transport_type.dart';
 
 /// 하차 알림 화면
 /// 목적지 도착 시 진동 알림과 함께 하차 여부를 확인합니다.
 class AlightingNotificationScreen extends StatefulWidget {
   final String destination; // 목적지 역 이름
-  final TransportType transportType; // 이동 수단(버스/지하철)
+  final TransportType transportType;
+  final RouteStep? routeStep; // 이동 수단(버스/지하철)
 
   const AlightingNotificationScreen({
     super.key,
     this.destination = "잠실역",
     this.transportType = TransportType.SUBWAY,
+    this.routeStep,
   });
 
   @override
@@ -51,14 +55,8 @@ class _AlightingNotificationScreenState
   Future<void> _checkVibrationAndTrigger() async {
     _isVibrationEnabled = await AppSettingsStorage.getVibrationEnabled();
     if (_isVibrationEnabled) {
-      await _triggerVibration();
-    }
-  }
-
-  /// 기기 진동 발생 로직
-  Future<void> _triggerVibration() async {
-    if (await Vibration.hasVibrator() == true) {
-      Vibration.vibrate(pattern: [500, 1000, 500, 1000]);
+      // 하차 알림 (강한 진동)
+      await VibrationUtil.notifyArrival();
     }
   }
 

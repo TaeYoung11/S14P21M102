@@ -4,6 +4,7 @@ import 'package:geolocator/geolocator.dart';
 import '../../app_settings.dart';
 import '../../css_style.dart';
 import '../../route_flow/route_manager.dart';
+import '../../utils/vibration_util.dart';
 
 /// 목적지 도착 화면(AR 화면과 독립).
 ///
@@ -28,6 +29,13 @@ class DestinationArrivedScreen extends StatefulWidget {
 
 class _DestinationArrivedScreenState extends State<DestinationArrivedScreen> {
   bool _isSavingFavorite = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // 최종 목적지 도착 알림 (강한 진동)
+    VibrationUtil.notifyArrival();
+  }
 
   Future<void> _addFavorite() async {
     // 즐겨찾기는 로컬 저장소(SharedPreferences)에 누적 저장하며, 동일 라벨+좌표는 중복 방지.

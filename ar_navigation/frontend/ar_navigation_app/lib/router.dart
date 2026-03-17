@@ -96,6 +96,7 @@ class AppRouter {
           builder: (_) => IndoorArScreen(
             entranceName: args?['entranceName'],
             mode: args?['mode'], // 모드 전달
+            routeStep: args?['routeStep'] as RouteStep?,
           ),
         );
 
@@ -123,6 +124,7 @@ class AppRouter {
               transportType: args.type,
               destination: args.title,
               destinationPosition: destinationPosition,
+              routeStep: args,
             ),
           );
         }
@@ -155,6 +157,7 @@ class AppRouter {
                   : TransportType.SUBWAY,
               destination: args['destination'] as String?,
               destinationPosition: destinationPosition,
+              routeStep: args['routeStep'] as RouteStep?,
             ),
           );
         }
@@ -212,6 +215,7 @@ class AppRouter {
                   ? transportTypeArg
                   : TransportType.SUBWAY,
               title: args['title'] as String? ?? '',
+              routeStep: args['routeStep'] as RouteStep?,
             ),
           );
         }
@@ -227,6 +231,7 @@ class AppRouter {
                   ? transportTypeArg
                   : TransportType.SUBWAY,
               title: args['title'] as String? ?? '',
+              routeStep: args['routeStep'] as RouteStep?,
             ),
           );
         }
@@ -242,6 +247,7 @@ class AppRouter {
                   ? transportTypeArg
                   : TransportType.SUBWAY,
               destination: args['destination'] as String? ?? '목적지',
+              routeStep: args['routeStep'] as RouteStep?,
             ),
           );
         }
