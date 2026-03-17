@@ -72,6 +72,7 @@ pub struct SegmentDetail {
     pub end_exit_y: Option<f64>,
     pub station_id: Option<i64>,    // 지하철/버스 정류장 ID (실시간 조회용)
     pub bus_id: Option<i64>,
+    pub map_object: Option<String>,
 }
 
 /// 경유 정류장/역 좌표 (AR waypoint)
@@ -180,7 +181,6 @@ impl OdsayService {
 
         let segments = sub_paths.iter().map(|sp| {
             let traffic_type = sp["trafficType"].as_i64().unwrap_or(3);
-
             let lane_name = match traffic_type {
                 1 => sp["lane"][0]["name"].as_str().map(|s| s.to_string()),
                 2 => sp["lane"][0]["busNo"].as_str().map(|s| s.to_string()),
@@ -192,6 +192,26 @@ impl OdsayService {
             } 
             else {
                 None
+            };
+
+            let map_object = match traffic_type {
+                1 => {
+                    let lane_id   = sp["lane"][0]["subwayCode"].as_i64().unwrap_or(0);
+                    let start_id  = sp["startID"].as_i64().unwrap_or(0);
+                    let end_id    = sp["endID"].as_i64().unwrap_or(0);
+                    let start_x   = sp["startX"].as_f64().unwrap_or(0.0);
+                    let start_y   = sp["startY"].as_f64().unwrap_or(0.0);
+                    Some(format!("{}:{}@{}:{}:{}:{}", start_x, start_y, traffic_type, lane_id, start_id, end_id))
+                }
+                2 => {
+                    let lane_id   = sp["lane"][0]["busID"].as_i64().unwrap_or(0);
+                    let start_id  = sp["startID"].as_i64().unwrap_or(0);
+                    let end_id    = sp["endID"].as_i64().unwrap_or(0);
+                    let start_x   = sp["startX"].as_f64().unwrap_or(0.0);
+                    let start_y   = sp["startY"].as_f64().unwrap_or(0.0);
+                    Some(format!("{}:{}@{}:{}:{}:{}", start_x, start_y, traffic_type, lane_id, start_id, end_id))
+                }
+                _ => None,
             };
 
             // 경유 정류장/역 파싱 (AR waypoint)
@@ -231,6 +251,7 @@ impl OdsayService {
                 end_exit_y: sp["endExitY"].as_f64(),
                 station_id: sp["startID"].as_i64(),
                 bus_id,
+                map_object,
             }
         }).collect();
 
@@ -295,4 +316,52 @@ impl OdsayService {
 
     }
 
+    pub async fn get_lane_graphic(
+        &self,
+        map_object: &str,
+    ) -> Result<serde_json::Value, reqwest::Error> {
+        let encoded_key = encode(&self.api_key).to_string();
+        let encoded_map = encode(map_object).to_string();
+        let url = format!(
+            "https://api.odsay.com/v1/api/loadLane?mapObject={}&apiKey={}",
+            encoded_map, encoded_key
+        );
+
+        let text = self.client.get(&url).send().await?.text().await?;
+        let mut json: serde_json::Value = serde_json::from_str(&text)
+            .unwrap_or(serde_json::json!({"error": "파싱 실패"}));
+        let parts: Vec<&str> = map_object.split('@').collect();
+
+        if parts.len() == 2 {
+            let coords: Vec<&str> = parts[0].split(':').collect();
+            if coords.len() == 2 {
+                let base_x = coords[0].parse::<f64>().unwrap_or(0.0);
+                let base_y = coords[1].parse::<f64>().unwrap_or(0.0);
+
+                // graphPos 좌표 보정
+                if let Some(lanes) = json["result"]["lane"].as_array_mut() {
+                    for lane in lanes.iter_mut() {
+                        if let Some(sections) = lane["section"].as_array_mut() {
+                            for section in sections.iter_mut() {
+                                if let Some(positions) = section["graphPos"].as_array_mut() {
+                                    for pos in positions.iter_mut() {
+                                        if let (Some(x), Some(y)) = (
+                                            pos["x"].as_f64(),
+                                            pos["y"].as_f64(),
+                                        ) {
+                                            pos["x"] = serde_json::json!(base_x + x);
+                                            pos["y"] = serde_json::json!(base_y + y);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Ok(json)
+    }
+    
 }

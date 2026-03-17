@@ -9,6 +9,7 @@ use tokio::sync::Mutex;
 use serde::Deserialize;
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
+use actix_web_prom::PrometheusMetricsBuilder;
 
 mod services;
 mod api;
@@ -54,6 +55,7 @@ struct NavigationStopRequest {
         api::realtime::get_bus_arrival,
         api::realtime::get_bus_location,
         api::fare::get_fare,
+        api::route::get_lane_graphic,
     ),
     components(
         schemas(
@@ -135,8 +137,14 @@ async fn main() -> std::io::Result<()> {
 
     let openapi = ApiDoc::openapi();
 
+    let prometheus = PrometheusMetricsBuilder::new("backend")
+        .endpoint("/metrics")
+        .build()
+        .unwrap();
+
     HttpServer::new(move || {
         App::new()
+            .wrap(prometheus.clone())
             .app_data(state.clone())
             .service(
                 SwaggerUi::new("/swagger-ui/{_:.*}")
@@ -155,6 +163,8 @@ async fn main() -> std::io::Result<()> {
             .route("/api/fare",               web::get().to(api::fare::get_fare))
             .route("/api/navigation/start",   web::post().to(navigation_start)) 
             .route("/api/navigation/stop",    web::post().to(navigation_stop))
+            .route("/api/route/lane", web::get().to(api::route::get_lane_graphic))
+            
     }).bind("0.0.0.0:8080")?.run().await
 }
 
