@@ -134,6 +134,8 @@ pub struct SegmentDetailSchema {
     pub station_id: Option<i64>,
     /// 버스 노선 ID (탑승 후 위치 추적용)
     pub bus_id: Option<i64>,
+    pub bus_local_id: Option<String>,      
+    pub local_station_id: Option<String>, 
     pub map_object: Option<String>,
 }
 
