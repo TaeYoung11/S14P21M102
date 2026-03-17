@@ -1,5 +1,6 @@
 import '../models/route_api_models.dart';
 
+/// 상세 카드에 붙일 실시간 요약 패널 데이터 모델.
 class RealtimePanelData {
   const RealtimePanelData({
     required this.headline,
@@ -30,6 +31,7 @@ class RealtimePanelData {
 }
 
 class RouteRealtimeAdapter {
+  /// 지하철 도착 API 응답을 화면용 문구(헤드라인/상세 목록)로 변환한다.
   static RealtimePanelData buildSubwayFromArrival(
     List<Map<String, dynamic>> records,
   ) {
@@ -67,6 +69,7 @@ class RouteRealtimeAdapter {
       }
     }
 
+    // 상위 3개 도착 정보를 패널 상세 항목으로 구성.
     final details = sorted.take(3).map((item) {
       final minutes = _secondsToMinutesCeil(_toInt(item['barvl_dt']));
       final stops = _estimateSubwayStopsAway(item, minutes);
@@ -198,6 +201,7 @@ class RouteRealtimeAdapter {
       return const RealtimePanelData.empty();
     }
 
+    // 다양한 백엔드 포맷을 공통 snapshot으로 평탄화한다.
     final normalized = filteredRecords
         .expand((raw) => _buildBusSnapshotsFromRecord(raw, fallbackLaneName: laneName))
         .where((item) => item.remainMinutes > 0 || item.stationsLeft > 0)

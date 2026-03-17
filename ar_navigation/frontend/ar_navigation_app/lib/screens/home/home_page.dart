@@ -11,6 +11,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
+import '../../app_settings.dart';
 import '../../css_style.dart';
 import 'map/kakao_map_html.dart';
 import 'utils/address_formatter.dart';
@@ -42,7 +43,7 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage>
-  with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin {
   // WebView + GPS + 역지오코딩 조합으로 현재 위치와 주변 장소명을 표시한다.
   WebViewController? _webViewController;
   bool _isMapReady = false;
@@ -66,6 +67,7 @@ class _HomePageState extends State<HomePage>
   bool _isFovMode = false;
   late final String _kakaoApiKey;
   final bool _supportsKakaoMap = !kIsWeb;
+  List<RecentPlaceSearch> _recentPlaceSearches = const [];
 
   static const double _fallbackLat = 37.499907;
   static const double _fallbackLng = 127.030719;
@@ -83,7 +85,18 @@ class _HomePageState extends State<HomePage>
     if (_supportsKakaoMap && _kakaoApiKey.isNotEmpty) {
       _initializeWebMap();
     }
+    _loadSearchAssistData();
     _updateCurrentLocation();
+  }
+
+  Future<void> _loadSearchAssistData() async {
+    final recentSearches = await AppSettingsStorage.getRecentPlaceSearches();
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _recentPlaceSearches = recentSearches;
+    });
   }
 
   @override
@@ -420,6 +433,7 @@ class _HomePageState extends State<HomePage>
       ),
     ).then((_) {
       widget.onShowBottomNav?.call(true);
+      _loadSearchAssistData();
     });
   }
 
@@ -565,14 +579,19 @@ class _HomePageState extends State<HomePage>
       }
 
       // 후보가 1개면 자동 선택, 여러 개면 사용자가 직접 선택.
-      Map<String, String?>? selected;
+      PlaceSelectionResult? selected;
       if (candidates.length == 1) {
-        selected = candidates.first;
+        selected = PlaceSelectionResult(
+          candidate: candidates.first,
+          action: PlaceSelectionAction.select,
+        );
       } else {
         selected = await showPlaceSelectionSheet(
           context: context,
           target: target,
           candidates: candidates,
+          userLatitude: _currentPosition?.latitude,
+          userLongitude: _currentPosition?.longitude,
         );
       }
 
@@ -580,7 +599,7 @@ class _HomePageState extends State<HomePage>
         return;
       }
 
-      final picked = selected;
+      final picked = selected.candidate;
 
       final selectedName = picked['name'];
       if (selectedName == null || selectedName.trim().isEmpty) {
@@ -625,6 +644,10 @@ class _HomePageState extends State<HomePage>
         if (_destinationPosition != null) {
           await _moveToPosition(_destinationPosition!);
         }
+
+        if (selected.action == PlaceSelectionAction.route) {
+          _openRouteSelection();
+        }
       }
     } catch (_) {
       // Ignore malformed map payload.
@@ -637,17 +660,35 @@ class _HomePageState extends State<HomePage>
       return;
     }
 
-    final keyword = await showPlaceKeywordDialog(
+    final result = await showPlaceKeywordDialog(
       context: context,
       title: isStart ? '출발지 검색' : '도착지 검색',
       hint: isStart ? '예: 강남역, 삼성역' : '예: 멀티캠퍼스, 코엑스',
+      target: isStart ? 'start' : 'destination',
+      recentSearches: _recentPlaceSearches,
     );
+
     if (!mounted) {
       return;
     }
-    if (keyword == null || keyword.trim().isEmpty) {
+
+    if (result == null) {
       return;
     }
+
+    final keyword = result.keyword;
+    if (keyword.trim().isEmpty) {
+      return;
+    }
+
+    await AppSettingsStorage.addRecentPlaceSearch(
+      RecentPlaceSearch(
+        keyword: keyword.trim(),
+        target: isStart ? 'start' : 'destination',
+        searchedAtMs: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+    _loadSearchAssistData();
 
     // JSON 문자열로 감싸 JS 함수 호출 시 따옴표/공백 이슈를 방지.
     final encodedKeyword = jsonEncode(keyword.trim());
@@ -671,9 +712,9 @@ class _HomePageState extends State<HomePage>
       if (!mounted) {
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('먼저 도착지를 선택해 주세요.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('먼저 도착지를 선택해 주세요.')));
       return;
     }
 

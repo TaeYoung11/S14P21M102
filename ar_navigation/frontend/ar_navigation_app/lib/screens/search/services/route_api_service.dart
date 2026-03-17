@@ -37,6 +37,17 @@ class RouteApiService {
   final String _apiBaseUrl;
   final String _realtimeBaseUrl;
 
+  // 버스 실시간 API는 일일 쿼터가 낮아 프론트에서 강하게 호출을 제한한다.
+  static const Duration _busArrivalCacheTtl = Duration(seconds: 75);
+  static const Duration _busArrivalEmptyCacheTtl = Duration(seconds: 25);
+  static const Duration _busArrivalMinCallInterval = Duration(seconds: 15);
+  static const int _dailyBusRequestCap = 900;
+  static final Map<String, _BusArrivalCacheEntry> _busArrivalCache = {};
+  static final Map<String, Future<List<Map<String, dynamic>>>>
+      _inFlightBusArrivalRequests = {};
+  static int _busRequestCountToday = 0;
+  static String _busRequestDayKey = _dayKey(DateTime.now());
+
   /// 좌표 기반 경로 추천 목록을 조회한다.
   Future<RouteListResponse> searchRoutes({
     required RouteLocation start,
@@ -75,6 +86,32 @@ class RouteApiService {
       start: start,
       destination: destination,
     );
+  }
+
+  /// ODSay 노선 그래픽 좌표(도로/철로 shape points)를 조회한다.
+  Future<Map<String, dynamic>> searchLaneGraphic({
+    required String mapObject,
+  }) async {
+    final trimmed = mapObject.trim();
+    if (trimmed.isEmpty) {
+      return const {};
+    }
+
+    final uris = _buildLaneCandidateUris(mapObject: trimmed);
+    RouteApiException? lastError;
+    for (final uri in uris) {
+      try {
+        final response = await _client.get(uri);
+        return _decodeJson(response);
+      } on RouteApiException catch (error) {
+        lastError = error;
+      } catch (_) {}
+    }
+
+    if (lastError != null) {
+      throw lastError;
+    }
+    throw const RouteApiException('노선 그래픽 API 호출에 실패했습니다.');
   }
 
   /// 카카오 모빌리티 길찾기(차도) 경로의 polyline 점 목록을 조회한다.
@@ -259,24 +296,107 @@ class RouteApiService {
   Future<List<Map<String, dynamic>>> searchBusArrival({
     required String stationId,
   }) async {
-    if (kDebugMode) {
-      debugPrint('[BUS-RT][API] request station_id=${stationId.trim()}');
+    final stationKey = stationId.trim();
+    if (stationKey.isEmpty) {
+      return const [];
     }
-    final decoded = await _requestRealtimeJson(
-      endpointPath: '/realtime/bus/arrival',
-      queryParameters: {'station_id': stationId.trim()},
-    );
-    final records = _extractRecordList(decoded['data']);
-    if (kDebugMode) {
-      debugPrint('[BUS-RT][API] response station_id=${stationId.trim()} records=${records.length}');
+
+    _resetBusDailyCounterIfNeeded();
+    final now = DateTime.now();
+
+    final cached = _busArrivalCache[stationKey];
+    if (cached != null && now.isBefore(cached.expiresAt)) {
+      return cached.data;
     }
-    return records;
+
+    final inFlight = _inFlightBusArrivalRequests[stationKey];
+    if (inFlight != null) {
+      return inFlight;
+    }
+
+    if (cached != null &&
+        now.difference(cached.fetchedAt) < _busArrivalMinCallInterval) {
+      return cached.data;
+    }
+
+    if (_busRequestCountToday >= _dailyBusRequestCap) {
+      if (kDebugMode) {
+        debugPrint('[BUS-RT][API] skip (daily cap) station_id=$stationKey');
+      }
+      return cached?.data ?? const [];
+    }
+
+    final request = _fetchAndCacheBusArrival(stationKey);
+    _inFlightBusArrivalRequests[stationKey] = request;
+    try {
+      return await request;
+    } finally {
+      _inFlightBusArrivalRequests.remove(stationKey);
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> _fetchAndCacheBusArrival(
+    String stationKey,
+  ) async {
+    _busRequestCountToday += 1;
+    if (kDebugMode) {
+      debugPrint(
+        '[BUS-RT][API] request station_id=$stationKey dayCount=$_busRequestCountToday',
+      );
+    }
+
+    List<Map<String, dynamic>> records = const [];
+    try {
+      final decoded = await _requestRealtimeJson(
+        endpointPath: '/realtime/bus/arrival',
+        queryParameters: {'station_id': stationKey},
+      );
+      records = _extractRecordList(decoded['data']);
+      return records;
+    } catch (_) {
+      rethrow;
+    } finally {
+      final now = DateTime.now();
+      final ttl = records.isEmpty
+          ? _busArrivalEmptyCacheTtl
+          : _busArrivalCacheTtl;
+      _busArrivalCache[stationKey] = _BusArrivalCacheEntry(
+        data: records,
+        fetchedAt: now,
+        expiresAt: now.add(ttl),
+      );
+
+      if (kDebugMode) {
+        debugPrint(
+          '[BUS-RT][API] response station_id=$stationKey records=${records.length}',
+        );
+      }
+    }
+  }
+
+  static void _resetBusDailyCounterIfNeeded() {
+    final today = _dayKey(DateTime.now());
+    if (_busRequestDayKey == today) {
+      return;
+    }
+    _busRequestDayKey = today;
+    _busRequestCountToday = 0;
+    _busArrivalCache.clear();
+    _inFlightBusArrivalRequests.clear();
+  }
+
+  static String _dayKey(DateTime date) {
+    final y = date.year.toString().padLeft(4, '0');
+    final m = date.month.toString().padLeft(2, '0');
+    final d = date.day.toString().padLeft(2, '0');
+    return '$y$m$d';
   }
 
   Future<Map<String, dynamic>> _requestRealtimeJson({
     required String endpointPath,
     required Map<String, String> queryParameters,
   }) async {
+    // 동일 endpoint를 여러 base-path 조합으로 호출하고, 레코드 수가 가장 많은 payload를 우선 사용.
     final uris = _buildRealtimeCandidateUris(
       endpointPath: endpointPath,
       queryParameters: queryParameters,
@@ -352,6 +472,27 @@ class RouteApiService {
         .toList();
   }
 
+  List<Uri> _buildLaneCandidateUris({required String mapObject}) {
+    final base = _apiBaseUrl;
+    final endpoints = <String>{};
+    const endpointPath = '/route/lane';
+
+    if (base.endsWith('/api')) {
+      endpoints.add('$base$endpointPath');
+      endpoints.add('$base/api$endpointPath');
+    } else {
+      endpoints.add('$base/api$endpointPath');
+      endpoints.add('$base$endpointPath');
+    }
+
+    return endpoints
+        .map(
+          (raw) =>
+              Uri.parse(raw).replace(queryParameters: {'map_object': mapObject}),
+        )
+        .toList();
+  }
+
   Map<String, dynamic> _decodeJson(http.Response response) {
     final body = utf8.decode(response.bodyBytes);
     // 서버 에러 메시지를 가능한 한 그대로 UI까지 전달한다.
@@ -392,6 +533,7 @@ class RouteApiService {
   }
 
   List<Map<String, dynamic>> _extractRecordList(dynamic value) {
+    // 실시간 API는 중첩 키 구조가 자주 바뀌므로 재귀적으로 레코드 리스트를 탐색한다.
     if (value is List) {
       return value
           .whereType<Map>()
@@ -462,4 +604,16 @@ class RouteApiService {
     }
     return null;
   }
+}
+
+class _BusArrivalCacheEntry {
+  const _BusArrivalCacheEntry({
+    required this.data,
+    required this.fetchedAt,
+    required this.expiresAt,
+  });
+
+  final List<Map<String, dynamic>> data;
+  final DateTime fetchedAt;
+  final DateTime expiresAt;
 }
