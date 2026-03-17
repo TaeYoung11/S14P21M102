@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'transit_labels.dart';
+
 class RouteColors {
   // 기본 색상
   static const Color walkColor = Color(0xFFAAAAAA);
@@ -52,6 +54,30 @@ class RouteColors {
   /// 버스 정보를 기반으로 색상 추출
   static Color getBusColor(String? typeOrName) {
     if (typeOrName == null || typeOrName.isEmpty) return defaultBusColor;
+
+    final serviceType = TransitLabels.extractServiceType(2, typeOrName);
+    switch (serviceType) {
+      case '공항':
+        return const Color(0xFF00a0e9);
+      case '심야':
+        return const Color(0xFF3d5bab);
+      case '마을':
+      case '지선':
+        return const Color(0xFF53b332);
+      case '순환':
+        return const Color(0xFFf2b70a);
+      case '광역':
+      case '직행':
+      case '급행':
+      case 'BRT':
+        return const Color(0xFFe60012);
+      case '간선':
+      case '좌석':
+      case '리무진':
+        return const Color(0xFF0068b7);
+      case '시외':
+        return const Color(0xFFa800ff);
+    }
     
     // 단순 문자열 치환 전략: 이름이나 타입에 특정 키워드가 들어가면 해당 컬러 매핑 
     // 우선순위가 높은 광역/급행을 먼저 검사
@@ -101,9 +127,15 @@ class RouteColors {
     switch (trafficType) {
       case 1: // 지하철
         if (laneName == null || laneName.isEmpty) return defaultSubwayColor;
+
+        final extractedLineName = TransitLabels.extractSubwayLineName(laneName);
+        if (extractedLineName.isNotEmpty &&
+            _subwayColors.containsKey(extractedLineName)) {
+          return _subwayColors[extractedLineName]!;
+        }
         
         // 정규화된 이름으로 매핑 검색
-        final normalized = laneName.replaceAll('수도권 전철 ', '').replaceAll('서울 지하철 ', '').replaceAll('도시철도 ', '').trim();
+        final normalized = laneName.replaceAll('수도권 전철 ', '').replaceAll('서울 지하철 ', '').replaceAll('도시철도 ', '').replaceAll('.', '').trim();
         
         // Exact match
         if (_subwayColors.containsKey(normalized)) {

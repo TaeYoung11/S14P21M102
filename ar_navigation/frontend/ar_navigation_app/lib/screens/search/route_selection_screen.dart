@@ -18,6 +18,9 @@ import 'models/route_api_models.dart';
 import 'services/route_api_service.dart';
 import 'services/route_realtime_adapter.dart';
 import 'utils/route_colors.dart';
+import 'utils/transit_labels.dart';
+
+enum _SortMode { none, transfers, time, walk }
 
 class RouteSelectionScreen extends StatefulWidget {
   const RouteSelectionScreen({
@@ -59,6 +62,28 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
   bool _isLoadingRoutes = false;
   String? _routeErrorMessage;
   List<RoutePathSummary> _routes = const [];
+  _SortMode _sortMode = _SortMode.none;
+
+  List<RoutePathSummary> get _sortedRoutes {
+    final list = List<RoutePathSummary>.from(_routes);
+    switch (_sortMode) {
+      case _SortMode.transfers:
+        list.sort((a, b) => a.transferCount.compareTo(b.transferCount));
+      case _SortMode.time:
+        list.sort((a, b) => a.totalTime.compareTo(b.totalTime));
+      case _SortMode.walk:
+        list.sort((a, b) => a.totalWalk.compareTo(b.totalWalk));
+      case _SortMode.none:
+        break;
+    }
+    return list;
+  }
+
+  void _setSort(_SortMode mode) {
+    setState(() {
+      _sortMode = _sortMode == mode ? _SortMode.none : mode;
+    });
+  }
 
   @override
   void initState() {
@@ -422,8 +447,8 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
   }
 
   String _buildRouteLabel(RoutePathSummary route, int index) {
-    // 첫 번째 경로는 백엔드 정렬 우선순위를 사용자 친화 라벨로 노출한다.
-    if (index == 0) {
+    // 정렬 중일 때는 정렬 기준을 라벨로 노출한다.
+    if (index == 0 && _sortMode == _SortMode.none) {
       return '혼잡도 추천';
     }
     switch (route.pathType) {
@@ -452,11 +477,11 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
         children: [
           SafeArea(
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
               child: Column(
                 children: [
-                  _buildLocationFields(),
-                  const SizedBox(height: 12),
+                  _buildCompactLocationBar(),
+                  const SizedBox(height: 10),
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton(
@@ -464,9 +489,9 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.primary,
                         foregroundColor: Colors.white,
-                        minimumSize: const Size.fromHeight(52),
+                        minimumSize: const Size.fromHeight(44),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(12),
                         ),
                       ),
                       child: Text(
@@ -475,6 +500,8 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
                       ),
                     ),
                   ),
+                  if (_showRouteList && _routes.isNotEmpty) ...
+                    [const SizedBox(height: 10), _buildSortBar()],
                   const SizedBox(height: 8),
                   Align(
                     alignment: Alignment.centerRight,
@@ -484,6 +511,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
                         setState(() {
                           _showRouteList = false;
                           _routes = const [];
+                          _sortMode = _SortMode.none;
                         });
                         BackgroundNavigationService.stop();
                       },
@@ -571,13 +599,15 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
       );
     }
 
+    final sorted = _sortedRoutes;
     return ListView.separated(
-      key: const ValueKey('route-list'),
-      itemCount: _routes.length,
+      key: ValueKey('route-list-${_sortMode.index}'),
+      itemCount: sorted.length,
       separatorBuilder: (context, index) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
-        final route = _routes[index];
+        final route = sorted[index];
         return DetailedRouteCard(
+          key: ValueKey('route-${route.pathIndex}-${_sortMode.index}-$index'),
           route: route,
           label: _buildRouteLabel(route, index),
           startLocation: _startLocation!,
@@ -587,152 +617,224 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
     );
   }
 
-  Widget _buildLocationFields() {
-    final startValue = _startController.text.trim().isEmpty
-        ? '출발지를 검색하세요'
+  Widget _buildCompactLocationBar() {
+    final startText = _startController.text.trim().isEmpty
+        ? '출발지 검색'
         : _startController.text.trim();
-    final destinationValue = _destinationController.text.trim().isEmpty
-        ? '목적지를 검색하세요'
+    final destText = _destinationController.text.trim().isEmpty
+        ? '목적지 검색'
         : _destinationController.text.trim();
+    final hasStart = _startController.text.trim().isNotEmpty;
+    final hasDest = _destinationController.text.trim().isNotEmpty;
 
     return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: AppDecorations.card(),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              const SizedBox(
-                width: 52,
-                child: Text('출발지', style: AppTextStyles.body13Bold),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _RouteSearchBar(
-                  value: startValue,
-                  onTap: () => _onSearchPlacePressed(isStart: true),
-                ),
-              ),
-            ],
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withAlpha(18),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              const SizedBox(
-                width: 52,
-                child: Text('목적지', style: AppTextStyles.body13Bold),
+        ],
+      ),
+      child: Row(
+        children: [
+          // Start section
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _onSearchPlacePressed(isStart: true),
+              child: Row(
+                children: [
+                  Container(
+                    width: 10,
+                    height: 10,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFF34A853),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      startText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: hasStart ? Colors.black87 : const Color(0xFF9E9E9E),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _RouteSearchBar(
-                  value: destinationValue,
-                  onTap: () => _onSearchPlacePressed(isStart: false),
-                ),
+            ),
+          ),
+          // Arrow divider
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Icon(
+              Icons.arrow_forward_rounded,
+              size: 16,
+              color: Colors.black38,
+            ),
+          ),
+          // Destination section
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _onSearchPlacePressed(isStart: false),
+              child: Row(
+                children: [
+                  Container(
+                    width: 10,
+                    height: 10,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFEA4335),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      destText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: hasDest ? Colors.black87 : const Color(0xFF9E9E9E),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
+          ),
+          // Clear button (shown when either field is set)
+          if (hasStart || hasDest)
+            GestureDetector(
+              onTap: () {
+                setState(() {
+                  _startController.clear();
+                  _destinationController.clear();
+                  _startLocation = null;
+                  _destinationLocation = null;
+                  _showRouteList = false;
+                  _routes = const [];
+                  _sortMode = _SortMode.none;
+                });
+              },
+              child: const Padding(
+                padding: EdgeInsets.only(left: 6),
+                child: Icon(Icons.close_rounded, size: 18, color: Colors.black45),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSortBar() {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          _SortChip(
+            label: '최소 환승',
+            icon: Icons.transfer_within_a_station_rounded,
+            selected: _sortMode == _SortMode.transfers,
+            onTap: () => _setSort(_SortMode.transfers),
+          ),
+          const SizedBox(width: 8),
+          _SortChip(
+            label: '최소 시간',
+            icon: Icons.access_time_rounded,
+            selected: _sortMode == _SortMode.time,
+            onTap: () => _setSort(_SortMode.time),
+          ),
+          const SizedBox(width: 8),
+          _SortChip(
+            label: '최소 도보',
+            icon: Icons.directions_walk_rounded,
+            selected: _sortMode == _SortMode.walk,
+            onTap: () => _setSort(_SortMode.walk),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildRealtimeHeadlineList(RealtimePanelData realtime) {
-    if (realtime.minutes != null || realtime.stops != null) {
-      return RichText(
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        text: TextSpan(
-          style: AppTextStyles.body13Bold.copyWith(color: Colors.black87),
-          children: [
-            if (realtime.minutes != null)
-              TextSpan(
-                text: '${realtime.minutes}분',
-                style: const TextStyle(color: Color(0xFFD64545)),
-              ),
-            if (realtime.minutes != null && realtime.stops != null)
-              const TextSpan(text: ' '),
-            if (realtime.stops != null)
-              TextSpan(
-                text: '${realtime.stops}정거장',
-                style: const TextStyle(color: Color(0xFF99A1AD), fontWeight: FontWeight.normal),
-              ),
-            if (realtime.extraInfo != null && realtime.extraInfo!.isNotEmpty)
-              TextSpan(
-                text: ' · ${realtime.extraInfo}',
-                style: const TextStyle(color: Colors.black87),
-              ),
-          ],
-        ),
-      );
-    }
-
-    if (realtime.message != null && realtime.message!.isNotEmpty) {
-      return RichText(
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        text: TextSpan(
-          style: AppTextStyles.body13Bold.copyWith(color: Colors.black87),
-          children: [
-            TextSpan(
-              text: realtime.message!,
-              style: const TextStyle(color: Color(0xFFD64545)),
-            ),
-            if (realtime.extraInfo != null && realtime.extraInfo!.isNotEmpty)
-              TextSpan(
-                text: ' · ${realtime.extraInfo}',
-                style: const TextStyle(color: Colors.black87),
-              ),
-          ],
-        ),
-      );
-    }
-
-    return Text(
-      realtime.headline,
-      style: AppTextStyles.body13Bold.copyWith(
-        color: const Color(0xFFD64545),
-      ),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-    );
-  }
 }
 
-class _RouteSearchBar extends StatelessWidget {
-  const _RouteSearchBar({required this.value, required this.onTap});
+class _SortChip extends StatelessWidget {
+  const _SortChip({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
 
-  final String value;
+  final String label;
+  final IconData icon;
+  final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: const Color(0xFFE9E9E9),
-      borderRadius: BorderRadius.circular(13),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(13),
-        child: Container(
-          height: 39,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: Row(
-            children: [
-              const Icon(Icons.search_rounded, size: 21, color: Colors.black87),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Text(
-                  value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF646464),
-                  ),
-                ),
-              ),
-            ],
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.primaryBlue : Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: selected ? AppColors.primaryBlue : const Color(0xFFD0D0D0),
           ),
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: AppColors.primaryBlue.withAlpha(40),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+              : [],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 14,
+              color: selected ? Colors.white : Colors.black54,
+            ),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: selected ? Colors.white : Colors.black87,
+              ),
+            ),
+            const SizedBox(width: 6),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: selected ? Colors.white : Colors.transparent,
+                shape: BoxShape.circle,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -973,108 +1075,11 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
   }
 
   String _segmentModeLabel(int trafficType, String? laneName) {
-    final lane = (laneName ?? '').trim();
-
-    if (trafficType == 1) {
-      final lineName = _extractSubwayLineName(lane);
-      final service = _extractServiceType(lane);
-      if (lineName.isNotEmpty && service.isNotEmpty) {
-        return '$lineName / $service';
-      }
-      if (lineName.isNotEmpty) {
-        return lineName;
-      }
-      if (service.isNotEmpty) {
-        return '지하철 / $service';
-      }
-      return '지하철';
-    }
-
-    if (trafficType == 2) {
-      final service = _extractServiceType(lane);
-      if (service.isNotEmpty) {
-        return '버스 / $service';
-      }
-      return '버스';
-    }
-
-    if (trafficType == 3) {
-      return '도보';
-    }
-
-    return '이동';
-  }
-
-  String _extractSubwayLineName(String lane) {
-    if (lane.isEmpty) {
-      return '';
-    }
-
-    final numbered = RegExp(r'(?:[1-9]|1[0-2])호선').firstMatch(lane)?.group(0);
-    if (numbered != null) {
-      return numbered;
-    }
-
-    const knownLines = [
-      '경의중앙선',
-      '수인분당선',
-      '신분당선',
-      '공항철도',
-      '경춘선',
-      '경강선',
-      '서해선',
-      '우이신설선',
-      '신림선',
-      '인천 1호선',
-      '인천 2호선',
-    ];
-
-    for (final line in knownLines) {
-      if (lane.contains(line)) {
-        return line;
-      }
-    }
-
-    return '';
-  }
-
-  String _extractServiceType(String lane) {
-    if (lane.contains('직행')) {
-      return '직행';
-    }
-    if (lane.contains('급행')) {
-      return '급행';
-    }
-    if (lane.contains('특급')) {
-      return '특급';
-    }
-    if (lane.contains('광역')) {
-      return '광역';
-    }
-    if (lane.contains('간선')) {
-      return '간선';
-    }
-    if (lane.contains('지선')) {
-      return '지선';
-    }
-    if (lane.contains('순환')) {
-      return '순환';
-    }
-    if (lane.contains('마을')) {
-      return '마을';
-    }
-    return '';
+    return TransitLabels.buildModeLabel(trafficType, laneName);
   }
 
   bool _shouldShowLaneName(String modeLabel, String? laneName) {
-    final lane = (laneName ?? '').trim();
-    if (lane.isEmpty) {
-      return false;
-    }
-    if (modeLabel.contains(lane) || lane.contains(modeLabel)) {
-      return false;
-    }
-    return true;
+    return TransitLabels.shouldShowLaneName(modeLabel, laneName);
   }
 
   @override
@@ -1398,15 +1403,14 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            if (segment.laneName != null &&
-                                segment.laneName!.isNotEmpty) ...[
+                            if (segment.trafficType != 3) ...[
                               Text(
                                 modeLabel,
                                 style: AppTextStyles.body15Bold.copyWith(
                                   color: color,
                                 ),
                               ),
-                              if (segment.laneName != null && segment.laneName!.isNotEmpty) ...[
+                              if (_shouldShowLaneName(modeLabel, segment.laneName)) ...[
                                 const SizedBox(height: 2),
                                 Text(
                                   segment.laneName!,
