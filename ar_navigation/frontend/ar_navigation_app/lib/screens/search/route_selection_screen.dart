@@ -635,6 +635,67 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
       ),
     );
   }
+
+  Widget _buildRealtimeHeadlineList(RealtimePanelData realtime) {
+    if (realtime.minutes != null || realtime.stops != null) {
+      return RichText(
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        text: TextSpan(
+          style: AppTextStyles.body13Bold.copyWith(color: Colors.black87),
+          children: [
+            if (realtime.minutes != null)
+              TextSpan(
+                text: '${realtime.minutes}분',
+                style: const TextStyle(color: Color(0xFFD64545)),
+              ),
+            if (realtime.minutes != null && realtime.stops != null)
+              const TextSpan(text: ' '),
+            if (realtime.stops != null)
+              TextSpan(
+                text: '${realtime.stops}정거장',
+                style: const TextStyle(color: Color(0xFF99A1AD), fontWeight: FontWeight.normal),
+              ),
+            if (realtime.extraInfo != null && realtime.extraInfo!.isNotEmpty)
+              TextSpan(
+                text: ' · ${realtime.extraInfo}',
+                style: const TextStyle(color: Colors.black87),
+              ),
+          ],
+        ),
+      );
+    }
+
+    if (realtime.message != null && realtime.message!.isNotEmpty) {
+      return RichText(
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        text: TextSpan(
+          style: AppTextStyles.body13Bold.copyWith(color: Colors.black87),
+          children: [
+            TextSpan(
+              text: realtime.message!,
+              style: const TextStyle(color: Color(0xFFD64545)),
+            ),
+            if (realtime.extraInfo != null && realtime.extraInfo!.isNotEmpty)
+              TextSpan(
+                text: ' · ${realtime.extraInfo}',
+                style: const TextStyle(color: Colors.black87),
+              ),
+          ],
+        ),
+      );
+    }
+
+    return Text(
+      realtime.headline,
+      style: AppTextStyles.body13Bold.copyWith(
+        color: const Color(0xFFD64545),
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
 }
 
 class _RouteSearchBar extends StatelessWidget {
@@ -1184,63 +1245,89 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
     int totalTime,
   ) {
     return Container(
-      height: 20,
+      height: 36, // Increased height for circles and text
       width: double.infinity,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(6),
-        color: const Color(0xFFEAEAEA),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(6),
-        child: Row(
-          children: segments.map((segment) {
-            final flex = (segment.sectionTime / totalTime * 100)
-                .clamp(0, 100)
-                .toInt();
-            if (flex <= 0) return const SizedBox.shrink();
-
-            final labelText = '${segment.sectionTime}분';
-
-            return Expanded(
-              flex: flex,
-              child: Container(
-                margin: const EdgeInsets.only(right: 1), // small gap between segments
-                decoration: BoxDecoration(
-                  color: RouteColors.getColor(segment.trafficType, segment.laneName ?? segment.startName),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          return Stack(
+            alignment: Alignment.center,
+            children: [
+              // Background connection line
+              Positioned(
+                left: 12,
+                right: 12,
+                child: Container(
+                  height: 4,
+                  color: const Color(0xFFEAEAEA),
                 ),
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      mainAxisSize: MainAxisSize.min,
+              ),
+              
+              // Segments (Lines and circles)
+              Row(
+                children: segments.map((segment) {
+                  // Give every segment at least 15 flex so that text and icon don't overflow completely
+                  final flex = ((segment.sectionTime / totalTime * 100) + 15)
+                      .clamp(15, 100)
+                      .toInt();
+
+                  final labelText = '${segment.sectionTime}분';
+                  final color = RouteColors.getColor(segment.trafficType, segment.laneName ?? segment.startName);
+
+                  return Expanded(
+                    flex: flex,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      alignment: Alignment.center,
                       children: [
-                        Icon(
-                          RouteColors.getIcon(segment.trafficType),
-                          size: 10,
-                          color: Colors.white,
+                        // The colored line for this segment
+                        Container(
+                          height: 4,
+                          width: double.infinity,
+                          color: color,
                         ),
-                        const SizedBox(width: 2),
-                        Flexible(
+                        // The circle node
+                        Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: color,
+                              width: 3,
+                            ),
+                          ),
+                          child: Center(
+                            child: Icon(
+                              RouteColors.getIcon(segment.trafficType),
+                              size: 14,
+                              color: color,
+                            ),
+                          ),
+                        ),
+                        // The time text below the circle
+                        Positioned(
+                          bottom: -18,
                           child: Text(
                             labelText,
-                            style: const TextStyle(
-                              color: Colors.white,
+                            style: TextStyle(
+                              color: color,
                               fontSize: 10,
                               fontWeight: FontWeight.bold,
                             ),
                             maxLines: 1,
-                            overflow: TextOverflow.clip,
+                            overflow: TextOverflow.visible,
+                            softWrap: false,
                           ),
                         ),
                       ],
                     ),
-                  ),
-                ),
+                  );
+                }).toList(),
               ),
-            );
-          }).toList(),
-        ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1319,7 +1406,7 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
                                   color: color,
                                 ),
                               ),
-                              if (_shouldShowLaneName(modeLabel, segment.laneName)) ...[
+                              if (segment.laneName != null && segment.laneName!.isNotEmpty) ...[
                                 const SizedBox(height: 2),
                                 Text(
                                   segment.laneName!,
@@ -1360,7 +1447,7 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
                         style: AppTextStyles.muted13.copyWith(fontSize: 12),
                       ),
                     )
-                  else if (realtime != null && realtime.headline.isNotEmpty)
+                  else if (realtime != null && (realtime.headline.isNotEmpty || realtime.message != null))
                     Padding(
                       padding: const EdgeInsets.only(top: 6),
                       child: Row(
@@ -1388,14 +1475,7 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
                           ),
                           const SizedBox(width: 6),
                           Expanded(
-                            child: Text(
-                              realtime.headline,
-                              style: AppTextStyles.body13Bold.copyWith(
-                                color: const Color(0xFFD64545),
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                            child: _buildRealtimeHeadlineList(realtime),
                           ),
                         ],
                       ),
@@ -1406,6 +1486,67 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildRealtimeHeadlineList(RealtimePanelData realtime) {
+    if (realtime.minutes != null || realtime.stops != null) {
+      return RichText(
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        text: TextSpan(
+          style: AppTextStyles.body13Bold.copyWith(color: Colors.black87),
+          children: [
+            if (realtime.minutes != null)
+              TextSpan(
+                text: '${realtime.minutes}분',
+                style: const TextStyle(color: Color(0xFFD64545)),
+              ),
+            if (realtime.minutes != null && realtime.stops != null)
+              const TextSpan(text: ' '),
+            if (realtime.stops != null)
+              TextSpan(
+                text: '${realtime.stops}정거장',
+                style: const TextStyle(color: Color(0xFF99A1AD), fontWeight: FontWeight.normal),
+              ),
+            if (realtime.extraInfo != null && realtime.extraInfo!.isNotEmpty)
+              TextSpan(
+                text: ' · ${realtime.extraInfo}',
+                style: const TextStyle(color: Colors.black87),
+              ),
+          ],
+        ),
+      );
+    }
+
+    if (realtime.message != null && realtime.message!.isNotEmpty) {
+      return RichText(
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        text: TextSpan(
+          style: AppTextStyles.body13Bold.copyWith(color: Colors.black87),
+          children: [
+            TextSpan(
+              text: realtime.message!,
+              style: const TextStyle(color: Color(0xFFD64545)),
+            ),
+            if (realtime.extraInfo != null && realtime.extraInfo!.isNotEmpty)
+              TextSpan(
+                text: ' · ${realtime.extraInfo}',
+                style: const TextStyle(color: Colors.black87),
+              ),
+          ],
+        ),
+      );
+    }
+
+    return Text(
+      realtime.headline,
+      style: AppTextStyles.body13Bold.copyWith(
+        color: const Color(0xFFD64545),
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
     );
   }
 }

@@ -1181,13 +1181,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                       '실시간 정보를 불러오는 중...',
                       style: AppTextStyles.muted13.copyWith(fontSize: 12),
                     )
-                  else if (realtime != null && realtime.headline.isNotEmpty)
-                    Text(
-                      realtime.headline,
-                      style: AppTextStyles.body15Bold.copyWith(
-                        color: const Color(0xFFD64545),
-                      ),
-                    )
+                  else if (realtime != null && (realtime.headline.isNotEmpty || realtime.message != null))
+                    _buildRealtimeHeadline(realtime)
                   else
                     Text(
                       _fallbackRealtimeText(segment.trafficType),
@@ -1231,14 +1226,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                         ),
                       ),
                     ),
-                    AnimatedCrossFade(
-                      duration: const Duration(milliseconds: 180),
-                      crossFadeState: isExpanded
-                          ? CrossFadeState.showSecond
-                          : CrossFadeState.showFirst,
-                      firstChild: const SizedBox.shrink(),
-                      secondChild: _buildRealtimeDetailPanel(realtime),
-                    ),
+                    if (isExpanded) _buildRealtimeDetailPanel(realtime),
                   ],
                   const SizedBox(height: 10),
                   _buildMicroCopy(segment),
@@ -1247,6 +1235,61 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildRealtimeHeadline(RealtimePanelData realtime) {
+    if (realtime.minutes != null || realtime.stops != null) {
+      return RichText(
+        text: TextSpan(
+          style: AppTextStyles.body15Bold.copyWith(color: Colors.black87),
+          children: [
+            if (realtime.minutes != null)
+              TextSpan(
+                text: '${realtime.minutes}분',
+                style: const TextStyle(color: Color(0xFFD64545)),
+              ),
+            if (realtime.minutes != null && realtime.stops != null)
+              const TextSpan(text: ' '),
+            if (realtime.stops != null)
+              TextSpan(
+                text: '${realtime.stops}정거장',
+                style: const TextStyle(color: Color(0xFF99A1AD), fontWeight: FontWeight.normal),
+              ),
+            if (realtime.extraInfo != null && realtime.extraInfo!.isNotEmpty)
+              TextSpan(
+                text: ' · ${realtime.extraInfo}',
+                style: const TextStyle(color: Colors.black87),
+              ),
+          ],
+        ),
+      );
+    }
+
+    if (realtime.message != null && realtime.message!.isNotEmpty) {
+      return RichText(
+        text: TextSpan(
+          style: AppTextStyles.body15Bold.copyWith(color: Colors.black87),
+          children: [
+            TextSpan(
+              text: realtime.message!,
+              style: const TextStyle(color: Color(0xFFD64545)),
+            ),
+            if (realtime.extraInfo != null && realtime.extraInfo!.isNotEmpty)
+              TextSpan(
+                text: ' · ${realtime.extraInfo}',
+                style: const TextStyle(color: Colors.black87),
+              ),
+          ],
+        ),
+      );
+    }
+
+    return Text(
+      realtime.headline,
+      style: AppTextStyles.body15Bold.copyWith(
+        color: const Color(0xFFD64545),
       ),
     );
   }

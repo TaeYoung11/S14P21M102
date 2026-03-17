@@ -5,16 +5,28 @@ class RealtimePanelData {
     required this.headline,
     required this.details,
     required this.expandLabel,
+    this.minutes,
+    this.stops,
+    this.message,
+    this.extraInfo,
   });
 
   const RealtimePanelData.empty()
       : headline = '',
         details = const [],
-        expandLabel = '상세 정보 더보기';
+        expandLabel = '상세 정보 더보기',
+        minutes = null,
+        stops = null,
+        message = null,
+        extraInfo = null;
 
   final String headline;
   final List<String> details;
   final String expandLabel;
+  final int? minutes;
+  final int? stops;
+  final String? message;
+  final String? extraInfo;
 }
 
 class RouteRealtimeAdapter {
@@ -38,11 +50,34 @@ class RouteRealtimeAdapter {
         '${topMinutes}분 / ${topStops}정거장 전$formatDirectionText'
             .trim();
 
+    String extraInfo = lineText.replaceAll(' - ', ' | ').replaceAll('-', '|');
+    if (!extraInfo.contains('방면') && extraInfo.isNotEmpty) {
+      extraInfo = '$extraInfo 방면';
+    }
+
+    String? message;
+    bool isArriving = topMinutes <= 0 || topStops <= 0;
+    
+    if (isArriving) {
+      final msg = _toString(first['arvl_msg2']);
+      if (msg.contains('곧 도착') || msg.contains('도착')) {
+        message = '곧 도착';
+      } else {
+        message = msg.isNotEmpty ? msg : '도착 중';
+      }
+    }
+
     final details = sorted.take(3).map((item) {
       final minutes = _secondsToMinutesCeil(_toInt(item['barvl_dt']));
       final stops = _estimateSubwayStopsAway(item, minutes);
       final lane = _toString(item['train_line_nm']);
       final dirText = lane.isNotEmpty ? ' / $lane 방면' : '';
+      
+      if (minutes <= 0 || stops <= 0) {
+        final stMsg = _toString(item['arvl_msg2']);
+        final displayMsg = (stMsg.contains('도착') || stMsg.isNotEmpty) ? stMsg : '도착 중';
+        return '$displayMsg$dirText';
+      }
       return '${minutes}분 / ${stops}정거장 전$dirText';
     }).toList();
 
@@ -50,6 +85,10 @@ class RouteRealtimeAdapter {
       headline: headline,
       details: details,
       expandLabel: '지하철 도착 정보 더보기',
+      minutes: isArriving ? null : topMinutes,
+      stops: isArriving ? null : topStops,
+      message: message,
+      extraInfo: extraInfo,
     );
   }
 
@@ -119,6 +158,7 @@ class RouteRealtimeAdapter {
         headline: '$lineName 실시간 열차 운행중',
         details: details,
         expandLabel: '지하철 위치 정보 더보기',
+        message: '열차 운행중',
       );
     }
 
@@ -133,6 +173,8 @@ class RouteRealtimeAdapter {
       headline: headline,
       details: details,
       expandLabel: '지하철 위치 정보 더보기',
+      message: _subwayLocationStatusLabel(first.trainStatus),
+      extraInfo: '$selectedStation 방면',
     );
   }
 
@@ -173,6 +215,11 @@ class RouteRealtimeAdapter {
         ? '$headRoute ${_formatRealtimeStatus(first.stationsLeft, first.remainMinutes)}'
         : _formatRealtimeStatus(first.stationsLeft, first.remainMinutes);
 
+    String? message;
+    if (first.remainMinutes <= 0 && first.stationsLeft <= 0) {
+      message = '곧 도착';
+    }
+
     final details = normalized.take(3).map((item) {
       final route = item.routeNo.isNotEmpty ? item.routeNo : (lane.isEmpty ? '버스' : lane);
       return '$route · ${_formatRealtimeStatus(item.stationsLeft, item.remainMinutes)}';
@@ -182,6 +229,10 @@ class RouteRealtimeAdapter {
       headline: headline,
       details: details,
       expandLabel: '버스 도착 정보 더보기',
+      minutes: first.remainMinutes > 0 || first.stationsLeft > 0 ? first.remainMinutes : null,
+      stops: first.remainMinutes > 0 || first.stationsLeft > 0 ? first.stationsLeft : null,
+      message: message,
+      extraInfo: first.congestion,
     );
   }
 
@@ -297,17 +348,29 @@ class RouteRealtimeAdapter {
     return match?.group(0) ?? normalized;
   }
 
+  static String? _parseCongestion(Map<String, dynamic> source) {
+    final code = _firstInt(source, const ['congestion', 'reride_Num1', 'rerideNum1', 'rerideNum']);
+    if (code == 3 || code == 1) return '여유';
+    if (code == 4 || code == 2 || code == 0) return '보통';
+    if (code == 5 || code == 6) return '혼잡';
+    return null;
+  }
+
   static List<_BusArrivalSnapshot> _buildBusSnapshotsFromRecord(
     Map<String, dynamic> raw, {
     String? fallbackLaneName,
   }) {
-    final routeNo = _firstText(raw, const [
+    String routeNo = _firstText(raw, const [
       'routeNm',
       'routeNo',
       'busNo',
       'route_name',
       'route',
     ]);
+    
+    if (routeNo.isEmpty && fallbackLaneName != null && fallbackLaneName.isNotEmpty) {
+      routeNo = fallbackLaneName.trim();
+    }
 
     final snapshots = <_BusArrivalSnapshot>[
       _buildBusSnapshot(
@@ -349,6 +412,7 @@ class RouteRealtimeAdapter {
             'remainStationCnt',
             'stationCnt',
           ]),
+          congestion: _parseCongestion(raw),
         ),
       );
     }
@@ -372,11 +436,13 @@ class RouteRealtimeAdapter {
     final map = source.cast<String, dynamic>();
     final arrivalSeconds = _firstInt(map, const ['arrivalSec', 'arrtime', 'arrivalTime']);
     final leftStation = _firstInt(map, const ['leftStation', 'left_station']);
+    final congestionText = _parseCongestion(map);
 
     return _BusArrivalSnapshot(
       routeNo: routeNo.isNotEmpty ? routeNo : (fallbackLaneName?.trim() ?? ''),
       remainMinutes: _secondsToMinutesCeil(arrivalSeconds),
       stationsLeft: leftStation,
+      congestion: congestionText,
     );
   }
 
@@ -530,11 +596,13 @@ class _BusArrivalSnapshot {
     required this.routeNo,
     required this.remainMinutes,
     required this.stationsLeft,
+    this.congestion,
   });
 
   final String routeNo;
   final int remainMinutes;
   final int stationsLeft;
+  final String? congestion;
 }
 
 class _SubwayLocationSnapshot {
