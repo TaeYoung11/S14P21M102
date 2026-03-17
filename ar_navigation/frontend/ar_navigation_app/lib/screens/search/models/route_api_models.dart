@@ -284,6 +284,7 @@ class RouteSegmentDetail {
     this.endExitY,
     this.stationId,
     this.busId,
+    this.mapObject,
   });
 
   final int trafficType;
@@ -303,6 +304,7 @@ class RouteSegmentDetail {
   final double? endExitY;
   final int? stationId;
   final int? busId;
+  final String? mapObject;
 
   factory RouteSegmentDetail.fromJson(Map<String, dynamic> json) {
     final stationsRaw = json['stations'];
@@ -331,6 +333,7 @@ class RouteSegmentDetail {
       endExitY: _tryReadDouble(json['end_exit_y']),
       stationId: _tryReadInt(json['station_id']),
       busId: _tryReadInt(json['bus_id']),
+      mapObject: _readString(json['map_object']),
     );
   }
 }

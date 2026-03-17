@@ -48,6 +48,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   Map<String, dynamic>? _walkingGeoJson;
   final Map<String, List<_MapPoint>> _walkingSegmentPaths = <String, List<_MapPoint>>{};
   final Set<String> _walkingSegmentRequests = <String>{};
+  final Map<String, List<_MapPoint>> _laneGraphicPaths = <String, List<_MapPoint>>{};
+  final Set<String> _laneGraphicRequests = <String>{};
+  final Set<String> _laneGraphicFailures = <String>{};
   final Map<String, List<_MapPoint>> _busSegmentFallbackPaths = <String, List<_MapPoint>>{};
   final Set<String> _busSegmentFallbackRequests = <String>{};
   static const List<String> _walkingStrokePalette = <String>[
@@ -184,6 +187,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
       });
 
       _loadWalkingGeoJsonForSegments(detail);
+      _loadLaneGraphicForSegments(detail);
       _loadBusFallbackGeoJsonForSegments(detail);
       _syncRouteMap();
       _loadRealtimeForDetail(detail);
@@ -430,6 +434,50 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     }
   }
 
+  Future<void> _loadLaneGraphicForSegments(RouteDetailResponse detail) async {
+    for (var i = 0; i < detail.segments.length; i++) {
+      final segment = detail.segments[i];
+      if (segment.trafficType != 1 && segment.trafficType != 2) {
+        continue;
+      }
+
+      final mapObject = segment.mapObject?.trim();
+      if (mapObject == null || mapObject.isEmpty) {
+        continue;
+      }
+
+      if (_laneGraphicPaths.containsKey(mapObject) ||
+          _laneGraphicRequests.contains(mapObject)) {
+        continue;
+      }
+
+      _laneGraphicRequests.add(mapObject);
+
+      try {
+        final laneGraphic = await _routeApiService.searchLaneGraphic(
+          mapObject: mapObject,
+        );
+
+        if (!mounted) {
+          return;
+        }
+
+        final points = _extractMapPointsFromLaneGraphic(laneGraphic);
+        if (points.isNotEmpty) {
+          _laneGraphicPaths[mapObject] = points;
+        } else {
+          _laneGraphicFailures.add(mapObject);
+        }
+        _syncRouteMap();
+      } catch (_) {
+        _laneGraphicFailures.add(mapObject);
+        if (mounted) {
+          _syncRouteMap();
+        }
+      }
+    }
+  }
+
   bool _needsBusPathFallback(RouteSegmentDetail segment) {
     if (segment.trafficType != 2) {
       return false;
@@ -538,6 +586,60 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     return _dedupeMapPoints(result);
   }
 
+  List<_MapPoint> _extractMapPointsFromLaneGraphic(Map<String, dynamic> laneGraphic) {
+    final result = <_MapPoint>[];
+    final laneRoot = laneGraphic['result'];
+    if (laneRoot is! Map) {
+      return const [];
+    }
+
+    final lanes = _asMapList(laneRoot['lane']);
+    if (lanes.isEmpty) {
+      return const [];
+    }
+
+    for (final lane in lanes) {
+      final sections = _asMapList(lane['section']);
+      if (sections.isEmpty) {
+        continue;
+      }
+
+      for (final section in sections) {
+        final graphPos = _asMapList(section['graphPos']);
+        if (graphPos.isEmpty) {
+          continue;
+        }
+
+        for (final pos in graphPos) {
+          final lng = _toDouble(pos['x'] ?? pos['lng'] ?? pos['lon']);
+          final lat = _toDouble(pos['y'] ?? pos['lat']);
+          if (lat == null || lng == null) {
+            continue;
+          }
+          result.add(_MapPoint(lat: lat, lng: lng));
+        }
+      }
+    }
+
+    return _dedupeMapPoints(result);
+  }
+
+  List<Map<String, dynamic>> _asMapList(dynamic value) {
+    if (value is List) {
+      return value
+          .whereType<Map>()
+          .map((item) => item.cast<String, dynamic>())
+          .toList();
+    }
+    if (value is Map) {
+      return value.values
+          .whereType<Map>()
+          .map((item) => item.cast<String, dynamic>())
+          .toList();
+    }
+    return const [];
+  }
+
   _MapPoint? _toMapPointFromCoord(dynamic coord) {
     if (coord is! List || coord.length < 2) {
       return null;
@@ -573,8 +675,17 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
       final segment = detail.segments[i];
       List<_MapPoint> points = const [];
 
+      final mapObject = segment.mapObject?.trim();
+      final hasLaneMapObject = mapObject != null && mapObject.isNotEmpty;
+      if ((segment.trafficType == 1 || segment.trafficType == 2) &&
+          hasLaneMapObject) {
+        points = _laneGraphicPaths[mapObject] ?? const [];
+      }
+
       final shouldUseBusFallback =
-          segment.trafficType == 2 && _needsBusPathFallback(segment);
+          segment.trafficType == 2 &&
+          points.isEmpty &&
+          _needsBusPathFallback(segment);
 
       if (segment.trafficType == 3 || shouldUseBusFallback) {
         final endpoints = _resolveSegmentEndpoints(detail, i);
@@ -594,6 +705,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
       }
 
       if (points.isEmpty) {
+        // lane graphic이 아직 로드되지 않았거나 실패한 경우에는 임시 폴백으로 끊김을 막는다.
+        if ((segment.trafficType == 1 || segment.trafficType == 2) &&
+            hasLaneMapObject &&
+            !_laneGraphicFailures.contains(mapObject)) {
+          points = _segmentPointsFromDetailSegment(segment);
+        }
         if (shouldUseBusFallback) {
           // 보정 경로가 없는 장거리 버스 구간은 오답 직선을 그리지 않는다.
           continue;
@@ -821,6 +938,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
 
     addId(segment.stationId);
 
+    // 우선순위 1: API가 준 대표 정류장 ID 하나면 대부분 충분하다.
+    if (candidates.isNotEmpty) {
+      return candidates;
+    }
+
     final normalizedStart = RouteRealtimeAdapter.normalizeStationName(
       segment.startName,
     );
@@ -832,8 +954,17 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
       }
     }
 
+    // 우선순위 2: 출발 정류장 매칭 ID를 찾았으면 추가 후보 확장을 멈춘다.
+    if (candidates.isNotEmpty) {
+      return candidates;
+    }
+
+    // 우선순위 3: 예외 상황에서만 첫 번째 유효 정류장 1개만 fallback 사용.
     for (final station in segment.stations) {
       addId(station.stationId);
+      if (candidates.isNotEmpty) {
+        break;
+      }
     }
 
     return candidates;
