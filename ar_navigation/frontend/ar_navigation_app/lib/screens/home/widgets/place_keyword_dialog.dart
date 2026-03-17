@@ -47,11 +47,15 @@ class _PlaceKeywordSearchPage extends StatefulWidget {
 
 class _PlaceKeywordSearchPageState extends State<_PlaceKeywordSearchPage> {
   late final TextEditingController _controller;
+  late List<RecentPlaceSearch> _recentSearches;
 
   @override
   void initState() {
     super.initState();
     _controller = TextEditingController();
+    _recentSearches = widget.recentSearches
+        .where((item) => item.target == widget.target)
+        .toList(growable: true);
   }
 
   @override
@@ -70,9 +74,7 @@ class _PlaceKeywordSearchPageState extends State<_PlaceKeywordSearchPage> {
 
   @override
   Widget build(BuildContext context) {
-    final filtered = widget.recentSearches
-        .where((item) => item.target == widget.target)
-        .toList(growable: false);
+    final filtered = _recentSearches;
 
     return Scaffold(
       appBar: AppBar(title: Text(widget.title)),
@@ -112,7 +114,8 @@ class _PlaceKeywordSearchPageState extends State<_PlaceKeywordSearchPage> {
                       )
                     : ListView.separated(
                         itemCount: filtered.length,
-                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        separatorBuilder: (context, index) =>
+                            const Divider(height: 1),
                         itemBuilder: (context, index) {
                           final item = filtered[index];
                           return ListTile(
@@ -125,6 +128,26 @@ class _PlaceKeywordSearchPageState extends State<_PlaceKeywordSearchPage> {
                               item.keyword,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
+                            ),
+                            trailing: IconButton(
+                              icon: const Icon(
+                                Icons.close_rounded,
+                                size: 18,
+                                color: Colors.black45,
+                              ),
+                              tooltip: '기록 삭제',
+                              onPressed: () async {
+                                await AppSettingsStorage.removeRecentPlaceSearch(
+                                  keyword: item.keyword,
+                                  target: item.target,
+                                );
+                                if (!mounted) {
+                                  return;
+                                }
+                                setState(() {
+                                  _recentSearches.removeAt(index);
+                                });
+                              },
                             ),
                             onTap: () => _submit(item.keyword),
                           );

@@ -302,12 +302,54 @@ class AppSettingsStorage {
     );
   }
 
+  static Future<void> removeRecentPlaceSearch({
+    required String keyword,
+    required String target,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final current = _decodeList<RecentPlaceSearch>(
+      prefs.getStringList(kRecentPlaceSearchesKey),
+      RecentPlaceSearch.fromStorageString,
+    );
+
+    final normalizedKeyword = keyword.trim();
+    final normalizedTarget = target.trim().toLowerCase() == 'start'
+        ? 'start'
+        : 'destination';
+
+    final next = current
+        .where(
+          (item) =>
+              !(item.keyword == normalizedKeyword &&
+                  item.target == normalizedTarget),
+        )
+        .toList(growable: false);
+
+    await prefs.setStringList(
+      kRecentPlaceSearchesKey,
+      next.map((item) => item.toStorageString()).toList(growable: false),
+    );
+  }
+
   static Future<List<RouteBookmark>> getRecentRoutes() async {
     final prefs = await SharedPreferences.getInstance();
-    return _decodeList<RouteBookmark>(
+    final current = _decodeList<RouteBookmark>(
       prefs.getStringList(kRecentRoutesKey),
       RouteBookmark.fromStorageString,
     );
+
+    // 과거 데이터에 중복이 있을 수 있어 조회 시에도 한 번 정규화한다.
+    final deduped = <RouteBookmark>[];
+    for (final item in current) {
+      final exists = deduped.any((saved) => _isSameRecentRoute(saved, item));
+      if (!exists) {
+        deduped.add(item);
+      }
+      if (deduped.length >= kMaxRecentRoutes) {
+        break;
+      }
+    }
+    return deduped;
   }
 
   static Future<void> addRecentRoute(RouteBookmark route) async {
@@ -319,7 +361,7 @@ class AppSettingsStorage {
 
     final next = <RouteBookmark>[route];
     for (final item in current) {
-      if (!item.isSameRoute(route)) {
+      if (!_isSameRecentRoute(item, route)) {
         next.add(item);
       }
       if (next.length >= kMaxRecentRoutes) {
@@ -331,6 +373,18 @@ class AppSettingsStorage {
       kRecentRoutesKey,
       next.map((item) => item.toStorageString()).toList(growable: false),
     );
+  }
+
+  static bool _isSameRecentRoute(RouteBookmark a, RouteBookmark b) {
+    if (a.isSameRoute(b)) {
+      return true;
+    }
+    return _routeNameKey(a.start.name) == _routeNameKey(b.start.name) &&
+        _routeNameKey(a.destination.name) == _routeNameKey(b.destination.name);
+  }
+
+  static String _routeNameKey(String value) {
+    return value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
   }
 
   static Future<List<RouteBookmark>> getFavoriteRoutes() async {

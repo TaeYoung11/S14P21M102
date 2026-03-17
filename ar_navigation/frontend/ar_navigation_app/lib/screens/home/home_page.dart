@@ -579,14 +579,19 @@ class _HomePageState extends State<HomePage>
       }
 
       // 후보가 1개면 자동 선택, 여러 개면 사용자가 직접 선택.
-      Map<String, String?>? selected;
+      PlaceSelectionResult? selected;
       if (candidates.length == 1) {
-        selected = candidates.first;
+        selected = PlaceSelectionResult(
+          candidate: candidates.first,
+          action: PlaceSelectionAction.select,
+        );
       } else {
         selected = await showPlaceSelectionSheet(
           context: context,
           target: target,
           candidates: candidates,
+          userLatitude: _currentPosition?.latitude,
+          userLongitude: _currentPosition?.longitude,
         );
       }
 
@@ -594,7 +599,7 @@ class _HomePageState extends State<HomePage>
         return;
       }
 
-      final picked = selected;
+      final picked = selected.candidate;
 
       final selectedName = picked['name'];
       if (selectedName == null || selectedName.trim().isEmpty) {
@@ -639,6 +644,10 @@ class _HomePageState extends State<HomePage>
         if (_destinationPosition != null) {
           await _moveToPosition(_destinationPosition!);
         }
+
+        if (selected.action == PlaceSelectionAction.route) {
+          _openRouteSelection();
+        }
       }
     } catch (_) {
       // Ignore malformed map payload.
@@ -668,7 +677,7 @@ class _HomePageState extends State<HomePage>
     }
 
     final keyword = result.keyword;
-    if (keyword == null || keyword.trim().isEmpty) {
+    if (keyword.trim().isEmpty) {
       return;
     }
 

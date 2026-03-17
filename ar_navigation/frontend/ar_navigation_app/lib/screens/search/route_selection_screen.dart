@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
@@ -451,7 +452,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
     }
 
     final keyword = result.keyword;
-    if (keyword == null || keyword.trim().isEmpty) {
+    if (keyword.trim().isEmpty) {
       return;
     }
 
@@ -474,14 +475,34 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
       return;
     }
 
-    Map<String, String?>? selected;
+    PlaceSelectionResult? selected;
     if (candidates.length == 1) {
-      selected = candidates.first;
+      selected = PlaceSelectionResult(
+        candidate: candidates.first,
+        action: PlaceSelectionAction.select,
+      );
     } else {
+      double? userLat;
+      double? userLng;
+      try {
+        final current = await Geolocator.getCurrentPosition();
+        userLat = current.latitude;
+        userLng = current.longitude;
+      } catch (_) {
+        userLat = _startLocation?.lat;
+        userLng = _startLocation?.lng;
+      }
+
+      if (!mounted) {
+        return;
+      }
+
       selected = await showPlaceSelectionSheet(
         context: context,
         target: isStart ? 'start' : 'destination',
         candidates: candidates,
+        userLatitude: userLat,
+        userLongitude: userLng,
       );
     }
 
@@ -489,7 +510,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
       return;
     }
 
-    final location = RouteLocation.fromPlaceCandidate(selected);
+    final location = RouteLocation.fromPlaceCandidate(selected.candidate);
     if (location.name.isEmpty || !location.hasCoordinates) {
       _showSnackBar('선택한 장소의 좌표 정보를 확인할 수 없습니다.');
       return;
@@ -507,6 +528,15 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
       _routeErrorMessage = null;
       _routes = const [];
     });
+
+    if (selected.action == PlaceSelectionAction.route) {
+      if ((_startLocation?.hasCoordinates ?? false) &&
+          (_destinationLocation?.hasCoordinates ?? false)) {
+        await _onSearchPressed();
+      } else {
+        _showSnackBar('출발지와 목적지를 모두 선택하면 바로 길찾기를 시작합니다.');
+      }
+    }
   }
 
   Future<List<Map<String, String?>>> _searchPlaceCandidates(
