@@ -55,6 +55,7 @@ struct NavigationStopRequest {
         api::realtime::get_bus_arrival,
         api::realtime::get_bus_location,
         api::fare::get_fare,
+        api::route::get_lane_graphic,
     ),
     components(
         schemas(
@@ -162,6 +163,8 @@ async fn main() -> std::io::Result<()> {
             .route("/api/fare",               web::get().to(api::fare::get_fare))
             .route("/api/navigation/start",   web::post().to(navigation_start)) 
             .route("/api/navigation/stop",    web::post().to(navigation_stop))
+            .route("/api/route/lane", web::get().to(api::route::get_lane_graphic))
+            
     }).bind("0.0.0.0:8080")?.run().await
 }
 

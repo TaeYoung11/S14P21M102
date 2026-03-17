@@ -151,7 +151,7 @@ pub async fn get_arrival_info(
     }
 }
 
-// ── 버스 핸들러 ───────────────────────────────────────────────────────────
+//  버스 핸들러 
 #[utoipa::path(
     get,
     path = "/api/realtime/bus/arrival",
