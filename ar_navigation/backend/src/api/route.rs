@@ -191,7 +191,7 @@ pub async fn search_route(
     println!("[Route] 거리: {:.0}m → 도보 + 대중교통 동시 탐색", distance);
 
     let cache_key = format!(
-        "route:list:v3:{:.4}:{:.4}:{:.4}:{:.4}",
+        "route:list:v4:{:.4}:{:.4}:{:.4}:{:.4}",
         query.sx, query.sy, query.ex, query.ey
     );
 
@@ -335,7 +335,7 @@ pub async fn search_route_detail(
 
     let path_index = query.path_index.unwrap_or(0);
     let cache_key = format!(
-        "route:detail:v3:{:.4}:{:.4}:{:.4}:{:.4}:{}",
+        "route:detail:v4:{:.4}:{:.4}:{:.4}:{:.4}:{}",
         query.sx, query.sy, query.ex, query.ey, path_index
     );
 

@@ -250,11 +250,11 @@ impl OdsayService {
                 .map(|st| StationPoint {
                     index: st["index"].as_i64().unwrap_or(0),
                     name: st["stationName"].as_str().unwrap_or("").to_string(),
-                    x: st["x"].as_str()
-                        .and_then(|s| s.parse::<f64>().ok())
+                    x: st["x"].as_f64()
+                        .or_else(|| st["x"].as_str().and_then(|s| s.parse().ok()))
                         .unwrap_or(0.0),
-                    y: st["y"].as_str()
-                        .and_then(|s| s.parse::<f64>().ok())
+                    y: st["y"].as_f64()
+                        .or_else(|| st["y"].as_str().and_then(|s| s.parse().ok()))
                         .unwrap_or(0.0),
                     station_id: st["stationID"].as_i64(),
                     local_station_id: st["localStationID"].as_str().map(|s| s.to_string()),  // ← 추가
@@ -267,17 +267,17 @@ impl OdsayService {
                 distance: sp["distance"].as_i64().unwrap_or(0),
                 start_name: sp["startName"].as_str().map(|s| s.to_string()),
                 end_name: sp["endName"].as_str().map(|s| s.to_string()),
-                start_x: sp["startX"].as_f64(),
-                start_y: sp["startY"].as_f64(),
-                end_x: sp["endX"].as_f64(),
-                end_y: sp["endY"].as_f64(),
+                start_x: sp["startX"].as_f64().or_else(|| sp["startX"].as_str().and_then(|s| s.parse().ok())),
+                start_y: sp["startY"].as_f64().or_else(|| sp["startY"].as_str().and_then(|s| s.parse().ok())),
+                end_x: sp["endX"].as_f64().or_else(|| sp["endX"].as_str().and_then(|s| s.parse().ok())),
+                end_y: sp["endY"].as_f64().or_else(|| sp["endY"].as_str().and_then(|s| s.parse().ok())),
                 lane_name,
                 stations,
                 // 지하철 출구 좌표 (AR 진입/탈출 지점)
-                start_exit_x: sp["startExitX"].as_f64(),
-                start_exit_y: sp["startExitY"].as_f64(),
-                end_exit_x: sp["endExitX"].as_f64(),
-                end_exit_y: sp["endExitY"].as_f64(),
+                start_exit_x: sp["startExitX"].as_f64().or_else(|| sp["startExitX"].as_str().and_then(|s| s.parse().ok())),
+                start_exit_y: sp["startExitY"].as_f64().or_else(|| sp["startExitY"].as_str().and_then(|s| s.parse().ok())),
+                end_exit_x: sp["endExitX"].as_f64().or_else(|| sp["endExitX"].as_str().and_then(|s| s.parse().ok())),
+                end_exit_y: sp["endExitY"].as_f64().or_else(|| sp["endExitY"].as_str().and_then(|s| s.parse().ok())),
                 station_id: sp["startID"].as_i64(),
                 bus_id,
                 bus_local_id,       
