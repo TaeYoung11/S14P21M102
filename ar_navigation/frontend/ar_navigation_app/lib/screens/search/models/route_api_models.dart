@@ -267,6 +267,7 @@ class RouteStation {
     required this.y,
     this.stationId,
     this.localStationId,
+    this.arsId,
   });
 
   final int index;
@@ -275,6 +276,7 @@ class RouteStation {
   final double y;
   final int? stationId;
   final String? localStationId;
+  final String? arsId;
 
   factory RouteStation.fromJson(Map<String, dynamic> json) {
     return RouteStation(
@@ -284,6 +286,7 @@ class RouteStation {
       y: _readDouble(json['y']),
       stationId: _tryReadInt(json['station_id']),
       localStationId: _readString(json['local_station_id']),
+      arsId: _readString(json['ars_id']),
     );
   }
 }
@@ -310,6 +313,7 @@ class RouteSegmentDetail {
     this.busId,
     this.busLocalId,
     this.localStationId,
+    this.arsId,
     this.mapObject,
     this.pathPoints,
   });
@@ -333,6 +337,7 @@ class RouteSegmentDetail {
   final int? busId;
   final String? busLocalId;
   final String? localStationId;
+  final String? arsId;
   final String? mapObject;
   final List<MapPoint>? pathPoints;
 
@@ -363,6 +368,7 @@ class RouteSegmentDetail {
       busId: busId,
       busLocalId: busLocalId,
       localStationId: localStationId,
+      arsId: arsId ?? this.arsId,
       mapObject: mapObject,
       pathPoints: pathPoints ?? this.pathPoints,
     );
@@ -397,6 +403,7 @@ class RouteSegmentDetail {
       busId: _tryReadInt(json['bus_id']),
       busLocalId: _readString(json['bus_local_id']),
       localStationId: _readString(json['local_station_id']),
+      arsId: _readString(json['ars_id']),
       mapObject: _readString(json['map_object']),
     );
   }

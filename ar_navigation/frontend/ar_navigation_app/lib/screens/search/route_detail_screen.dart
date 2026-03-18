@@ -1044,7 +1044,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
               laneName: segment.laneName,
               stationId: segment.stationId,
               localStationId: segment.localStationId,
+              arsId: segment.arsId,
               endLocalStationId: endLocalStationId,
+              endArsId: segment.stations.isNotEmpty ? segment.stations.last.arsId : null,
               stations: segment.stations,
             );
           }).toList()
@@ -1176,7 +1178,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                   if (segment.trafficType == 1 || segment.trafficType == 2) ...[
                     _buildStopHeader(
                       name: segment.startName ?? '승차 정류장',
-                      id: segment.localStationId,
+                      id: segment.arsId ?? segment.localStationId,
                       type: '승차',
                       isAlighting: false,
                     ),
@@ -1214,7 +1216,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                     const SizedBox(height: 16),
                     _buildStopHeader(
                       name: segment.endName ?? '하차 정류장',
-                      id: segment.endLocalStationId,
+                      id: segment.endArsId ?? segment.endLocalStationId,
                       type: '하차',
                       isAlighting: true,
                     ),
@@ -1254,7 +1256,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                   padding: const EdgeInsets.only(top: 2),
                   child: Text(
                     id,
-                    style: AppTextStyles.muted13.copyWith(fontSize: 14),
+                    style: AppTextStyles.muted13.copyWith(fontSize: 14, color: AppColors.primaryBlue.withOpacity(0.8)),
                   ),
                 ),
             ],
@@ -1279,7 +1281,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   bool _isPhysicalStopId(String id) {
     final numeric = RegExp(r'^\d+$');
     if (!numeric.hasMatch(id)) return false;
-    return id.length <= 6;
+    // ARS ID는 보통 5~6자리지만, 경기도 등은 9자리인 경우도 있으므로 9자리까지 허용
+    return id.length <= 9;
   }
 
   Widget _buildWalkingInfo(_TimelineSegment segment) {
@@ -1342,9 +1345,20 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
         children: stations.map((station) {
           return Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: Text(
-              station.name,
-              style: AppTextStyles.muted13.copyWith(color: Colors.black87),
+            child: Row(
+              children: [
+                Text(
+                  station.name,
+                  style: AppTextStyles.muted13.copyWith(color: Colors.black87),
+                ),
+                if (station.arsId != null && station.arsId!.isNotEmpty) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    station.arsId!,
+                    style: AppTextStyles.muted13.copyWith(fontSize: 11, color: AppColors.primaryBlue.withOpacity(0.6)),
+                  ),
+                ],
+              ],
             ),
           );
         }).toList(),
@@ -1786,7 +1800,9 @@ class _TimelineSegment {
     this.laneName,
     this.stationId,
     this.localStationId,
+    this.arsId,
     this.endLocalStationId,
+    this.endArsId,
     this.stations = const [],
   });
 
@@ -1798,7 +1814,9 @@ class _TimelineSegment {
   final String? laneName;
   final int? stationId;
   final String? localStationId;
+  final String? arsId;
   final String? endLocalStationId;
+  final String? endArsId;
   final List<RouteStation> stations;
 }
 
