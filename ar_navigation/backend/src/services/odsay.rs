@@ -213,20 +213,30 @@ impl OdsayService {
 
             let map_object = match traffic_type {
                 1 => {
-                    let lane_id  = sp["lane"][0]["subwayCode"].as_i64().unwrap_or(0);
-                    let start_id = sp["startID"].as_i64().unwrap_or(0);
-                    let end_id   = sp["endID"].as_i64().unwrap_or(0);
-                    let start_x  = sp["startX"].as_f64().unwrap_or(0.0);
-                    let start_y  = sp["startY"].as_f64().unwrap_or(0.0);
-                    Some(format!("{}:{}@{}:{}:{}:{}", start_x, start_y, traffic_type, lane_id, start_id, end_id))
+                    // ODSay 원본 mapObject 필드 먼저 확인
+                    if let Some(map_obj) = sp["mapObject"].as_str() {
+                        Some(map_obj.to_string())
+                    } else {
+                        // 없으면 직접 조합
+                        let lane_id  = sp["lane"][0]["subwayCode"].as_i64().unwrap_or(0);
+                        let start_id = sp["startID"].as_i64().unwrap_or(0);
+                        let end_id   = sp["endID"].as_i64().unwrap_or(0);
+                        let start_x  = sp["startX"].as_f64().unwrap_or(0.0);
+                        let start_y  = sp["startY"].as_f64().unwrap_or(0.0);
+                        Some(format!("{}:{}@{}:{}:{}:{}", start_x, start_y, traffic_type, lane_id, start_id, end_id))
+                    }
                 }
                 2 => {
-                    let lane_id  = sp["lane"][0]["busID"].as_i64().unwrap_or(0);
-                    let start_id = sp["startID"].as_i64().unwrap_or(0);
-                    let end_id   = sp["endID"].as_i64().unwrap_or(0);
-                    let start_x  = sp["startX"].as_f64().unwrap_or(0.0);
-                    let start_y  = sp["startY"].as_f64().unwrap_or(0.0);
-                    Some(format!("{}:{}@{}:{}:{}:{}", start_x, start_y, traffic_type, lane_id, start_id, end_id))
+                    if let Some(map_obj) = sp["mapObject"].as_str() {
+                        Some(map_obj.to_string())
+                    } else {
+                        let lane_id  = sp["lane"][0]["busID"].as_i64().unwrap_or(0);
+                        let start_id = sp["startID"].as_i64().unwrap_or(0);
+                        let end_id   = sp["endID"].as_i64().unwrap_or(0);
+                        let start_x  = sp["startX"].as_f64().unwrap_or(0.0);
+                        let start_y  = sp["startY"].as_f64().unwrap_or(0.0);
+                        Some(format!("{}:{}@{}:{}:{}:{}", start_x, start_y, traffic_type, lane_id, start_id, end_id))
+                    }
                 }
                 _ => None,
             };
