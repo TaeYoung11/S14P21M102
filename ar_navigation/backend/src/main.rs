@@ -156,17 +156,17 @@ async fn main() -> std::io::Result<()> {
             .route("/health", web::get().to(|| async {
                 HttpResponse::Ok().body("Backend OK")
             }))
-            .route("/api/route",         web::get().to(api::route::search_route))
-            .route("/api/route/detail",  web::get().to(api::route::search_route_detail))
-            .route("/api/route/walking", web::get().to(api::route::search_walking))
-            .route("/api/realtime/subway/location", web::get().to(api::realtime::get_train_location))
-            .route("/api/realtime/subway/arrival",  web::get().to(api::realtime::get_arrival_info))
-            .route("/api/realtime/bus/arrival",     web::get().to(api::realtime::get_bus_arrival))
-            .route("/api/realtime/bus/location",    web::get().to(api::realtime::get_bus_location))
-            .route("/api/fare",               web::get().to(api::fare::get_fare))
-            .route("/api/navigation/start",   web::post().to(navigation_start)) 
-            .route("/api/navigation/stop",    web::post().to(navigation_stop))
-            .route("/api/route/lane", web::get().to(api::route::get_lane_graphic))
+            .route("/route",         web::get().to(api::route::search_route))
+            .route("/route/detail",  web::get().to(api::route::search_route_detail))
+            .route("/route/walking", web::get().to(api::route::search_walking))
+            .route("/realtime/subway/location", web::get().to(api::realtime::get_train_location))
+            .route("/realtime/subway/arrival",  web::get().to(api::realtime::get_arrival_info))
+            .route("/realtime/bus/arrival",     web::get().to(api::realtime::get_bus_arrival))
+            .route("/realtime/bus/location",    web::get().to(api::realtime::get_bus_location))
+            .route("/fare",               web::get().to(api::fare::get_fare))
+            .route("/navigation/start",   web::post().to(navigation_start)) 
+            .route("/navigation/stop",    web::post().to(navigation_stop))
+            .route("/route/lane", web::get().to(api::route::get_lane_graphic))
             
     }).bind("0.0.0.0:8080")?.run().await
 }
