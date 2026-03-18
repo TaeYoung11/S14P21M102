@@ -244,7 +244,7 @@ class RouteApiService {
     for (final uri in uris) {
       try {
         final response = await _client.get(uri);
-        return _decodeJson(response);
+        return _decodeJson(response, silent: true);
       } on RouteApiException catch (error) {
         lastError = error;
       } catch (_) {
@@ -450,7 +450,7 @@ class RouteApiService {
     for (final uri in uris) {
       try {
         final response = await _client.get(uri);
-        final decoded = _decodeJson(response);
+        final decoded = _decodeJson(response, silent: true);
         final recordCount = _countRealtimeRecords(decoded['data']);
         if (recordCount > bestRecordCount) {
           bestRecordCount = recordCount;
@@ -526,11 +526,10 @@ class RouteApiService {
     return result;
   }
 
-  Map<String, dynamic> _decodeJson(http.Response response) {
+  Map<String, dynamic> _decodeJson(http.Response response, {bool silent = false}) {
     final body = utf8.decode(response.bodyBytes);
-    // 서버 에러 메시지를 가능한 한 그대로 UI까지 전달한다.
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      if (kDebugMode) {
+      if (!silent && kDebugMode) {
         debugPrint('[RouteApiService] 서버 응답 오류: ${response.statusCode}');
         debugPrint('[RouteApiService] 응답 바디: $body');
       }

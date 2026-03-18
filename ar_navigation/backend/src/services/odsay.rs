@@ -339,9 +339,9 @@ impl OdsayService {
         let encoded_key = encode(&self.api_key).to_string();
         let encoded_map = encode(&converted).to_string();
         
-        // loadLaneArray를 사용하고 lang=0을 고정합니다.
+        // loadLane을 사용하고 lang=0을 고정합니다.
         let url = format!(
-            "https://api.odsay.com/v1/api/loadLaneArray?mapObject={}&apiKey={}&lang=0",
+            "https://api.odsay.com/v1/api/loadLane?mapObject={}&apiKey={}&lang=0",
             encoded_map, encoded_key
         );
 
@@ -349,9 +349,9 @@ impl OdsayService {
         let status = response.status();
         let text = response.text().await?;
         
-        println!("[loadLaneArray] ODSay Status: {}, URL: {}", status, url);
+        println!("[loadLane] ODSay Status: {}, URL: {}", status, url);
         if !status.is_success() {
-            println!("[loadLaneArray] ODSay Error Body: {}", text);
+            println!("[loadLane] ODSay Error Body: {}", text);
         }
 
         let json: serde_json::Value = serde_json::from_str(&text)
