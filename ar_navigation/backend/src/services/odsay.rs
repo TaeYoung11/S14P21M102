@@ -75,8 +75,6 @@ pub struct SegmentDetail {
     pub bus_local_id: Option<String>,      
     pub local_station_id: Option<String>,  
     pub ars_id: Option<String>,
-    pub end_local_station_id: Option<String>,
-    pub end_ars_id: Option<String>,
     pub map_object: Option<String>,
 }
 
@@ -212,28 +210,15 @@ impl OdsayService {
                 None
             };
 
-            // 실제 번호판 ID (arsID) 추출 (첫 정류장 = 승차)
-            let ars_id = sp["passStopList"]["stations"]
+            // 버스 정류장 번호표 ID: passStopList 첫 정류장의 localStationID가 실제 번호표 ID
+            // startLocalStationID는 ODSay 내부 ID (너무 길 수 있음)
+            let local_station_id = sp["passStopList"]["stations"]
                 .as_array()
                 .and_then(|arr| arr.first())
-                .and_then(|st| st["arsID"].as_str())
-                .map(|s| s.to_string());
-
-            // 하차 정류장 번호판 ID
-            let end_ars_id = sp["passStopList"]["stations"]
-                .as_array()
-                .and_then(|arr| arr.last())
-                .and_then(|st| st["arsID"].as_str())
-                .map(|s| s.to_string());
-
-            // 실시간 조회용 ID (경기도 등 내부 ID)
-            let local_station_id = sp["startLocalStationID"]
-                .as_str()
-                .map(|s| s.to_string());
-
-            let end_local_station_id = sp["endLocalStationID"]
-                .as_str()
-                .map(|s| s.to_string());
+                .and_then(|st| st["localStationID"].as_str())
+                .map(|s| s.to_string())
+                // 폴백: startLocalStationID
+                .or_else(|| sp["startLocalStationID"].as_str().map(|s| s.to_string()));
 
             let map_object = if traffic_type == 1 || traffic_type == 2 {
                 // 1. ODSay 세그먼트 레벨 mapObject/mapObj 확인
@@ -306,9 +291,7 @@ impl OdsayService {
                 bus_id,
                 bus_local_id,       
                 local_station_id,
-                ars_id,
-                end_local_station_id,
-                end_ars_id,
+                ars_id: sp["arsID"].as_str().map(|s| s.to_string()),
                 map_object,
             }
         }).collect();
@@ -403,6 +386,19 @@ Y"].as_str().and_then(|s| s.parse().ok())),
             .unwrap_or(serde_json::json!({"error": "파싱 실패", "status": status.as_u16(), "raw": text}));
 
         Ok(json)
+    }
+
+    pub async fn get_bus_lane_detail(
+        &self,
+        bus_id: &str,
+    ) -> Result<serde_json::Value, reqwest::Error> {
+        let encoded_key = encode(&self.api_key).to_string();
+        let url = format!(
+            "https://api.odsay.com/v1/api/busLaneDetail?busID={}&apiKey={}",
+            bus_id, encoded_key
+        );
+
+        self.client.get(&url).send().await?.json::<serde_json::Value>().await
     }
     
 }
