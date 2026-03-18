@@ -213,13 +213,31 @@ impl OdsayService {
                 .map(|s| s.to_string());
 
             let map_object = if traffic_type == 1 || traffic_type == 2 {
-                // 1. 세그먼트 레벨 mapObject (대문자 O)
-                // 2. 세그먼트 레벨 mapObj (소문자 j) - 버전/환경 차이 대비
-                // 3. 전체 경로 레벨 global_map_obj (info.mapObj)
-                sp["mapObject"].as_str()
-                    .or_else(|| sp["mapObj"].as_str())
-                    .or(global_map_obj)
-                    .map(|s| s.to_string())
+                // 1. ODSay 세그먼트 레벨 mapObject/mapObj 확인
+                let segment_obj = sp["mapObject"].as_str()
+                    .or_else(|| sp["mapObj"].as_str());
+
+                if let Some(obj) = segment_obj {
+                    Some(obj.to_string())
+                } else if let Some(global) = global_map_obj {
+                    // 2. 전체 경로 레벨 mapObj (폴백)
+                    Some(global.to_string())
+                } else {
+                    // 3. 직접 합성 (User Spec: BaseX:BaseY@ID:Class:StartIdx:EndIdx)
+                    // Class: 1(Bus), 2(Subway)
+                    let class = if traffic_type == 1 { 2 } else { 1 };
+                    let id = if traffic_type == 1 {
+                        sp["lane"][0]["subwayCode"].as_i64()
+                    } else {
+                        sp["lane"][0]["busID"].as_i64()
+                    }.unwrap_or(0);
+                    let s_idx = sp["startID"].as_i64().unwrap_or(-1);
+                    let e_idx = sp["endID"].as_i64().unwrap_or(-1);
+                    
+                    // 0:0@... 형식으로 합성 (상대 좌표계)
+                    println!("[to_route_detail] map_object 직접 합성: 0:0@{}:{}:{}:{}", id, class, s_idx, e_idx);
+                    Some(format!("0:0@{}:{}:{}:{}", id, class, s_idx, e_idx))
+                }
             } else {
                 None
             };
