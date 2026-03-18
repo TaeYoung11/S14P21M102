@@ -99,19 +99,44 @@ class RouteApiService {
 
     final uris = _buildLaneCandidateUris(mapObject: trimmed);
     RouteApiException? lastError;
+    
     for (final uri in uris) {
+      if (kDebugMode) {
+        debugPrint('[RouteApiService] GET $uri');
+      }
       try {
         final response = await _client.get(uri);
-        return _decodeJson(response);
+        final decoded = _decodeJson(response);
+        
+        // ODSay나 백엔드가 200 OK를 주면서 바디에 에러를 담아주는 경우 대응
+        if (decoded.containsKey('error') || decoded.containsKey('error_code')) {
+          if (kDebugMode) {
+            debugPrint('[RouteApiService] 응답 바디에 에러 포함됨: $decoded');
+          }
+          lastError = RouteApiException(
+            '응답 바디 에러: ${decoded['error'] ?? decoded['message'] ?? '알 수 없는 오류'}',
+            statusCode: response.statusCode,
+          );
+          continue; // 다음 후보 시도
+        }
+        
+        return decoded;
       } on RouteApiException catch (error) {
+        if (kDebugMode) {
+          debugPrint('[RouteApiService] 호출 실패 ($uri): $error');
+        }
         lastError = error;
-      } catch (_) {}
+      } catch (e) {
+        if (kDebugMode) {
+          debugPrint('[RouteApiService] 예외 발생 ($uri): $e');
+        }
+      }
     }
 
     if (lastError != null) {
       throw lastError;
     }
-    throw const RouteApiException('노선 그래픽 API 호출에 실패했습니다.');
+    throw const RouteApiException('노선 그래픽 API 모든 후보 호출에 실패했습니다.');
   }
 
   /// 카카오 모빌리티 길찾기(차도) 경로의 polyline 점 목록을 조회한다.
@@ -490,23 +515,15 @@ class RouteApiService {
 
   List<Uri> _buildLaneCandidateUris({required String mapObject}) {
     final base = _apiBaseUrl;
-    final endpoints = <String>{};
     const endpointPath = '/route/lane';
 
-    if (base.endsWith('/api')) {
-      endpoints.add('$base$endpointPath');
-      endpoints.add('$base/api$endpointPath');
-    } else {
-      endpoints.add('$base/api$endpointPath');
-      endpoints.add('$base$endpointPath');
-    }
+    // 정확한 엔드포인트 하나만 사용하도록 간소화합니다.
+    // 기반 URL이 이미 /api로 끝나면 추가 /api를 붙이지 않습니다.
+    final List<Uri> result = [
+      Uri.parse('$base$endpointPath').replace(queryParameters: {'map_object': mapObject})
+    ];
 
-    return endpoints
-        .map(
-          (raw) =>
-              Uri.parse(raw).replace(queryParameters: {'map_object': mapObject}),
-        )
-        .toList();
+    return result;
   }
 
   Map<String, dynamic> _decodeJson(http.Response response) {
