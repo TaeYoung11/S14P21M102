@@ -530,8 +530,12 @@ class RouteApiService {
     final body = utf8.decode(response.bodyBytes);
     // 서버 에러 메시지를 가능한 한 그대로 UI까지 전달한다.
     if (response.statusCode < 200 || response.statusCode >= 300) {
+      if (kDebugMode) {
+        debugPrint('[RouteApiService] 서버 응답 오류: ${response.statusCode}');
+        debugPrint('[RouteApiService] 응답 바디: $body');
+      }
       throw RouteApiException(
-        _extractErrorMessage(body) ?? '경로 API 호출에 실패했습니다.',
+        _extractErrorMessage(body) ?? '경로 API 호출에 실패했습니다. (상태 코드: ${response.statusCode})',
         statusCode: response.statusCode,
       );
     }
