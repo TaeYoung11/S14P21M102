@@ -208,9 +208,15 @@ impl OdsayService {
                 None
             };
 
-            let local_station_id = sp["startLocalStationID"]
-                .as_str()
-                .map(|s| s.to_string());
+            // 버스 정류장 번호표 ID: passStopList 첫 정류장의 localStationID가 실제 번호표 ID
+            // startLocalStationID는 ODSay 내부 ID (너무 길 수 있음)
+            let local_station_id = sp["passStopList"]["stations"]
+                .as_array()
+                .and_then(|arr| arr.first())
+                .and_then(|st| st["localStationID"].as_str())
+                .map(|s| s.to_string())
+                // 폴백: startLocalStationID
+                .or_else(|| sp["startLocalStationID"].as_str().map(|s| s.to_string()));
 
             let map_object = if traffic_type == 1 || traffic_type == 2 {
                 // 1. ODSay 세그먼트 레벨 mapObject/mapObj 확인
@@ -270,7 +276,7 @@ impl OdsayService {
                 start_x: sp["startX"].as_f64().or_else(|| sp["startX"].as_str().and_then(|s| s.parse().ok())),
                 start_y: sp["startY"].as_f64().or_else(|| sp["startY"].as_str().and_then(|s| s.parse().ok())),
                 end_x: sp["endX"].as_f64().or_else(|| sp["endX"].as_str().and_then(|s| s.parse().ok())),
-                end_y: sp["endY"].as_f64().or_else(|| sp["endY"].as_str().and_then(|s| s.parse().ok())),
+                end_y: sp["endY"].as_f64().or_else(|| sp["end
                 lane_name,
                 stations,
                 // 지하철 출구 좌표 (AR 진입/탈출 지점)
@@ -292,7 +298,7 @@ impl OdsayService {
             total_fare: info["payment"].as_i64().unwrap_or(0),
             segments,
         })
-
+Y"].as_str().and_then(|s| s.parse().ok())),
     }
 
     pub fn extract_fare(response: &serde_json::Value, path_index: usize) -> Option<FareInfo> {
