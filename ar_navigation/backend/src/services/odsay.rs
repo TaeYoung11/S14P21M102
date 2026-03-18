@@ -180,6 +180,7 @@ impl OdsayService {
 
         let path = response["result"]["path"].as_array()?.get(path_index)?;
         let info = &path["info"];
+        let global_map_obj = info["mapObj"].as_str();
         let sub_paths = path["subPath"].as_array()?;
 
         let segments = sub_paths.iter().map(|sp| {
@@ -211,35 +212,16 @@ impl OdsayService {
                 .as_str()
                 .map(|s| s.to_string());
 
-            let map_object = match traffic_type {
-                1 => {
-                    // ODSay 원본 mapObject 필드 먼저 확인
-                    if let Some(map_obj) = sp["mapObject"].as_str() {
-                        Some(map_obj.to_string())
-                    } else {
-                        // 없으면 직접 조합 (좌표는 정수여야 함)
-                        let lane_id  = sp["lane"][0]["subwayCode"].as_i64().unwrap_or(0);
-                        let start_id = sp["startID"].as_i64().unwrap_or(0);
-                        let end_id   = sp["endID"].as_i64().unwrap_or(0);
-                        let start_x  = sp["startX"].as_f64().unwrap_or(0.0) as i64;
-                        let start_y  = sp["startY"].as_f64().unwrap_or(0.0) as i64;
-                        Some(format!("{}:{}@{}:{}:{}:{}", start_x, start_y, traffic_type, lane_id, start_id, end_id))
-                    }
-                }
-                2 => {
-                    if let Some(map_obj) = sp["mapObject"].as_str() {
-                        Some(map_obj.to_string())
-                    } else {
-                        // 없으면 직접 조합 (좌표는 정수여야 함)
-                        let lane_id  = sp["lane"][0]["busID"].as_i64().unwrap_or(0);
-                        let start_id = sp["startID"].as_i64().unwrap_or(0);
-                        let end_id   = sp["endID"].as_i64().unwrap_or(0);
-                        let start_x  = sp["startX"].as_f64().unwrap_or(0.0) as i64;
-                        let start_y  = sp["startY"].as_f64().unwrap_or(0.0) as i64;
-                        Some(format!("{}:{}@{}:{}:{}:{}", start_x, start_y, traffic_type, lane_id, start_id, end_id))
-                    }
-                }
-                _ => None,
+            let map_object = if traffic_type == 1 || traffic_type == 2 {
+                // 1. 세그먼트 레벨 mapObject (대문자 O)
+                // 2. 세그먼트 레벨 mapObj (소문자 j) - 버전/환경 차이 대비
+                // 3. 전체 경로 레벨 global_map_obj (info.mapObj)
+                sp["mapObject"].as_str()
+                    .or_else(|| sp["mapObj"].as_str())
+                    .or(global_map_obj)
+                    .map(|s| s.to_string())
+            } else {
+                None
             };
 
             // 경유 정류장/역 파싱 (AR waypoint)
@@ -363,15 +345,17 @@ impl OdsayService {
             encoded_map, encoded_key
         );
 
-        if cfg!(debug_assertions) {
-            println!("[loadLaneArray] URL: {}", url);
-        }
-
         let response = self.client.get(&url).send().await?;
+        let status = response.status();
         let text = response.text().await?;
         
+        println!("[loadLaneArray] ODSay Status: {}, URL: {}", status, url);
+        if !status.is_success() {
+            println!("[loadLaneArray] ODSay Error Body: {}", text);
+        }
+
         let json: serde_json::Value = serde_json::from_str(&text)
-            .unwrap_or(serde_json::json!({"error": "파싱 실패", "raw_": text}));
+            .unwrap_or(serde_json::json!({"error": "파싱 실패", "status": status.as_u16(), "raw": text}));
 
         Ok(json)
     }
