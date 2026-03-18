@@ -197,6 +197,10 @@ impl OdsayService {
                 None
             };
 
+            if traffic_type == 2 {
+                println!("[버스 lane 원본]: {:?}", sp["lane"][0]);
+            }
+
             let bus_local_id = if traffic_type == 2 {
                 sp["lane"][0]["busLocalBlID"].as_str().map(|s| s.to_string())
             } else {
@@ -336,8 +340,28 @@ impl OdsayService {
         &self,
         map_object: &str,
     ) -> Result<serde_json::Value, reqwest::Error> {
+
+        // 소수점 좌표 → 정수 변환
+        // "127.036371:37.500643@1:2:221:222" → "127:37@1:2:221:222"
+        let converted = if let Some(at_pos) = map_object.find('@') {
+            let coords = &map_object[..at_pos];
+            let rest   = &map_object[at_pos..];
+            let parts: Vec<&str> = coords.split(':').collect();
+            if parts.len() == 2 {
+                let x = parts[0].parse::<f64>().unwrap_or(0.0) as i64;
+                let y = parts[1].parse::<f64>().unwrap_or(0.0) as i64;
+                format!("{}:{}{}", x, y, rest)
+            } else {
+                map_object.to_string()
+            }
+        } else {
+            map_object.to_string()
+        };
+
+        println!("[loadLane] 원본: {} → 변환: {}", map_object, converted);
+
         let encoded_key = encode(&self.api_key).to_string();
-        let encoded_map = encode(map_object).to_string();
+        let encoded_map = encode(&converted).to_string();
         let url = format!(
             "https://api.odsay.com/v1/api/loadLane?mapObject={}&apiKey={}",
             encoded_map, encoded_key
