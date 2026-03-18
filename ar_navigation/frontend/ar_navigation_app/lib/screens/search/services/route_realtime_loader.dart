@@ -1,0 +1,169 @@
+import '../models/route_api_models.dart';
+import 'route_api_service.dart';
+import 'route_realtime_adapter.dart';
+
+/// RouteSegmentDetail 기반 실시간 도착 정보를 로드하는 헬퍼.
+class RouteRealtimeLoader {
+  RouteRealtimeLoader({RouteApiService? api})
+      : _api = api ?? RouteApiService();
+
+  final RouteApiService _api;
+
+  Future<RealtimePanelData> load(RouteSegmentDetail segment) async {
+    if (segment.trafficType == 1) {
+      return _loadSubway(segment);
+    }
+    if (segment.trafficType == 2) {
+      return _loadBus(segment);
+    }
+    return const RealtimePanelData.empty();
+  }
+
+  Future<RealtimePanelData> _loadSubway(RouteSegmentDetail segment) async {
+    final stationCandidates =
+        RouteRealtimeAdapter.buildSubwayStationCandidates(segment);
+    if (stationCandidates.isEmpty) {
+      return const RealtimePanelData.empty();
+    }
+
+    for (final station in stationCandidates) {
+      try {
+        final arrivals = await _api.searchSubwayArrival(station: station);
+        if (arrivals.isNotEmpty) {
+          return RouteRealtimeAdapter.buildSubwayFromArrival(arrivals);
+        }
+      } catch (_) {}
+    }
+
+    final lineCandidates =
+        RouteRealtimeAdapter.buildSubwayLineCandidates(segment.laneName);
+    if (lineCandidates.isEmpty) {
+      return const RealtimePanelData.empty();
+    }
+
+    for (final line in lineCandidates) {
+      try {
+        final locations = await _api.searchSubwayLocation(line: line);
+        if (locations.isNotEmpty) {
+          return RouteRealtimeAdapter.buildSubwayFromLocations(
+            locations,
+            stationCandidates: stationCandidates,
+            lineName: line,
+            selectedStation: stationCandidates.first,
+          );
+        }
+      } catch (_) {}
+    }
+
+    return const RealtimePanelData.empty();
+  }
+
+  Future<RealtimePanelData> _loadBus(RouteSegmentDetail segment) async {
+    final stationCandidates = _buildBusStationCandidates(segment);
+    final fallbackLocalStationId = _resolveLocalStationId(segment);
+    final localRouteId = _resolveLocalRouteId(segment);
+    if (stationCandidates.isEmpty) {
+      return const RealtimePanelData.empty();
+    }
+
+    for (final candidate in stationCandidates) {
+      try {
+        final arrivals = await _api.searchBusArrival(
+          stationId: candidate.key,
+          localStationId: candidate.value ?? fallbackLocalStationId,
+          localRouteId: localRouteId,
+        );
+        final panel = RouteRealtimeAdapter.buildBus(
+          arrivals,
+          laneName: segment.laneName,
+        );
+        if (panel.headline.isNotEmpty || panel.message != null) {
+          return panel;
+        }
+      } catch (_) {}
+    }
+
+    return const RealtimePanelData.empty();
+  }
+
+  List<MapEntry<String, String?>> _buildBusStationCandidates(
+    RouteSegmentDetail segment,
+  ) {
+    final candidates = <MapEntry<String, String?>>[];
+    final seen = <String>{};
+
+    void addCandidate(int? stationId, String? localStationId) {
+      if (stationId == null) {
+        return;
+      }
+      final stationValue = stationId.toString().trim();
+      if (stationValue.isEmpty) {
+        return;
+      }
+      final localValue = localStationId?.trim();
+      final dedupeKey = '$stationValue|${localValue ?? ''}';
+      if (!seen.add(dedupeKey)) {
+        return;
+      }
+      candidates.add(MapEntry(stationValue, localValue));
+    }
+
+    final normalizedStart = RouteRealtimeAdapter.normalizeStationName(
+      segment.startName,
+    );
+
+    for (final station in segment.stations) {
+      if (RouteRealtimeAdapter.normalizeStationName(station.name) !=
+          normalizedStart) {
+        continue;
+      }
+      addCandidate(station.stationId, station.localStationId);
+    }
+
+    addCandidate(segment.stationId, segment.localStationId);
+
+    for (final station in segment.stations) {
+      addCandidate(station.stationId, station.localStationId);
+    }
+
+    return candidates;
+  }
+
+  String? _resolveLocalStationId(RouteSegmentDetail segment) {
+    final fromSegment = segment.localStationId?.trim();
+    if (fromSegment != null && fromSegment.isNotEmpty) {
+      return fromSegment;
+    }
+
+    final normalizedStart = RouteRealtimeAdapter.normalizeStationName(
+      segment.startName,
+    );
+    for (final station in segment.stations) {
+      if (RouteRealtimeAdapter.normalizeStationName(station.name) !=
+          normalizedStart) {
+        continue;
+      }
+      final candidate = station.localStationId?.trim();
+      if (candidate != null && candidate.isNotEmpty) {
+        return candidate;
+      }
+    }
+
+    for (final station in segment.stations) {
+      final candidate = station.localStationId?.trim();
+      if (candidate != null && candidate.isNotEmpty) {
+        return candidate;
+      }
+    }
+
+    return null;
+  }
+
+  String? _resolveLocalRouteId(RouteSegmentDetail segment) {
+    final candidate = segment.busLocalId?.trim();
+    if (candidate == null || candidate.isEmpty) {
+      return null;
+    }
+    return candidate;
+  }
+}

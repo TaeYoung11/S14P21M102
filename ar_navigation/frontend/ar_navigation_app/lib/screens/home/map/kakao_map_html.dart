@@ -38,6 +38,8 @@ String buildKakaoMapHtml({
       let locationFovLayer = null;
       let locationArrowLayer = null;
       let destinationOverlay = null;
+      let routePolyline = null;
+      let routePolylines = [];
       let mapInitRequested = false;
       window.__mapReady = false;
       window.__fovVisible = false;
@@ -423,6 +425,274 @@ String buildKakaoMapHtml({
           destinationOverlay.setPosition(position);
         }
       }
+
+      function clearRouteLines() {
+        try {
+          if (routePolyline) {
+            routePolyline.setMap(null);
+            routePolyline = null;
+          }
+          if (Array.isArray(routePolylines)) {
+            routePolylines.forEach(function(line) {
+              if (line && typeof line.setMap === 'function') {
+                line.setMap(null);
+              }
+            });
+          }
+          routePolylines = [];
+        } catch (_) {
+        }
+      }
+
+      window.__drawRoute = function(rawPoints) {
+        try {
+          if (!map || !window.kakao || !kakao.maps) {
+            return;
+          }
+
+          let points = rawPoints;
+          if (typeof rawPoints === 'string') {
+            points = JSON.parse(rawPoints);
+          }
+
+          if (!Array.isArray(points) || points.length === 0) {
+            return;
+          }
+
+          const path = [];
+          const bounds = new kakao.maps.LatLngBounds();
+
+          points.forEach(function(item) {
+            const lat = Number(item && item.lat);
+            const lng = Number(item && item.lng);
+            if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+              return;
+            }
+            const position = createLatLng(lat, lng);
+            if (!position) {
+              return;
+            }
+            path.push(position);
+            bounds.extend(position);
+          });
+
+          if (path.length === 0) {
+            return;
+          }
+
+          clearRouteLines();
+
+          routePolyline = new kakao.maps.Polyline({
+            path: path,
+            strokeWeight: 6,
+            strokeColor: '#1F67D8',
+            strokeOpacity: 0.88,
+            strokeStyle: 'solid',
+            endArrow: true,
+          });
+          routePolyline.setMap(map);
+
+          const start = points[0];
+          const end = points[points.length - 1];
+          if (start) {
+            createOrMoveMarker(Number(start.lat), Number(start.lng));
+          }
+          if (end) {
+            createOrMoveDestinationMarker(Number(end.lat), Number(end.lng));
+          }
+
+          if (path.length === 1) {
+            map.setCenter(path[0]);
+          } else {
+            map.setBounds(bounds, 36, 36, 36, 36);
+          }
+        } catch (e) {
+          if (typeof MapError !== 'undefined') {
+            MapError.postMessage(String(e));
+          }
+        }
+      };
+
+      window.__drawWalkingGeoJson = function(rawGeoJson) {
+        try {
+          if (!map || !window.kakao || !kakao.maps) {
+            return;
+          }
+
+          let geoJson = rawGeoJson;
+          if (typeof rawGeoJson === 'string') {
+            geoJson = JSON.parse(rawGeoJson);
+          }
+
+          const features = geoJson && geoJson.features;
+          if (!Array.isArray(features) || features.length === 0) {
+            return;
+          }
+
+          const path = [];
+          const bounds = new kakao.maps.LatLngBounds();
+
+          const pushCoord = function(coord) {
+            if (!Array.isArray(coord) || coord.length < 2) {
+              return;
+            }
+            const lng = Number(coord[0]);
+            const lat = Number(coord[1]);
+            if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+              return;
+            }
+            const position = createLatLng(lat, lng);
+            if (!position) {
+              return;
+            }
+            path.push(position);
+            bounds.extend(position);
+          };
+
+          features.forEach(function(feature) {
+            const geometry = feature && feature.geometry;
+            if (!geometry) {
+              return;
+            }
+
+            if (geometry.type === 'LineString' && Array.isArray(geometry.coordinates)) {
+              geometry.coordinates.forEach(function(coord) {
+                pushCoord(coord);
+              });
+            }
+
+            if (geometry.type === 'MultiLineString' && Array.isArray(geometry.coordinates)) {
+              geometry.coordinates.forEach(function(line) {
+                if (Array.isArray(line)) {
+                  line.forEach(function(coord) {
+                    pushCoord(coord);
+                  });
+                }
+              });
+            }
+          });
+
+          if (path.length === 0) {
+            return;
+          }
+
+          clearRouteLines();
+
+          routePolyline = new kakao.maps.Polyline({
+            path: path,
+            strokeWeight: 6,
+            strokeColor: '#1F67D8',
+            strokeOpacity: 0.9,
+            strokeStyle: 'solid',
+            endArrow: true,
+          });
+          routePolyline.setMap(map);
+
+          const start = path[0];
+          const end = path[path.length - 1];
+          if (start) {
+            createOrMoveMarker(start.getLat(), start.getLng());
+          }
+          if (end) {
+            createOrMoveDestinationMarker(end.getLat(), end.getLng());
+          }
+
+          if (path.length === 1) {
+            map.setCenter(path[0]);
+          } else {
+            map.setBounds(bounds, 36, 36, 36, 36);
+          }
+        } catch (e) {
+          if (typeof MapError !== 'undefined') {
+            MapError.postMessage(String(e));
+          }
+        }
+      };
+
+      window.__drawSegmentedRoute = function(rawSegments) {
+        try {
+          if (!map || !window.kakao || !kakao.maps) {
+            return;
+          }
+
+          let segments = rawSegments;
+          if (typeof rawSegments === 'string') {
+            segments = JSON.parse(rawSegments);
+          }
+
+          if (!Array.isArray(segments) || segments.length === 0) {
+            return;
+          }
+
+          clearRouteLines();
+
+          const bounds = new kakao.maps.LatLngBounds();
+          let firstPoint = null;
+          let lastPoint = null;
+
+          segments.forEach(function(segment) {
+            const rawPoints = segment && segment.points;
+            if (!Array.isArray(rawPoints) || rawPoints.length === 0) {
+              return;
+            }
+
+            const path = [];
+            rawPoints.forEach(function(item) {
+              const lat = Number(item && item.lat);
+              const lng = Number(item && item.lng);
+              if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+                return;
+              }
+              const position = createLatLng(lat, lng);
+              if (!position) {
+                return;
+              }
+              path.push(position);
+              bounds.extend(position);
+            });
+
+            if (path.length === 0) {
+              return;
+            }
+
+            if (!firstPoint) {
+              firstPoint = path[0];
+            }
+            lastPoint = path[path.length - 1];
+
+            const color = (segment && segment.color) ? String(segment.color) : '#1F67D8';
+            const trafficType = Number(segment && segment.trafficType);
+
+            const polyline = new kakao.maps.Polyline({
+              path: path,
+              strokeWeight: trafficType === 3 ? 5 : 6,
+              strokeColor: color,
+              strokeOpacity: trafficType === 3 ? 0.92 : 0.88,
+              strokeStyle: trafficType === 3 ? 'shortdot' : 'solid',
+              endArrow: false,
+            });
+            polyline.setMap(map);
+            routePolylines.push(polyline);
+          });
+
+          if (!firstPoint || !lastPoint) {
+            return;
+          }
+
+          createOrMoveMarker(firstPoint.getLat(), firstPoint.getLng());
+          createOrMoveDestinationMarker(lastPoint.getLat(), lastPoint.getLng());
+
+          if (firstPoint.getLat() === lastPoint.getLat() && firstPoint.getLng() === lastPoint.getLng()) {
+            map.setCenter(firstPoint);
+          } else {
+            map.setBounds(bounds, 36, 36, 36, 36);
+          }
+        } catch (e) {
+          if (typeof MapError !== 'undefined') {
+            MapError.postMessage(String(e));
+          }
+        }
+      };
 
       function initMap() {
         try {

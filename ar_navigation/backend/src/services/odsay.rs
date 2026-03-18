@@ -217,25 +217,22 @@ impl OdsayService {
                     if let Some(map_obj) = sp["mapObject"].as_str() {
                         Some(map_obj.to_string())
                     } else {
-                        // 없으면 직접 조합
+                        // 없으면 ID 기반 기초 조합 (좌표 제외)
                         let lane_id  = sp["lane"][0]["subwayCode"].as_i64().unwrap_or(0);
                         let start_id = sp["startID"].as_i64().unwrap_or(0);
                         let end_id   = sp["endID"].as_i64().unwrap_or(0);
-                        let start_x  = sp["startX"].as_f64().unwrap_or(0.0);
-                        let start_y  = sp["startY"].as_f64().unwrap_or(0.0);
-                        Some(format!("{}:{}@{}:{}:{}:{}", start_x, start_y, traffic_type, lane_id, start_id, end_id))
+                        Some(format!("{}:{}@{}:{}:{}:{}", start_id, end_id, traffic_type, lane_id, start_id, end_id))
                     }
                 }
                 2 => {
                     if let Some(map_obj) = sp["mapObject"].as_str() {
                         Some(map_obj.to_string())
                     } else {
+                        // 없으면 ID 기반 기초 조합 (좌표 제외)
                         let lane_id  = sp["lane"][0]["busID"].as_i64().unwrap_or(0);
                         let start_id = sp["startID"].as_i64().unwrap_or(0);
                         let end_id   = sp["endID"].as_i64().unwrap_or(0);
-                        let start_x  = sp["startX"].as_f64().unwrap_or(0.0);
-                        let start_y  = sp["startY"].as_f64().unwrap_or(0.0);
-                        Some(format!("{}:{}@{}:{}:{}:{}", start_x, start_y, traffic_type, lane_id, start_id, end_id))
+                        Some(format!("{}:{}@{}:{}:{}:{}", start_id, end_id, traffic_type, lane_id, start_id, end_id))
                     }
                 }
                 _ => None,
@@ -351,22 +348,7 @@ impl OdsayService {
         map_object: &str,
     ) -> Result<serde_json::Value, reqwest::Error> {
 
-        // 소수점 좌표 → 정수 변환
-        // "127.036371:37.500643@1:2:221:222" → "127:37@1:2:221:222"
-        let converted = if let Some(at_pos) = map_object.find('@') {
-            let coords = &map_object[..at_pos];
-            let rest   = &map_object[at_pos..];
-            let parts: Vec<&str> = coords.split(':').collect();
-            if parts.len() == 2 {
-                let x = parts[0].parse::<f64>().unwrap_or(0.0) as i64;
-                let y = parts[1].parse::<f64>().unwrap_or(0.0) as i64;
-                format!("{}:{}{}", x, y, rest)
-            } else {
-                map_object.to_string()
-            }
-        } else {
-            map_object.to_string()
-        };
+        let converted = map_object.to_string();
 
         println!("[loadLane] 원본: {} → 변환: {}", map_object, converted);
 
