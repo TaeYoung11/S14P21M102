@@ -37,6 +37,11 @@ pub struct LaneQuery {
     pub map_object: String,
 }
 
+#[derive(Deserialize, ToSchema)]
+pub struct BusLaneDetailQuery {
+    pub bus_id: String,
+}
+
 // 응답 스키마 (Swagger 문서용)
 
 #[derive(Serialize, ToSchema)]
@@ -99,6 +104,8 @@ pub struct StationSchema {
     pub y: f64,
     /// 정류장 ID (버스 도착 예정 조회용)
     pub station_id: Option<i64>,
+    /// 정류장 고유번호 (ARS ID)
+    pub ars_id: Option<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -136,6 +143,7 @@ pub struct SegmentDetailSchema {
     pub bus_id: Option<i64>,
     pub bus_local_id: Option<String>,      
     pub local_station_id: Option<String>, 
+    pub ars_id: Option<String>,
     pub map_object: Option<String>,
 }
 
