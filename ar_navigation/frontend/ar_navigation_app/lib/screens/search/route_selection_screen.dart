@@ -21,6 +21,13 @@ import 'services/route_api_service.dart';
 import 'services/route_realtime_adapter.dart';
 import 'utils/route_colors.dart';
 import 'utils/transit_labels.dart';
+import '../../route_flow/route_manager.dart';
+import '../ar/models/route_step.dart';
+import '../ar/models/step_type.dart';
+import '../ar/models/transport_type.dart';
+import 'services/route_mapping_adapter.dart';
+import 'services/route_mapping_loader.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 // 경로 목록 정렬 기준
 enum _SortMode { none, transfers, time, walk }
@@ -161,6 +168,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
       );
       _cachedUserLatitude = current.latitude;
       _cachedUserLongitude = current.longitude;
+      RouteManager.instance.updateLastPosition(current);
     } catch (_) {}
   }
 
@@ -1076,6 +1084,7 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
   static const Duration _realtimeCacheTtl = Duration(seconds: 30);
 
   bool _isLoadingDetail = true;
+  bool _isStartingGuidance = false;
   String? _errorMessage;
   RouteDetailResponse? _routeDetail;
 
@@ -1188,14 +1197,30 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
 
       if (!mounted) return;
 
+      // 고정밀 좌표 정보가 포함된 세그먼트 리스트 로드 (Detail Screen과 동일하게)
+      final loader = RouteMappingLoader();
+      final detailedSegments = await loader.loadDetailedSegments(
+        detail,
+        start: widget.startLocation,
+        destination: widget.destinationLocation,
+      );
+
+      final updatedDetail = RouteDetailResponse(
+        pathIndex: detail.pathIndex,
+        pathType: detail.pathType,
+        totalTime: detail.totalTime,
+        totalFare: detail.totalFare,
+        totalWalk: detail.totalWalk,
+        segments: detailedSegments,
+      );
+
       setState(() {
-        _routeDetail = detail;
+        _routeDetail = updatedDetail;
         _isLoadingDetail = false;
       });
 
-      _saveDetailCache(detail);
-
-      _loadRealtimeForDetail(detail);
+      _saveDetailCache(updatedDetail);
+      _loadRealtimeForDetail(updatedDetail);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -1609,7 +1634,51 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
               child: OutlinedButton.icon(
-                onPressed: () {
+                onPressed: _isStartingGuidance
+                    ? null
+                    : () async {
+                        final routeManager = RouteManager.instance;
+
+                        if (_routeDetail == null) {
+                          setState(() => _isStartingGuidance = true);
+                          try {
+                            await _loadRouteDetail();
+                          } finally {
+                            if (mounted) setState(() => _isStartingGuidance = false);
+                          }
+                        }
+
+                        final routeDetail = _routeDetail;
+                        if (routeDetail != null && routeDetail.segments.isNotEmpty) {
+                          final steps = RouteMappingAdapter.buildRouteSteps(
+                            routeDetail.segments,
+                            destinationName: widget.destinationLocation.name,
+                          );
+                          routeManager.startJourney(steps, routeDetail.segments, replace: false);
+                          return;
+                        }
+
+                  // 상세 정보가 없는 경우(카드를 누르지 않았거나 로딩 중)엔 기존처럼 단일 도착지형으로 fallback.
+                  // 다만 목적지 좌표는 widget.destinationLocation에 이미 있으므로 이를 활용.
+                  final dest = widget.destinationLocation;
+                  if (dest.lat != null && dest.lng != null) {
+                    routeManager.startRoute([
+                      RouteStep(
+                        type: TransportType.WALK,
+                        stepType: StepType.AR_OUTDOOR,
+                        title: dest.name,
+                        position: LatLng(dest.lat!, dest.lng!),
+                      ),
+                      RouteStep(
+                        type: TransportType.WALK,
+                        stepType: StepType.DESTINATION,
+                        title: dest.name,
+                        position: LatLng(dest.lat!, dest.lng!),
+                      ),
+                    ], replace: false);
+                    return;
+                  }
+
                   Navigator.pushNamed(
                     context,
                     Routes.outdoorAr,

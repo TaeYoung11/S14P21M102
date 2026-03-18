@@ -14,10 +14,17 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import '../../css_style.dart';
 import '../../route_flow/route_manager.dart';
 import '../search/models/route_api_models.dart';
+import 'package:vibration/vibration.dart';
+import '../search/services/route_api_service.dart';
+import '../search/services/route_mapping_loader.dart';
+import '../search/services/route_mapping_adapter.dart';
 import 'models/route_step.dart';
 import 'models/step_type.dart';
 import 'models/transport_type.dart';
 import 'services/gps_correction_filter.dart';
+import '../search/services/route_realtime_loader.dart';
+import '../search/services/route_realtime_adapter.dart';
+import '../search/utils/route_colors.dart';
 import '../home/map/kakao_map_html.dart';
 import 'widgets/ar_marker_widget.dart';
 
@@ -44,33 +51,44 @@ class OutdoorArScreen extends StatefulWidget {
 
 class _OutdoorArScreenState extends State<OutdoorArScreen>
     with WidgetsBindingObserver {
-  double remainingDistance = 45.0; // 남은 거리 (단위: m)
+  double remainingDistance = double.nan; // 초기값 nan으로 설정하여 로딩 상태 구분
   late TransportType _transportType;
   String _targetEntrance = ""; // 안내 대상(정류장/출구/목적지) 텍스트
   double? _destinationLatitude;
   double? _destinationLongitude;
   final GpsCorrectionFilter _gpsCorrectionFilter = GpsCorrectionFilter();
   RouteStep? _routeStep;
+  late final RouteMappingLoader _routeMappingLoader;
+  final RouteRealtimeLoader _realtimeLoader = RouteRealtimeLoader();
+  RealtimePanelData? _realtimePanel;
+  Timer? _realtimeTimer;
+  bool _isRealtimeLoading = false;
   List<Map<String, double>> _segmentPathPoints = const [];
   StreamSubscription<Position>? _positionSubscription;
 
   double? _filteredHeadingSin;
   double? _filteredHeadingCos;
   static const double _headingLowPassAlpha = 0.18;
-  static const double _snapDistanceMeters = 30.0;
+  static const double _snapDistanceMeters = 20.0; // 오차 최소화를 위해 30->20 변경
   Position? _currentPosition; // 실시간 현재 위치
   Position? _arAnchorPosition;
   DateTime? _arAnchorUpdatedAt;
   Offset? _arTargetOffsetMeters;
   double? _arTargetDistanceMeters;
-  static const double _arReanchorDistanceMeters = 2.0;
-  static const double _arVisualRangeMeters = 80.0;
+  static const double _arReanchorDistanceMeters = 1.5; // 좀 더 자주 밀착
+  static const double _arVisualRangeMeters = 60.0; // 투영 반경 조정
 
   CameraController? _cameraController;
   bool _cameraInitialized = false;
   bool _cameraPermissionDenied = false;
   bool _isInitializing = false;
   bool _isSettingCamera = false;
+
+  bool _notifiedApproaching = false;
+  bool _notifiedArrived = false;
+  bool _isFetchingRoute = false;
+  bool _hasFetchedRoute = false;
+  final RouteApiService _routeApiService = RouteApiService();
 
   // 미니맵 관련 상태
   WebViewController? _webViewController;
@@ -85,10 +103,16 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
   @override
   void initState() {
     super.initState();
+    _routeMappingLoader = RouteMappingLoader(api: _routeApiService);
     WidgetsBinding.instance.addObserver(this);
 
     _kakaoApiKey = dotenv.env['KAKAO_JS_KEY'] ?? '';
     _routeStep = widget.routeStep;
+    if (_routeStep?.segment != null && 
+        (_routeStep!.type == TransportType.BUS || _routeStep!.type == TransportType.SUBWAY)) {
+      _loadRealtimePanel();
+      _startRealtimePolling();
+    }
     _transportType = _routeStep?.type ?? widget.transportType;
     _applyInitialTarget();
 
@@ -96,11 +120,47 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     _startLocationTracking();
     _startCompassTracking();
     if (widget.isActive) _prepareCamera();
+
+    // 초기 상세 경로 패치 (실시간 상세보기에서 가져온 경로와 일치시킴)
+    final currentSeg = RouteManager.instance.currentSegment;
+    if (currentSeg != null &&
+        currentSeg.startY != null &&
+        currentSeg.startX != null) {
+      if (!_hasFetchedRoute && !_isFetchingRoute) {
+        _isFetchingRoute = true;
+        _fetchAndSetRoute(
+          Position(
+            latitude: currentSeg.startY!,
+            longitude: currentSeg.startX!,
+            timestamp: DateTime.now(),
+            accuracy: 0.0,
+            altitude: 0.0,
+            heading: 0.0,
+            speed: 0.0,
+            speedAccuracy: 0.0,
+            altitudeAccuracy: 0.0,
+            headingAccuracy: 0.0,
+          ),
+        );
+      }
+    }
+
+    // [개선] RouteManager에 저장된 마지막 위치가 있다면 즉시 초기 거리 계산
+    final lastPos = RouteManager.instance.lastPosition;
+    if (lastPos != null && _destinationLatitude != null && _destinationLongitude != null) {
+      remainingDistance = Geolocator.distanceBetween(
+        lastPos.latitude,
+        lastPos.longitude,
+        _destinationLatitude!,
+        _destinationLongitude!,
+      );
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _realtimeTimer?.cancel();
     _compassSubscription?.cancel();
     _positionSubscription?.cancel();
     _stopCamera();
@@ -135,7 +195,8 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
       _webViewController!.runJavaScript('__drawRoute($jsonPoints)');
     } else if (_destinationLatitude != null && _destinationLongitude != null) {
       _webViewController!.runJavaScript(
-          '__showDestination($_destinationLatitude, $_destinationLongitude)');
+        '__showDestination($_destinationLatitude, $_destinationLongitude)',
+      );
     }
   }
 
@@ -309,55 +370,212 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     }
   }
 
+  Future<void> _notifyVibration({required bool isArrival}) async {
+    final hasVibrator = await Vibration.hasVibrator();
+    if (hasVibrator ?? false) {
+      if (isArrival) {
+        Vibration.vibrate(pattern: [0, 500, 200, 500]);
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('목적지에 도착했습니다!')));
+        }
+      } else {
+        Vibration.vibrate(pattern: [0, 200, 100, 200, 100, 200]);
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('목적지에 거의 도착했습니다.')));
+        }
+      }
+    }
+  }
+
+  Future<void> _fetchAndSetRoute(Position current) async {
+    final destLat = _destinationLatitude;
+    final destLng = _destinationLongitude;
+    if (destLat == null || destLng == null) {
+      _isFetchingRoute = false;
+      return;
+    }
+
+    try {
+      final rm = RouteManager.instance;
+      final step = _routeStep;
+      
+      List<MapPoint> points = [];
+      
+      if (step != null && step.segment != null && rm.segments.isNotEmpty) {
+        final segmentIndex = rm.segments.indexOf(step.segment!);
+        if (segmentIndex != -1) {
+          final detail = RouteDetailResponse(
+            pathIndex: 0, pathType: 0, totalTime: 0, totalFare: 0, totalWalk: 0,
+            segments: rm.segments,
+          );
+          
+          if (_transportType == TransportType.BUS) {
+             debugPrint("🚌 Fetching detailed BUS path...");
+             points = await _routeMappingLoader.loadSegmentPoints(
+                detail, segmentIndex,
+                startLocation: RouteLocation(name: '현재', lat: current.latitude, lng: current.longitude),
+                destLocation: RouteLocation(name: _targetEntrance, lat: destLat, lng: destLng),
+             );
+          } else if (_transportType == TransportType.SUBWAY) {
+             debugPrint("🚇 Fetching detailed SUBWAY path...");
+             points = await _routeMappingLoader.loadSegmentPoints(
+                detail, segmentIndex,
+                startLocation: RouteLocation(name: '현재', lat: current.latitude, lng: current.longitude),
+                destLocation: RouteLocation(name: _targetEntrance, lat: destLat, lng: destLng),
+             );
+          } else {
+             // Default for Walk or others
+             points = await _routeMappingLoader.loadSegmentPoints(
+                detail, segmentIndex,
+                startLocation: RouteLocation(name: '현재', lat: current.latitude, lng: current.longitude),
+                destLocation: RouteLocation(name: _targetEntrance, lat: destLat, lng: destLng),
+             );
+          }
+        }
+      }
+
+      // 폴백: 위 방식이 실패하거나 세그먼트 정보가 없는 경우 기존 Walking API 시도
+      if (points.isEmpty) {
+        final geoJson = await _routeApiService.searchWalkingRoute(
+          start: RouteLocation(
+            name: '현재 위치',
+            lat: current.latitude,
+            lng: current.longitude,
+          ),
+          destination: RouteLocation(
+            name: _targetEntrance,
+            lat: destLat,
+            lng: destLng,
+          ),
+        );
+        final mapPoints = RouteMappingAdapter.extractFromWalkingGeoJson(geoJson);
+        points = mapPoints.map((mp) => MapPoint(lat: mp.lat, lng: mp.lng)).toList();
+      }
+
+      if (!mounted) return;
+
+      if (points.isNotEmpty) {
+        setState(() {
+          _segmentPathPoints = points.map((p) => {'lat': p.lat, 'lng': p.lng}).toList();
+          _hasFetchedRoute = true;
+        });
+        _drawInitialRouteOnMap();
+      }
+    } catch (e) {
+      debugPrint("❌ Route Fetch Error: $e");
+    } finally {
+      if (mounted) {
+        _isFetchingRoute = false;
+      }
+    }
+  }
+
+
+
   void _startLocationTracking() {
     _positionSubscription?.cancel();
-    _positionSubscription = Geolocator.getPositionStream(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.high,
-        distanceFilter: 1,
-      ),
-    ).listen((Position position) {
-      if (!mounted) return;
-      final corrected = _applyLocationCorrection(position);
-      final heading = _headingDegrees ?? 0;
-      final arState = _computeArState(corrected, headingDegrees: heading);
+    _positionSubscription =
+        Geolocator.getPositionStream(
+          locationSettings: AndroidSettings(
+            accuracy: LocationAccuracy.high,
+            distanceFilter: 1,
+            intervalDuration: const Duration(milliseconds: 500), // [개선] 0.5초 주기로 갱신 속도 향상
+          ),
+        ).listen((Position position) {
+          if (!mounted) return;
+          final corrected = _applyLocationCorrection(position);
+          final heading = _headingDegrees ?? 0;
+          final arState = _computeArState(corrected, headingDegrees: heading);
 
-      setState(() {
-        _currentPosition = corrected;
-        final destLat = _destinationLatitude;
-        final destLng = _destinationLongitude;
-        if (destLat != null && destLng != null) {
-          remainingDistance = Geolocator.distanceBetween(
-            corrected.latitude,
-            corrected.longitude,
-            destLat,
-            destLng,
-          );
+          // 이미 경로가 패치되지 않았다면 현재 위치 기반으로 패치
+          if (!_hasFetchedRoute &&
+              !_isFetchingRoute &&
+              _destinationLatitude != null &&
+              _destinationLongitude != null) {
+            _isFetchingRoute = true;
+            _fetchAndSetRoute(corrected);
+          }
 
-          // 최종 목적지 도착 자동 전환 처리
-          if (remainingDistance < 15 &&
-              _routeStep?.stepType == StepType.DESTINATION) {
-            if (RouteManager.instance.isActive) {
-              RouteManager.instance.nextStep();
+          setState(() {
+            _currentPosition = corrected;
+            final destLat = _destinationLatitude;
+            final destLng = _destinationLongitude;
+            if (destLat != null && destLng != null) {
+              remainingDistance = Geolocator.distanceBetween(
+                corrected.latitude,
+                corrected.longitude,
+                destLat,
+                destLng,
+              );
+
+              // 0,0 좌표 등으로 인한 터무니없는 거리 오차 방지 (1000km 이상일 경우 0으로 처리)
+              if (remainingDistance > 1000000) {
+                remainingDistance = 0;
+              }
+
+              if (remainingDistance <= 50 && !_notifiedApproaching) {
+                _notifiedApproaching = true;
+                _notifyVibration(isArrival: false);
+              }
+
+              // 최종 목적지 도착 자동 전환 처리
+              if (remainingDistance < 15) {
+                if (!_notifiedArrived) {
+                  _notifiedArrived = true;
+                  _notifyVibration(isArrival: true);
+                }
+                if (_routeStep?.stepType == StepType.DESTINATION) {
+                  if (RouteManager.instance.isActive) {
+                    RouteManager.instance.nextStep();
+                  }
+                }
+              }
+
+              // 경로 이탈 감지 및 재탐색
+              if (_hasFetchedRoute &&
+                  !_isFetchingRoute &&
+                  _segmentPathPoints.isNotEmpty) {
+                final snapped = _snapToPath(
+                  corrected.latitude,
+                  corrected.longitude,
+                );
+                if (snapped != null) {
+                  final distToPath = Geolocator.distanceBetween(
+                    corrected.latitude,
+                    corrected.longitude,
+                    snapped['lat']!,
+                    snapped['lng']!,
+                  );
+                  // 이탈 기준을 30m로 단축하여 신속히 재로딩
+                  if (distToPath > 30) {
+                    _isFetchingRoute = true;
+                    // 경로 이탈 시에는 해당(현재 위치 기준) 경로를 재검색
+                    _fetchAndSetRoute(corrected);
+                  }
+                }
+              }
             }
-          }
-        }
 
-        if (arState.anchor != null) {
-          _arAnchorPosition = arState.anchor;
-          if (arState.anchorUpdated) {
-            _arAnchorUpdatedAt = DateTime.now();
-          }
-        }
-        _arTargetOffsetMeters = arState.offset;
-        _arTargetDistanceMeters = arState.distance;
-      });
+            if (arState.anchor != null) {
+              _arAnchorPosition = arState.anchor;
+              if (arState.anchorUpdated) {
+                _arAnchorUpdatedAt = DateTime.now();
+              }
+            }
+            _arTargetOffsetMeters = arState.offset;
+            _arTargetDistanceMeters = arState.distance;
+          });
 
-      if (_isMapReady) {
-        _webViewController?.runJavaScript(
-            '__moveTo(${corrected.latitude}, ${corrected.longitude})');
-      }
-    });
+          if (_isMapReady) {
+            _webViewController?.runJavaScript(
+              '__moveTo(${corrected.latitude}, ${corrected.longitude})',
+            );
+          }
+        });
   }
 
   ({Position? anchor, bool anchorUpdated, Offset? offset, double? distance})
@@ -449,7 +667,8 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
       );
       if (dist <= _snapDistanceMeters) {
         final accuracy = raw.accuracy.isFinite ? raw.accuracy : 50.0;
-        final snapAlpha = ((1 - (accuracy / 80)).clamp(0.2, 0.6)) as double;
+        final snapAlpha =
+            ((1 - (accuracy / 60)).clamp(0.6, 0.9)) as double; // 더 강하게 일치시킴
         lat = lat + snapAlpha * (snapped['lat']! - lat);
         lng = lng + snapAlpha * (snapped['lng']! - lng);
       }
@@ -458,11 +677,35 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     return _copyPosition(raw, latitude: lat, longitude: lng);
   }
 
-  Position _copyPosition(
-    Position raw, {
-    double? latitude,
-    double? longitude,
-  }) {
+  void _startRealtimePolling() {
+    _realtimeTimer?.cancel();
+    _realtimeTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!mounted) return;
+      _loadRealtimePanel();
+    });
+  }
+
+  Future<void> _loadRealtimePanel() async {
+    final segment = _routeStep?.segment;
+    if (segment == null) return;
+    if (_isRealtimeLoading) return;
+
+    setState(() => _isRealtimeLoading = true);
+    try {
+      final data = await _realtimeLoader.load(segment);
+      if (!mounted) return;
+      setState(() => _realtimePanel = data);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _realtimePanel = const RealtimePanelData.empty());
+    } finally {
+      if (mounted) {
+        setState(() => _isRealtimeLoading = false);
+      }
+    }
+  }
+
+  Position _copyPosition(Position raw, {double? latitude, double? longitude}) {
     return Position(
       latitude: latitude ?? raw.latitude,
       longitude: longitude ?? raw.longitude,
@@ -481,7 +724,9 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     return lat >= 33.0 && lat <= 39.5 && lng >= 124.0 && lng <= 132.5;
   }
 
-  List<Map<String, double>> _buildSegmentPathPoints(RouteSegmentDetail segment) {
+  List<Map<String, double>> _buildSegmentPathPoints(
+    RouteSegmentDetail segment,
+  ) {
     final points = <Map<String, double>>[];
 
     void addPoint(double? lat, double? lng) {
@@ -640,11 +885,14 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
   }
 
   Widget _buildHudOverlay() {
-    final distanceText = remainingDistance.isFinite
+    final routeManager = RouteManager.instance;
+    final distanceText = remainingDistance.isFinite && !remainingDistance.isNaN
         ? '${remainingDistance.toStringAsFixed(0)}m'
-        : '--m';
-    final stopLabel =
-        _targetEntrance.isNotEmpty ? _targetEntrance : 'Destination';
+        : '계산 중...';
+    // 경로 박스 안에는 이동 수단별 다음 경유지를 실시간으로 자동 표시
+    final stopLabel = _targetEntrance.isNotEmpty
+        ? _targetEntrance
+        : (widget.destination ?? 'Destination');
     final modeLabel = _transportModeLabel;
 
     return Align(
@@ -666,10 +914,45 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (routeManager.isActive)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Text(
+                      '전체 여정 남은 거리: ${routeManager.remainingTotalDistance}m',
+                      style: AppTextStyles.white12SemiBold.copyWith(
+                        color: Colors.white70,
+                        fontSize: 10,
+                      ),
+                    ),
+                  ),
+                if (_realtimePanel != null && _realtimePanel!.headline.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.red.withOpacity(0.2),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.red.withOpacity(0.4)),
+                      ),
+                      child: Text(
+                        _realtimePanel!.headline,
+                        style: AppTextStyles.white12SemiBold.copyWith(
+                          color: Colors.white,
+                          fontSize: 11,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.near_me_rounded, color: Colors.white, size: 20),
+                    const Icon(
+                      Icons.near_me_rounded,
+                      color: Colors.white,
+                      size: 20,
+                    ),
                     const SizedBox(width: 8),
                     Text(
                       distanceText,
@@ -679,14 +962,19 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  stopLabel,
-                  style: AppTextStyles.white12SemiBold.copyWith(color: Colors.white),
+                  _targetEntrance.isNotEmpty ? _targetEntrance : stopLabel,
+                  style: AppTextStyles.white12SemiBold.copyWith(
+                    color: Colors.white,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 8),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.white12,
                     borderRadius: BorderRadius.circular(10),
@@ -722,10 +1010,16 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
 
   Widget _buildTopBar(BuildContext context) {
     final routeManager = RouteManager.instance;
-    final targetName =
-        _targetEntrance.isNotEmpty ? _targetEntrance : 'Destination';
-    final headingText =
-        _headingDegrees != null ? '${_headingDegrees!.toInt()}°' : '--°';
+    // 화면 맨 위에는 최종 목적지 도착 자동 안내 텍스트
+    final finalDestination =
+        routeManager.isActive && routeManager.steps.isNotEmpty
+        ? '최종 목적지: ${routeManager.steps.last.title}'
+        : (widget.destination != null ? '최종 목적지: ${widget.destination}' : 'Destination');
+
+    // 현재 안내 중인 경유지/목적지 명칭
+    final currentTarget = _routeStep?.title ?? _targetEntrance;
+    final destinationName = finalDestination;
+    final targetName = currentTarget;
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 22),
@@ -755,16 +1049,21 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  targetName,
+                  destinationName,
                   style: AppTextStyles.white16Bold,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(height: 4),
                 Text(
-                  'Heading $headingText',
-                  style: AppTextStyles.white12SemiBold,
+                  '목표: $targetName',
+                  style: AppTextStyles.white12SemiBold.copyWith(
+                    color: Colors.white70,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
+                const SizedBox(height: 2),
+                // Heading 텍스트 제거 (사용자 요청: 안내 문구 지워줘 대응)
               ],
             ),
           ),
@@ -784,17 +1083,25 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
         child: LayoutBuilder(
           builder: (context, constraints) {
             final pathPoints = _projectSegmentPathToScreen(constraints);
-            
+
             // 마커 위치 계산 (경로 투영 로직과 동일하게 적용)
             final centerX = constraints.maxWidth / 2;
-            final normalizedX = (offset.dx / _arVisualRangeMeters).clamp(-2.0, 2.0);
-            final normalizedZ = (offset.dy / _arVisualRangeMeters).clamp(0.0, 1.0);
-            
+            final normalizedX = (offset.dx / _arVisualRangeMeters).clamp(
+              -2.0,
+              2.0,
+            );
+            final normalizedZ = (offset.dy / _arVisualRangeMeters).clamp(
+              0.0,
+              1.0,
+            );
+
             final horizonY = constraints.maxHeight * 0.6; // 중앙(0.5)보다 약간 아래
             final bottomY = constraints.maxHeight * 0.95;
             final perspective = 1.0 / (1.0 + normalizedZ * 4.0);
-            
-            final x = centerX + normalizedX * (constraints.maxWidth * 1.2) * perspective;
+
+            final x =
+                centerX +
+                normalizedX * (constraints.maxWidth * 1.2) * perspective;
             final y = bottomY - (normalizedZ * (bottomY - horizonY));
 
             final distanceScale = _targetDistanceScale();
@@ -806,8 +1113,12 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
                   CustomPaint(
                     painter: _ArPathPainter(
                       points: pathPoints,
-                      strokeColor: AppColors.primaryBlue
-                          .withOpacity(0.8 * distanceScale.clamp(0.5, 1.0)),
+                      strokeColor: RouteColors.getColor(
+                        _routeStep?.segment?.trafficType ?? 3,
+                        _routeStep?.segment?.laneName,
+                      ).withOpacity(
+                        0.8 * distanceScale.clamp(0.5, 1.0),
+                      ),
                       baseWidth: 40.0, // 더 두꺼운 경로 너비
                     ),
                     child: const SizedBox.expand(),
@@ -815,7 +1126,11 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
                 // Floating Label & 3D Pin
                 Positioned(
                   left: x - 100, // Center horizontally
-                  top: y - 120 * perspective * 1.5, // Position so bottom points to (x,y)
+                  top:
+                      y -
+                      120 *
+                          perspective *
+                          1.5, // Position so bottom points to (x,y)
                   width: 200,
                   child: ArMarkerWidget(
                     title: _targetEntrance,
@@ -832,7 +1147,9 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     );
   }
 
-  List<_ArProjectedPoint> _projectSegmentPathToScreen(BoxConstraints constraints) {
+  List<_ArProjectedPoint> _projectSegmentPathToScreen(
+    BoxConstraints constraints,
+  ) {
     final anchor = _arAnchorPosition;
     final heading = _headingDegrees;
     if (anchor == null || heading == null || _segmentPathPoints.length < 2) {
@@ -843,7 +1160,15 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     final normalizedHeading = _normalizeHeading(heading);
 
     return _segmentPathPoints
-        .map((point) => _projectLatLngToScreen(point['lat']!, point['lng']!, anchor, normalizedHeading, screenSize))
+        .map(
+          (point) => _projectLatLngToScreen(
+            point['lat']!,
+            point['lng']!,
+            anchor,
+            normalizedHeading,
+            screenSize,
+          ),
+        )
         .whereType<_ArProjectedPoint>()
         .toList();
   }
@@ -865,23 +1190,23 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     final normalizedZ = (rotated.dy / _arVisualRangeMeters).clamp(0.0, 1.0);
 
     final centerX = screenSize.width / 2;
-    
+
     // 원근감(Perspective) 구현
     // horizonY를 0.5로 조정하여 수평선에 더 가깝게 (카메라를 약간 숙인 상태 가정)
-    final horizonY = screenSize.height * 0.55; 
+    final horizonY = screenSize.height * 0.55;
     final bottomY = screenSize.height * 1.0;
-    
+
     // 원근 투영 계수 (1/Z 관계)
     // 멀어질수록(normalizedZ 증가) 계수는 작아짐
-    final perspective = 1.0 / (1.0 + normalizedZ * 6.0); 
-    
+    final perspective = 1.0 / (1.0 + normalizedZ * 6.0);
+
     final x = centerX + normalizedX * (screenSize.width * 1.5) * perspective;
-    
+
     // Y축 투영: 1 - perspective 를 사용하여 바닥에 밀착된 느낌 구현
     // perspective가 1(가까움)이면 y는 bottomY
     // perspective가 작아지면(멀어짐) y는 horizonY에 가까워짐
     final y = horizonY + (bottomY - horizonY) * perspective;
-    
+
     return _ArProjectedPoint(Offset(x, y), perspective);
   }
 
@@ -937,12 +1262,23 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
 
     final step = _routeStep;
     if (step != null) {
-      _targetEntrance =
-          step.title.trim().isNotEmpty ? step.title.trim() : 'Destination';
+      _targetEntrance = step.title.trim().isNotEmpty
+          ? step.title.trim()
+          : 'Destination';
       _destinationLatitude = step.position.latitude;
       _destinationLongitude = step.position.longitude;
-      _segmentPathPoints =
-          step.segment != null ? _buildSegmentPathPoints(step.segment!) : const [];
+     // 우선적으로 세그먼트에 포함된 고정밀 경로 데이터(Tmap 등)가 있는지 확인
+    if (step.segment?.pathPoints != null && step.segment!.pathPoints!.isNotEmpty) {
+      if (kDebugMode) {
+        debugPrint('[OutdoorArScreen] 구간(${step.segmentIndex}): 세그먼트의 고정밀 경로 데이터 활용 (${step.segment!.pathPoints!.length}개)');
+      }
+      _segmentPathPoints = step.segment!.pathPoints!.map((p) => {'lat': p.lat, 'lng': p.lng}).toList();
+    } else if (step.segment != null) {
+      // 기존 로직 유지: _buildSegmentPathPoints 호출
+      _segmentPathPoints = _buildSegmentPathPoints(step.segment!);
+    } else {
+      _segmentPathPoints = const [];
+    }
       return;
     }
 
@@ -959,8 +1295,9 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     }
 
     final destName = widget.destination?.trim();
-    _targetEntrance =
-        destName != null && destName.isNotEmpty ? destName : 'Destination';
+    _targetEntrance = destName != null && destName.isNotEmpty
+        ? destName
+        : 'Destination';
     _destinationLatitude = null;
     _destinationLongitude = null;
   }
@@ -995,7 +1332,13 @@ class _ArPathPainter extends CustomPainter {
       ..style = PaintingStyle.fill;
 
     for (var i = 0; i < points.length - 1; i++) {
-      _drawRoadSegment(canvas, points[i], points[i + 1], shadowPaint, widthMultiplier: 1.1);
+      _drawRoadSegment(
+        canvas,
+        points[i],
+        points[i + 1],
+        shadowPaint,
+        widthMultiplier: 1.1,
+      );
     }
 
     // 실제 도로 리본 그리기 (그라데이션 적용)
@@ -1003,10 +1346,7 @@ class _ArPathPainter extends CustomPainter {
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [
-          strokeColor.withOpacity(0.2),
-          strokeColor.withOpacity(0.5),
-        ],
+        colors: [strokeColor.withOpacity(0.2), strokeColor.withOpacity(0.5)],
       ).createShader(Offset.zero & size)
       ..style = PaintingStyle.fill;
 
@@ -1033,7 +1373,13 @@ class _ArPathPainter extends CustomPainter {
     }
   }
 
-  void _drawRoadSegment(Canvas canvas, _ArProjectedPoint p1, _ArProjectedPoint p2, Paint paint, {double widthMultiplier = 1.0}) {
+  void _drawRoadSegment(
+    Canvas canvas,
+    _ArProjectedPoint p1,
+    _ArProjectedPoint p2,
+    Paint paint, {
+    double widthMultiplier = 1.0,
+  }) {
     final dir = p2.offset - p1.offset;
     if (dir.distance < 0.1) return;
 
@@ -1044,10 +1390,14 @@ class _ArPathPainter extends CustomPainter {
     final angle = math.atan2(dir.dy, dir.dx);
     final perpAngle = angle + math.pi / 2;
 
-    final p1Left = p1.offset + Offset(math.cos(perpAngle) * w1, math.sin(perpAngle) * w1);
-    final p1Right = p1.offset - Offset(math.cos(perpAngle) * w1, math.sin(perpAngle) * w1);
-    final p2Left = p2.offset + Offset(math.cos(perpAngle) * w2, math.sin(perpAngle) * w2);
-    final p2Right = p2.offset - Offset(math.cos(perpAngle) * w2, math.sin(perpAngle) * w2);
+    final p1Left =
+        p1.offset + Offset(math.cos(perpAngle) * w1, math.sin(perpAngle) * w1);
+    final p1Right =
+        p1.offset - Offset(math.cos(perpAngle) * w1, math.sin(perpAngle) * w1);
+    final p2Left =
+        p2.offset + Offset(math.cos(perpAngle) * w2, math.sin(perpAngle) * w2);
+    final p2Right =
+        p2.offset - Offset(math.cos(perpAngle) * w2, math.sin(perpAngle) * w2);
 
     final roadPath = Path()
       ..moveTo(p1Left.dx, p1Left.dy)
@@ -1059,7 +1409,11 @@ class _ArPathPainter extends CustomPainter {
     canvas.drawPath(roadPath, paint);
   }
 
-  void _drawDirectionalArrows(Canvas canvas, _ArProjectedPoint start, _ArProjectedPoint end) {
+  void _drawDirectionalArrows(
+    Canvas canvas,
+    _ArProjectedPoint start,
+    _ArProjectedPoint end,
+  ) {
     final diff = end.offset - start.offset;
     final distance = diff.distance;
     if (distance < 40) return;
@@ -1067,7 +1421,7 @@ class _ArPathPainter extends CustomPainter {
     final arrowPaint = Paint()
       ..color = Colors.white.withOpacity(0.9)
       ..style = PaintingStyle.fill;
-    
+
     final arrowBorderPaint = Paint()
       ..color = strokeColor.withOpacity(1.0)
       ..style = PaintingStyle.stroke
@@ -1076,7 +1430,7 @@ class _ArPathPainter extends CustomPainter {
     final unit = diff / distance;
     // 거리에 따라 화살표 개수 조절
     final numArrows = (distance / 70).floor().clamp(1, 4);
-    
+
     for (var j = 1; j <= numArrows; j++) {
       final t = j / (numArrows + 1);
       final pos = start.offset + diff * t;
@@ -1085,12 +1439,19 @@ class _ArPathPainter extends CustomPainter {
     }
   }
 
-  void _drawArrowHead(Canvas canvas, Offset center, Offset direction, double scale, Paint fillPaint, Paint borderPaint) {
+  void _drawArrowHead(
+    Canvas canvas,
+    Offset center,
+    Offset direction,
+    double scale,
+    Paint fillPaint,
+    Paint borderPaint,
+  ) {
     final arrowSize = 24.0 * scale; // 스케일에 맞춰 화살표 크기 조절
     if (arrowSize < 5) return;
 
     final angle = math.atan2(direction.dy, direction.dx);
-    
+
     // 더 날렵한 화살표 모양 (V자 형태)
     final path = Path();
     path.moveTo(
@@ -1111,7 +1472,7 @@ class _ArPathPainter extends CustomPainter {
       center.dy + math.sin(angle - 2.6) * arrowSize,
     );
     path.close();
-    
+
     canvas.drawPath(path, fillPaint);
     canvas.drawPath(path, borderPaint);
   }
