@@ -70,6 +70,8 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
   int _sortRevision = 0;
   final ScrollController _routeListScrollController = ScrollController();
   List<RecentPlaceSearch> _recentPlaceSearches = const [];
+  double? _cachedUserLatitude;
+  double? _cachedUserLongitude;
 
   List<RoutePathSummary> get _sortedRoutes {
     // 원본 순서를 보존하기 위해 복사본을 정렬한다.
@@ -129,9 +131,37 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
     _startLocation = widget.initialStartLocation;
     _destinationLocation = widget.initialDestinationLocation;
     _loadSearchAssistData();
+    unawaited(_primeUserLocation());
     if (_supportsKakaoMap && _kakaoApiKey.isNotEmpty) {
       _initializeSearchWebMap();
     }
+  }
+
+  Future<void> _primeUserLocation() async {
+    try {
+      final lastKnown = await Geolocator.getLastKnownPosition();
+      if (lastKnown != null) {
+        _cachedUserLatitude = lastKnown.latitude;
+        _cachedUserLongitude = lastKnown.longitude;
+      }
+    } catch (_) {}
+
+    try {
+      final permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        return;
+      }
+
+      final current = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.low,
+          timeLimit: Duration(seconds: 2),
+        ),
+      );
+      _cachedUserLatitude = current.latitude;
+      _cachedUserLongitude = current.longitude;
+    } catch (_) {}
   }
 
   Future<void> _loadSearchAssistData() async {
@@ -486,16 +516,10 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
         action: PlaceSelectionAction.select,
       );
     } else {
-      double? userLat;
-      double? userLng;
-      try {
-        final current = await Geolocator.getCurrentPosition();
-        userLat = current.latitude;
-        userLng = current.longitude;
-      } catch (_) {
-        userLat = _startLocation?.lat;
-        userLng = _startLocation?.lng;
-      }
+      final userLat = _cachedUserLatitude ?? _startLocation?.lat;
+      final userLng = _cachedUserLongitude ?? _startLocation?.lng;
+      // 선택 시트는 즉시 열고, 최신 위치는 백그라운드에서 갱신한다.
+      unawaited(_primeUserLocation());
 
       if (!mounted) {
         return;
@@ -1029,8 +1053,27 @@ class DetailedRouteCard extends StatefulWidget {
   State<DetailedRouteCard> createState() => _DetailedRouteCardState();
 }
 
+class _RouteCardMemoryCacheEntry {
+  const _RouteCardMemoryCacheEntry({
+    required this.detail,
+    required this.detailFetchedAt,
+    required this.realtimePanels,
+    this.realtimeFetchedAt,
+  });
+
+  final RouteDetailResponse detail;
+  final DateTime detailFetchedAt;
+  final DateTime? realtimeFetchedAt;
+  final Map<int, RealtimePanelData> realtimePanels;
+}
+
 class _DetailedRouteCardState extends State<DetailedRouteCard> {
   final RouteApiService _routeApiService = RouteApiService();
+  static const bool _preloadDetailInList = false;
+  static final Map<String, _RouteCardMemoryCacheEntry> _memoryCache =
+      <String, _RouteCardMemoryCacheEntry>{};
+  static const Duration _detailCacheTtl = Duration(minutes: 10);
+  static const Duration _realtimeCacheTtl = Duration(seconds: 30);
 
   bool _isLoadingDetail = true;
   String? _errorMessage;
@@ -1042,7 +1085,87 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
   @override
   void initState() {
     super.initState();
-    _loadRouteDetail();
+    if (!_preloadDetailInList) {
+      _isLoadingDetail = false;
+      return;
+    }
+
+    final restored = _restoreFromMemoryCache();
+    if (!restored) {
+      _loadRouteDetail();
+    }
+  }
+
+  String get _cacheKey {
+    String locationKey(RouteLocation location) {
+      if (location.hasCoordinates) {
+        return '${location.lat!.toStringAsFixed(5)},${location.lng!.toStringAsFixed(5)}';
+      }
+      return location.name.trim();
+    }
+
+    final start = locationKey(widget.startLocation);
+    final destination = locationKey(widget.destinationLocation);
+    return '${widget.route.pathIndex}|$start|$destination';
+  }
+
+  bool _restoreFromMemoryCache() {
+    final cached = _memoryCache[_cacheKey];
+    if (cached == null) {
+      return false;
+    }
+
+    final now = DateTime.now();
+    if (now.difference(cached.detailFetchedAt) > _detailCacheTtl) {
+      _memoryCache.remove(_cacheKey);
+      return false;
+    }
+
+    _routeDetail = cached.detail;
+    _isLoadingDetail = false;
+    _errorMessage = null;
+    _realtimePanels
+      ..clear()
+      ..addAll(cached.realtimePanels);
+
+    if (cached.realtimeFetchedAt != null &&
+        now.difference(cached.realtimeFetchedAt!) <= _realtimeCacheTtl) {
+      return true;
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _routeDetail == null) {
+        return;
+      }
+      _loadRealtimeForDetail(_routeDetail!);
+    });
+
+    return true;
+  }
+
+  void _saveDetailCache(RouteDetailResponse detail) {
+    final existing = _memoryCache[_cacheKey];
+    _memoryCache[_cacheKey] = _RouteCardMemoryCacheEntry(
+      detail: detail,
+      detailFetchedAt: DateTime.now(),
+      realtimeFetchedAt: existing?.realtimeFetchedAt,
+      realtimePanels: existing?.realtimePanels ?? const {},
+    );
+  }
+
+  void _saveRealtimeCache() {
+    final detail = _routeDetail;
+    if (detail == null) {
+      return;
+    }
+
+    final existing = _memoryCache[_cacheKey];
+    _memoryCache[_cacheKey] = _RouteCardMemoryCacheEntry(
+      detail: detail,
+      detailFetchedAt: existing?.detailFetchedAt ?? DateTime.now(),
+      realtimeFetchedAt: DateTime.now(),
+      realtimePanels: Map<int, RealtimePanelData>.from(_realtimePanels),
+    );
   }
 
   Future<void> _loadRouteDetail() async {
@@ -1052,6 +1175,7 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
         _routeDetail = _buildWalkingOnlyDetail(widget.route);
         _isLoadingDetail = false;
       });
+      _saveDetailCache(_routeDetail!);
       return;
     }
 
@@ -1068,6 +1192,8 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
         _routeDetail = detail;
         _isLoadingDetail = false;
       });
+
+      _saveDetailCache(detail);
 
       _loadRealtimeForDetail(detail);
     } catch (e) {
@@ -1218,11 +1344,13 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
       setState(() {
         _realtimePanels[index] = data;
       });
+      _saveRealtimeCache();
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _realtimePanels[index] = const RealtimePanelData.empty();
       });
+      _saveRealtimeCache();
     } finally {
       if (mounted) {
         setState(() {
