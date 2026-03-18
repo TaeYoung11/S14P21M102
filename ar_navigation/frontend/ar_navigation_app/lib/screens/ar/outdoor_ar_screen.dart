@@ -1,37 +1,32 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:webview_flutter/webview_flutter.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:camera/camera.dart';
 import 'package:flutter_compass/flutter_compass.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 import '../../css_style.dart';
 import '../../route_flow/route_manager.dart';
-import '../transport/subway_check_dialogs.dart';
+import '../search/models/route_api_models.dart';
+import 'models/route_step.dart';
+import 'models/step_type.dart';
 import 'models/transport_type.dart';
+import 'services/gps_correction_filter.dart';
+import '../home/map/kakao_map_html.dart';
 
 /// 실외 AR 네비게이션 화면(BUS/SUBWAY/WALK 공통).
-///
-/// 핵심 기술
-/// - `camera` + `permission_handler`: 카메라 프리뷰/권한 처리
-/// - `geolocator`: GPS 스트림 기반 현재 위치/남은 거리 계산
-/// - `flutter_compass`: 나침반 헤딩(미니맵/AR 화살표 회전)
-/// - `webview_flutter` + Kakao Maps JS: 하단 미니맵 렌더링 및 JS 브릿지(updateLocation/updateHeading)
-///
-/// 핵심 기능
-/// - `TransportType`에 따라 UI(텍스트/아이콘/버튼 동작) 분기
-/// - 도착 임계값(BUS/SUBWAY: 50m, WALK: 15m) 내에서 도착/진입 액션 제공
-/// - (디버그) TEST 버튼으로 도착 액션을 강제로 실행해 플로우를 빠르게 검증
 class OutdoorArScreen extends StatefulWidget {
   final String? destination; // 목적지 이름
   final Position? destinationPosition; // 목적지 위경도 좌표
   final bool isActive; // 활성화 여부
-  final TransportType transportType; // 이동 수단 타입 (버스/지하철/도보)
+  final TransportType transportType;
+  final RouteStep? routeStep;
 
   const OutdoorArScreen({
     super.key,
@@ -39,6 +34,7 @@ class OutdoorArScreen extends StatefulWidget {
     this.destinationPosition,
     this.isActive = true,
     this.transportType = TransportType.SUBWAY,
+    this.routeStep,
   });
 
   @override
@@ -47,26 +43,27 @@ class OutdoorArScreen extends StatefulWidget {
 
 class _OutdoorArScreenState extends State<OutdoorArScreen>
     with WidgetsBindingObserver {
-  static const String _busTestName = "강남역 버스정류장 1번";
-  static const double _busTestLat = 37.4979;
-  static const double _busTestLng = 127.0276;
-
-  static const String _subwayTestName = "역삼역 2번 출구";
-  static const double _subwayTestLat = 37.5013;
-  static const double _subwayTestLng = 127.0396;
-
-  static const String _walkTestName = "강남역 11번 출구";
-  static const double _walkTestLat = 37.4983;
-  static const double _walkTestLng = 127.0280;
-
   double remainingDistance = 45.0; // 남은 거리 (단위: m)
   late TransportType _transportType;
   String _targetEntrance = ""; // 안내 대상(정류장/출구/목적지) 텍스트
   double? _destinationLatitude;
   double? _destinationLongitude;
+  final GpsCorrectionFilter _gpsCorrectionFilter = GpsCorrectionFilter();
+  RouteStep? _routeStep;
+  List<Map<String, double>> _segmentPathPoints = const [];
+  StreamSubscription<Position>? _positionSubscription;
+
+  double? _filteredHeadingSin;
+  double? _filteredHeadingCos;
+  static const double _headingLowPassAlpha = 0.18;
+  static const double _snapDistanceMeters = 30.0;
   Position? _currentPosition; // 실시간 현재 위치
-  WebViewController? _miniMapController; // 카카오맵 컨트롤러
-  bool _isMapReady = false;
+  Position? _arAnchorPosition;
+  DateTime? _arAnchorUpdatedAt;
+  Offset? _arTargetOffsetMeters;
+  double? _arTargetDistanceMeters;
+  static const double _arReanchorDistanceMeters = 2.0;
+  static const double _arVisualRangeMeters = 80.0;
 
   CameraController? _cameraController;
   bool _cameraInitialized = false;
@@ -74,6 +71,10 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
   bool _isInitializing = false;
   bool _isSettingCamera = false;
 
+  // 미니맵 관련 상태
+  WebViewController? _webViewController;
+  late final String _kakaoApiKey;
+  bool _isMapReady = false;
 
   // 나침반 관련 상태
   StreamSubscription<CompassEvent>? _compassSubscription;
@@ -85,10 +86,12 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
 
-    _transportType = widget.transportType;
+    _kakaoApiKey = dotenv.env['KAKAO_JS_KEY'] ?? '';
+    _routeStep = widget.routeStep;
+    _transportType = _routeStep?.type ?? widget.transportType;
     _applyInitialTarget();
 
-    _initializeMiniMap();
+    _initWebViewController();
     _startLocationTracking();
     _startCompassTracking();
     if (widget.isActive) _prepareCamera();
@@ -98,11 +101,69 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _compassSubscription?.cancel();
+    _positionSubscription?.cancel();
     _stopCamera();
     super.dispose();
   }
 
-  /// 실시간 나침반(방향) 추적 시작
+  void _initWebViewController() {
+    _webViewController = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(const Color(0x00000000))
+      ..addJavaScriptChannel(
+        'MapReady',
+        onMessageReceived: (JavaScriptMessage message) {
+          if (!mounted) return;
+          setState(() => _isMapReady = true);
+          _drawInitialRouteOnMap();
+        },
+      )
+      ..loadHtmlString(
+        buildKakaoMapHtml(
+          kakaoApiKey: _kakaoApiKey,
+          lat: _currentPosition?.latitude ?? 37.5665,
+          lng: _currentPosition?.longitude ?? 126.9780,
+        ),
+      );
+  }
+
+  void _drawInitialRouteOnMap() {
+    if (!_isMapReady || _webViewController == null) return;
+    if (_segmentPathPoints.isNotEmpty) {
+      final jsonPoints = jsonEncode(_segmentPathPoints);
+      _webViewController!.runJavaScript('__drawRoute($jsonPoints)');
+    } else if (_destinationLatitude != null && _destinationLongitude != null) {
+      _webViewController!.runJavaScript(
+          '__showDestination($_destinationLatitude, $_destinationLongitude)');
+    }
+  }
+
+  double _normalizeHeading(double value) {
+    final normalized = value % 360;
+    return normalized < 0 ? normalized + 360 : normalized;
+  }
+
+  double _applyHeadingLowPass(double rawHeading) {
+    final headingRad = rawHeading * math.pi / 180;
+    final rawSin = math.sin(headingRad);
+    final rawCos = math.cos(headingRad);
+
+    if (_filteredHeadingSin == null || _filteredHeadingCos == null) {
+      _filteredHeadingSin = rawSin;
+      _filteredHeadingCos = rawCos;
+    } else {
+      _filteredHeadingSin =
+          (_headingLowPassAlpha * rawSin) +
+          ((1 - _headingLowPassAlpha) * _filteredHeadingSin!);
+      _filteredHeadingCos =
+          (_headingLowPassAlpha * rawCos) +
+          ((1 - _headingLowPassAlpha) * _filteredHeadingCos!);
+    }
+
+    final filteredRad = math.atan2(_filteredHeadingSin!, _filteredHeadingCos!);
+    return _normalizeHeading(filteredRad * 180 / math.pi);
+  }
+
   void _startCompassTracking() {
     final stream = FlutterCompass.events;
     if (stream == null) return;
@@ -111,30 +172,40 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
       final heading = event.heading;
       if (heading == null || !mounted) return;
 
-      // 미세한 변화(1.5도 미만)는 무시하여 성능 및 UI 떨림 최적화
+      final normalized = _normalizeHeading(heading);
+      final filtered = _applyHeadingLowPass(normalized);
+
+      if (_isMapReady) {
+        _webViewController?.runJavaScript('__setHeading($filtered)');
+      }
+
       if (_lastHeadingSent != null) {
-        final diff = (heading - _lastHeadingSent!).abs();
+        final diff = (filtered - _lastHeadingSent!).abs();
         final wrappedDiff = diff > 180 ? 360 - diff : diff;
         if (wrappedDiff < 1.5) return;
       }
 
+      final current = _currentPosition;
+      final arState = current != null
+          ? _computeArState(current, headingDegrees: filtered)
+          : (anchor: null, anchorUpdated: false, offset: null, distance: null);
+
       setState(() {
-        _headingDegrees = heading;
+        _headingDegrees = filtered;
+        if (arState.anchor != null) {
+          _arAnchorPosition = arState.anchor;
+          if (arState.anchorUpdated) {
+            _arAnchorUpdatedAt = DateTime.now();
+          }
+        }
+        if (arState.offset != null) {
+          _arTargetOffsetMeters = arState.offset;
+          _arTargetDistanceMeters = arState.distance;
+        }
       });
-      _updateHeading();
     });
   }
 
-  /// 미니맵의 현재 위치 마커 방향(나침반) 동기화
-  Future<void> _updateHeading() async {
-    if (!_isMapReady || _miniMapController == null || _headingDegrees == null) {
-      return;
-    }
-    _lastHeadingSent = _headingDegrees;
-    await _miniMapController!.runJavaScript('updateHeading($_headingDegrees);');
-  }
-
-  /// 앱 상태 변화에 따른 카메라 자원 관리 (백그라운드 진입 시 해제)
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
@@ -147,14 +218,12 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     }
   }
 
-  /// 실외 환경에 최적화된 카메라 설정
   Future<void> _prepareCamera() async {
     if (_isInitializing ||
         (_cameraController != null && _cameraController!.value.isInitialized)) {
       return;
     }
 
-    // 이미 권한이 있다면 request() 호출을 건너뛰어 대기 시간 단축
     final status = await Permission.camera.status;
     if (!status.isGranted) {
       final requestStatus = await Permission.camera.request();
@@ -180,13 +249,11 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
       await _cameraController!.initialize();
       if (!mounted) return;
 
-      // 초기 상태 업데이트
       setState(() {
         _cameraInitialized = true;
         _cameraPermissionDenied = false;
       });
 
-      // 지속적 자동 초점 및 노출 설정 (글자 인식 및 최고 화질 유지)
       _optimizeCameraSettings(force: true);
     } catch (e) {
       debugPrint("❌ Camera Initialization Error: $e");
@@ -196,7 +263,6 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     }
   }
 
-  /// 카메라 설정을 지속적 자동 모드로 최적화 (글자 인식 대응)
   Future<void> _optimizeCameraSettings({bool force = false}) async {
     if (_cameraController == null ||
         !_cameraController!.value.isInitialized ||
@@ -206,7 +272,6 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
 
     _isSettingCamera = true;
     try {
-      // 자동 노출 모드 설정 (지속적으로 노출 조절)
       if (force || _cameraController!.value.exposureMode != ExposureMode.auto) {
         try {
           await _cameraController!.setExposureMode(ExposureMode.auto);
@@ -217,7 +282,6 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
         }
       }
 
-      // 자동 초점 모드 설정 (지속적으로 초점 조절)
       if (force || _cameraController!.value.focusMode != FocusMode.auto) {
         try {
           await _cameraController!.setFocusMode(FocusMode.auto);
@@ -232,7 +296,6 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     }
   }
 
-  /// 카메라 자원 해제
   Future<void> _stopCamera() async {
     if (_cameraController != null) {
       try {
@@ -245,159 +308,249 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     }
   }
 
-  /// GPS 위치 추적 시작
   void _startLocationTracking() {
-    Geolocator.getPositionStream(
+    _positionSubscription?.cancel();
+    _positionSubscription = Geolocator.getPositionStream(
       locationSettings: const LocationSettings(
         accuracy: LocationAccuracy.high,
         distanceFilter: 1,
       ),
     ).listen((Position position) {
       if (!mounted) return;
+      final corrected = _applyLocationCorrection(position);
+      final heading = _headingDegrees ?? 0;
+      final arState = _computeArState(corrected, headingDegrees: heading);
+
       setState(() {
-        _currentPosition = position;
+        _currentPosition = corrected;
         final destLat = _destinationLatitude;
         final destLng = _destinationLongitude;
         if (destLat != null && destLng != null) {
           remainingDistance = Geolocator.distanceBetween(
-            position.latitude,
-            position.longitude,
+            corrected.latitude,
+            corrected.longitude,
             destLat,
             destLng,
           );
+
+          // 최종 목적지 도착 자동 전환 처리
+          if (remainingDistance < 15 &&
+              _routeStep?.stepType == StepType.DESTINATION) {
+            if (RouteManager.instance.isActive) {
+              RouteManager.instance.nextStep();
+            }
+          }
         }
+
+        if (arState.anchor != null) {
+          _arAnchorPosition = arState.anchor;
+          if (arState.anchorUpdated) {
+            _arAnchorUpdatedAt = DateTime.now();
+          }
+        }
+        _arTargetOffsetMeters = arState.offset;
+        _arTargetDistanceMeters = arState.distance;
       });
-      _updateMarkerPosition();
+
+      if (_isMapReady) {
+        _webViewController?.runJavaScript(
+            '__moveTo(${corrected.latitude}, ${corrected.longitude})');
+      }
     });
   }
 
-  /// 카카오맵 API를 활용한 미니맵 초기화
-  Future<void> _initializeMiniMap() async {
-    final kakaoApiKey = dotenv.env['KAKAO_JS_KEY'] ?? '';
-    final controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(const Color(0x00000000))
-      ..setNavigationDelegate(
-        NavigationDelegate(
-          onPageFinished: (_) {
-            if (!mounted) return;
-            setState(() => _isMapReady = true);
-          },
-        ),
-      )
-      ..loadHtmlString(_buildFixedMapHtml(kakaoApiKey));
-    setState(() => _miniMapController = controller);
-  }
+  ({Position? anchor, bool anchorUpdated, Offset? offset, double? distance})
+  _computeArState(Position current, {required double headingDegrees}) {
+    final anchorResult = _resolveArAnchor(current);
+    final destLat = _destinationLatitude;
+    final destLng = _destinationLongitude;
 
-  /// 미니맵용 HTML 스트링 생성
-  String _buildFixedMapHtml(String apiKey) {
-    return '''
-<!DOCTYPE html>
-<html>
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <script type="text/javascript" src="https://dapi.kakao.com/v2/maps/sdk.js?autoload=false&appkey=$apiKey"></script>
-    <style>
-      html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; }
-    </style>
-  </head>
-  <body>
-    <div id="map"></div>
-    <script>
-      let map = null;
-      let locationOverlay = null;
-      let headingLayer = null;
-
-      function initMap() {
-        const container = document.getElementById('map');
-        const options = { center: new kakao.maps.LatLng(37.5013, 127.0396), level: 3, draggable: false, zoomable: false };
-        map = new kakao.maps.Map(container, options);
-
-        const marker = document.createElement('div');
-        marker.style.position = 'relative';
-        marker.style.width = '40px';
-        marker.style.height = '40px';
-        marker.style.pointerEvents = 'none';
-
-        headingLayer = document.createElement('div');
-        headingLayer.style.position = 'absolute';
-        headingLayer.style.left = '50%';
-        headingLayer.style.top = '50%';
-        headingLayer.style.width = '40px';
-        headingLayer.style.height = '40px';
-        headingLayer.style.transform = 'translate(-50%, -50%) rotate(0deg)';
-        headingLayer.style.transformOrigin = '50% 50%';
-
-        const arrow = document.createElement('div');
-        arrow.style.position = 'absolute';
-        arrow.style.left = '50%';
-        arrow.style.top = '50%';
-        arrow.style.width = '0';
-        arrow.style.height = '0';
-        arrow.style.borderLeft = '5px solid transparent';
-        arrow.style.borderRight = '5px solid transparent';
-        arrow.style.borderBottom = '15px solid #0A66E8';
-        arrow.style.transform = 'translate(-50%, -110%)';
-        headingLayer.appendChild(arrow);
-        marker.appendChild(headingLayer);
-
-        const dot = document.createElement('div');
-        dot.style.position = 'absolute';
-        dot.style.left = '50%';
-        dot.style.top = '50%';
-        dot.style.width = '10px';
-        dot.style.height = '10px';
-        dot.style.borderRadius = '50%';
-        dot.style.background = '#1A73E8';
-        dot.style.border = '2px solid #FFFFFF';
-        dot.style.boxShadow = '0 0 0 2px rgba(26,115,232,0.25)';
-        dot.style.transform = 'translate(-50%, -50%)';
-        marker.appendChild(dot);
-
-        locationOverlay = new kakao.maps.CustomOverlay({
-          position: map.getCenter(),
-          content: marker,
-          xAnchor: 0.5,
-          yAnchor: 0.5,
-          zIndex: 3
-        });
-        locationOverlay.setMap(map);
-      }
-
-      function updateLocation(lat, lng) {
-        if (!map || !locationOverlay) return;
-        const newPos = new kakao.maps.LatLng(lat, lng);
-        map.setCenter(newPos);
-        locationOverlay.setPosition(newPos);
-      }
-
-      function updateHeading(heading) {
-        if (!headingLayer) return;
-        const normalized = ((heading % 360) + 360) % 360;
-        headingLayer.style.transform = 'translate(-50%, -50%) rotate(' + normalized + 'deg)';
-      }
-
-      kakao.maps.load(() => { initMap(); });
-    </script>
-  </body>
-</html>''';
-  }
-
-  /// 지도 위 현재 위치 마커 동기화
-  Future<void> _updateMarkerPosition() async {
-    if (!_isMapReady || _miniMapController == null || _currentPosition == null) {
-      return;
+    if (destLat == null || destLng == null) {
+      return (
+        anchor: anchorResult.anchor,
+        anchorUpdated: anchorResult.updated,
+        offset: null,
+        distance: null,
+      );
     }
-    await _miniMapController!.runJavaScript(
-      'updateLocation(${_currentPosition!.latitude}, ${_currentPosition!.longitude});',
+
+    final heading = headingDegrees.isFinite
+        ? _normalizeHeading(headingDegrees)
+        : 0.0;
+    final eastNorth = _toEastNorthMeters(anchorResult.anchor, destLat, destLng);
+    final offset = _rotateEnToDevice(eastNorth, heading);
+    final distance = math.sqrt(offset.dx * offset.dx + offset.dy * offset.dy);
+
+    return (
+      anchor: anchorResult.anchor,
+      anchorUpdated: anchorResult.updated,
+      offset: offset,
+      distance: distance,
     );
-    if (_headingDegrees != null) {
-      await _updateHeading();
-    }
   }
 
-  /// 카메라 설정 재보정
+  ({Position anchor, bool updated}) _resolveArAnchor(Position current) {
+    final existing = _arAnchorPosition;
+    if (existing == null) {
+      return (anchor: current, updated: true);
+    }
+
+    final distance = Geolocator.distanceBetween(
+      existing.latitude,
+      existing.longitude,
+      current.latitude,
+      current.longitude,
+    );
+
+    final accuracyImproved =
+        current.accuracy.isFinite &&
+        existing.accuracy.isFinite &&
+        (current.accuracy + 5) < existing.accuracy;
+
+    if (distance >= _arReanchorDistanceMeters || accuracyImproved) {
+      return (anchor: current, updated: true);
+    }
+
+    return (anchor: existing, updated: false);
+  }
+
+  Offset _toEastNorthMeters(Position anchor, double lat, double lng) {
+    const earthRadius = 6378137.0;
+    final latRad = anchor.latitude * math.pi / 180;
+    final dLat = (lat - anchor.latitude) * math.pi / 180;
+    final dLng = (lng - anchor.longitude) * math.pi / 180;
+    final east = dLng * math.cos(latRad) * earthRadius;
+    final north = dLat * earthRadius;
+    return Offset(east, north);
+  }
+
+  Offset _rotateEnToDevice(Offset eastNorth, double headingDegrees) {
+    final headingRad = headingDegrees * math.pi / 180;
+    final north = eastNorth.dy;
+    final east = eastNorth.dx;
+    final forward = north * math.cos(headingRad) + east * math.sin(headingRad);
+    final right = -north * math.sin(headingRad) + east * math.cos(headingRad);
+    return Offset(right, forward);
+  }
+
+  Position _applyLocationCorrection(Position raw) {
+    final result = _gpsCorrectionFilter.filter(raw);
+    var lat = result.correctedLat;
+    var lng = result.correctedLng;
+
+    final snapped = _snapToPath(lat, lng);
+    if (snapped != null) {
+      final dist = Geolocator.distanceBetween(
+        lat,
+        lng,
+        snapped['lat']!,
+        snapped['lng']!,
+      );
+      if (dist <= _snapDistanceMeters) {
+        final accuracy = raw.accuracy.isFinite ? raw.accuracy : 50.0;
+        final snapAlpha = ((1 - (accuracy / 80)).clamp(0.2, 0.6)) as double;
+        lat = lat + snapAlpha * (snapped['lat']! - lat);
+        lng = lng + snapAlpha * (snapped['lng']! - lng);
+      }
+    }
+
+    return _copyPosition(raw, latitude: lat, longitude: lng);
+  }
+
+  Position _copyPosition(
+    Position raw, {
+    double? latitude,
+    double? longitude,
+  }) {
+    return Position(
+      latitude: latitude ?? raw.latitude,
+      longitude: longitude ?? raw.longitude,
+      timestamp: raw.timestamp,
+      accuracy: raw.accuracy,
+      altitude: raw.altitude,
+      altitudeAccuracy: raw.altitudeAccuracy,
+      heading: raw.heading,
+      headingAccuracy: raw.headingAccuracy,
+      speed: raw.speed,
+      speedAccuracy: raw.speedAccuracy,
+    );
+  }
+
+  bool _isValidCoord(double lat, double lng) {
+    return lat >= 33.0 && lat <= 39.5 && lng >= 124.0 && lng <= 132.5;
+  }
+
+  List<Map<String, double>> _buildSegmentPathPoints(RouteSegmentDetail segment) {
+    final points = <Map<String, double>>[];
+
+    void addPoint(double? lat, double? lng) {
+      if (lat == null || lng == null) return;
+      if (!_isValidCoord(lat, lng)) return;
+      points.add({'lat': lat, 'lng': lng});
+    }
+
+    addPoint(segment.startY, segment.startX);
+    final orderedStations = [...segment.stations]
+      ..sort((a, b) => a.index.compareTo(b.index));
+    for (final station in orderedStations) {
+      addPoint(station.y, station.x);
+    }
+    addPoint(segment.endY, segment.endX);
+
+    return points;
+  }
+
+  Map<String, double>? _snapToPath(double lat, double lng) {
+    if (_segmentPathPoints.length < 2) {
+      return null;
+    }
+
+    const earthRadius = 6371000.0;
+    final refLatRad = lat * math.pi / 180;
+    final cosLat = math.cos(refLatRad);
+
+    double toX(double plat, double plng) =>
+        plng * math.pi / 180 * cosLat * earthRadius;
+    double toY(double plat, double plng) => plat * math.pi / 180 * earthRadius;
+
+    final px = toX(lat, lng);
+    final py = toY(lat, lng);
+
+    double bestDist = double.infinity;
+    Map<String, double>? bestPoint;
+
+    for (var i = 0; i + 1 < _segmentPathPoints.length; i++) {
+      final a = _segmentPathPoints[i];
+      final b = _segmentPathPoints[i + 1];
+      final ax = toX(a['lat']!, a['lng']!);
+      final ay = toY(a['lat']!, a['lng']!);
+      final bx = toX(b['lat']!, b['lng']!);
+      final by = toY(b['lat']!, b['lng']!);
+
+      final vx = bx - ax;
+      final vy = by - ay;
+      final lenSq = vx * vx + vy * vy;
+      if (lenSq <= 0) continue;
+
+      final t = ((px - ax) * vx + (py - ay) * vy) / lenSq;
+      final clampedT = t.clamp(0.0, 1.0);
+      final projX = ax + clampedT * vx;
+      final projY = ay + clampedT * vy;
+      final dx = px - projX;
+      final dy = py - projY;
+      final distSq = dx * dx + dy * dy;
+
+      if (distSq < bestDist) {
+        bestDist = distSq;
+        final snappedLat = projY / earthRadius * 180 / math.pi;
+        final snappedLng = projX / (earthRadius * cosLat) * 180 / math.pi;
+        bestPoint = {'lat': snappedLat, 'lng': snappedLng};
+      }
+    }
+
+    return bestPoint;
+  }
+
   Future<void> _refreshCamera() async {
     if (_cameraController == null || !_cameraController!.value.isInitialized) {
       return;
@@ -421,109 +574,16 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
         body: Stack(
           children: [
             _buildCameraView(),
-            _buildArOverlay(),
-            SafeArea(
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  _buildTopNav(),
-                  _buildActionButtons(),
-                  Positioned(
-                    bottom: 120,
-                    left: 20,
-                    child: IgnorePointer(child: _buildMiniMap()),
-                  ),
-                  Positioned(
-                    bottom: 0,
-                    left: 0,
-                    right: 0,
-                    child: _buildInfoPanel(),
-                  ),
-                  if (_isNearTarget)
-                    Positioned(
-                      bottom: 110,
-                      right: 20,
-                      child: FloatingActionButton.extended(
-                        onPressed: _onNearTargetAction,
-                        backgroundColor: AppColors.primary,
-                        icon: Icon(_nearTargetActionIcon, color: Colors.white),
-                        label: Text(
-                          _nearTargetActionLabel,
-                          style: const TextStyle(color: Colors.white),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
+            _buildArTargetIndicator(),
+            _buildMiniMap(),
+            _buildHudOverlay(),
+            SafeArea(child: _buildTopBar(context)),
           ],
         ),
       ),
     );
   }
 
-  /// 수동 카메라 재설정 버튼 UI
-  Widget _buildActionButtons() => Positioned(
-    top: 70,
-    right: 20, // Adjusted from 110 to 70 for SafeArea
-    child: Column(
-      children: [
-        FloatingActionButton.small(
-          heroTag: "refresh_cam_outdoor",
-          onPressed: _refreshCamera,
-          backgroundColor: Colors.black.withOpacity(0.3),
-          child: const Icon(
-            Icons.refresh_rounded,
-            color: Colors.white,
-            size: 20,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-          decoration: BoxDecoration(
-            color: Colors.black26,
-            borderRadius: BorderRadius.circular(4),
-          ),
-          child: const Text(
-            "카메라 재설정",
-            style: TextStyle(color: Colors.white, fontSize: 8),
-          ),
-        ),
-        // 개발/QA용: 실제 거리와 무관하게 도착 액션(팝업/화면 전환)을 빠르게 테스트.
-        if (kDebugMode) ...[
-          const SizedBox(height: 10),
-          FloatingActionButton.small(
-            heroTag: "test_action_outdoor",
-            onPressed: () {
-              setState(() => remainingDistance = 0);
-              _onNearTargetAction();
-            },
-            backgroundColor: Colors.black.withOpacity(0.3),
-            child: const Icon(
-              Icons.science_rounded,
-              color: Colors.white,
-              size: 20,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: Colors.black26,
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: const Text(
-              "TEST",
-              style: TextStyle(color: Colors.white, fontSize: 8),
-            ),
-          ),
-        ],
-      ],
-    ),
-  );
-
-  /// 카메라 프리뷰 위젯
   Widget _buildCameraView() {
     if (_cameraPermissionDenied) {
       return Container(
@@ -560,59 +620,151 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     );
   }
 
-  /// AR 화살표 및 거리 정보 오버레이
-  Widget _buildArOverlay() {
-    final transportIconData = switch (_transportType) {
-      TransportType.BUS => Icons.directions_bus_filled_rounded,
-      TransportType.SUBWAY => Icons.subway_rounded,
-      TransportType.WALK => Icons.directions_walk_rounded,
-    };
+  Widget _buildMiniMap() {
+    if (_webViewController == null) return const SizedBox.shrink();
 
-    final label = switch (_transportType) {
-      TransportType.BUS => "앞 정류장",
-      TransportType.SUBWAY => "앞 출구",
-      TransportType.WALK => "목적지",
-    };
+    return Positioned(
+      left: 16,
+      bottom: 120,
+      child: Container(
+        width: 140,
+        height: 140,
+        decoration: AppDecorations.miniMapBox,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(13),
+          child: WebViewWidget(controller: _webViewController!),
+        ),
+      ),
+    );
+  }
 
-    final arrowRotationRadians = _computeArrowRotationRadians();
+  Widget _buildHudOverlay() {
+    final distanceText = remainingDistance.isFinite
+        ? '${remainingDistance.toStringAsFixed(0)}m'
+        : '--m';
+    final stopLabel =
+        _targetEntrance.isNotEmpty ? _targetEntrance : 'Destination';
+    final modeLabel = _transportModeLabel;
 
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Stack(
-            alignment: Alignment.center,
-            children: [
-              Transform.rotate(
-                angle: arrowRotationRadians,
-                child: Icon(
-                  Icons.navigation_rounded,
-                  size: 120,
-                  color: AppColors.primaryBlue.withOpacity(0.85),
-                  shadows: const [Shadow(color: Colors.black26, blurRadius: 8)],
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 24),
+        child: IgnorePointer(
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 220),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+            decoration: BoxDecoration(
+              color: Colors.black.withOpacity(0.55),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: Colors.white24),
+              boxShadow: const [
+                BoxShadow(color: Colors.black26, blurRadius: 10),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.near_me_rounded, color: Colors.white, size: 20),
+                    const SizedBox(width: 8),
+                    Text(
+                      distanceText,
+                      style: AppTextStyles.white16Bold.copyWith(fontSize: 26),
+                    ),
+                  ],
                 ),
-              ),
-              Positioned(
-                bottom: 4,
-                child: CircleAvatar(
-                  radius: 18,
-                  backgroundColor: Colors.white.withOpacity(0.92),
-                  child: Icon(
-                    transportIconData,
-                    color: AppColors.primary,
-                    size: 20,
+                const SizedBox(height: 4),
+                Text(
+                  stopLabel,
+                  style: AppTextStyles.white12SemiBold.copyWith(color: Colors.white),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.white12,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    modeLabel,
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 1.1,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-          const SizedBox(height: 10),
+        ),
+      ),
+    );
+  }
+
+  String get _transportModeLabel {
+    switch (_transportType) {
+      case TransportType.BUS:
+        return 'BUS';
+      case TransportType.SUBWAY:
+        return 'SUBWAY';
+      case TransportType.WALK:
+        return 'WALK';
+    }
+  }
+
+  Widget _buildTopBar(BuildContext context) {
+    final routeManager = RouteManager.instance;
+    final targetName =
+        _targetEntrance.isNotEmpty ? _targetEntrance : 'Destination';
+    final headingText =
+        _headingDegrees != null ? '${_headingDegrees!.toInt()}°' : '--°';
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 22),
+      child: Row(
+        children: [
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            decoration: AppDecorations.arBadge,
-            child: Text(
-              "${remainingDistance.toInt()}m $label",
-              style: AppTextStyles.white20Bold,
+            decoration: const BoxDecoration(
+              color: Colors.white24,
+              shape: BoxShape.circle,
+            ),
+            child: IconButton(
+              splashRadius: 20,
+              icon: const Icon(Icons.arrow_back, color: Colors.white),
+              onPressed: () {
+                if (routeManager.isActive) {
+                  routeManager.previousStep();
+                } else {
+                  Navigator.of(context).maybePop();
+                }
+              },
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  targetName,
+                  style: AppTextStyles.white16Bold,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Heading $headingText',
+                  style: AppTextStyles.white12SemiBold,
+                ),
+              ],
             ),
           ),
         ],
@@ -620,10 +772,145 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     );
   }
 
-  /// AR 화살표 회전(radians) 계산.
-  ///
-  /// - 목적지 방위각(bearing: 북=0°, 시계방향 증가)과
-  /// - 현재 헤딩(나침반) 차이를 사용해 "사용자 기준" 방향으로 회전.
+  Widget _buildArTargetIndicator() {
+    final offset = _arTargetOffsetMeters;
+    if (offset == null) {
+      return const SizedBox.shrink();
+    }
+
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final pathPoints = _projectSegmentPathToScreen(constraints);
+            
+            // 마커 위치 계산 (경로 투영 로직과 동일하게 적용)
+            final centerX = constraints.maxWidth / 2;
+            final normalizedX = (offset.dx / _arVisualRangeMeters).clamp(-2.0, 2.0);
+            final normalizedZ = (offset.dy / _arVisualRangeMeters).clamp(0.0, 1.0);
+            
+            final horizonY = constraints.maxHeight * 0.6; // 중앙(0.5)보다 약간 아래
+            final bottomY = constraints.maxHeight * 0.95;
+            final perspective = 1.0 / (1.0 + normalizedZ * 4.0);
+            
+            final x = centerX + normalizedX * (constraints.maxWidth * 1.2) * perspective;
+            final y = bottomY - (normalizedZ * (bottomY - horizonY));
+
+            final distanceScale = _targetDistanceScale();
+            final markerRadius = (6.0 + 4.0 * distanceScale).clamp(6.0, 10.0);
+            final markerColor =
+                AppColors.primaryBlue.withOpacity((0.7 + 0.3 * distanceScale).clamp(0.65, 1.0));
+
+            return Stack(
+              children: [
+                if (pathPoints.isNotEmpty)
+                  CustomPaint(
+                    painter: _ArPathPainter(
+                      path: pathPoints,
+                      strokeColor: AppColors.primaryBlue
+                          .withOpacity(0.6 * distanceScale.clamp(0.5, 1.0)),
+                      strokeWidth: 2.0 * distanceScale,
+                    ),
+                    child: const SizedBox.expand(),
+                  ),
+                Positioned(
+                  left: x - markerRadius,
+                  top: y - markerRadius,
+                  child: Container(
+                    width: markerRadius * 2,
+                    height: markerRadius * 2,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: markerColor,
+                      boxShadow: const [
+                        BoxShadow(color: Colors.black38, blurRadius: 6),
+                      ],
+                    ),
+                  ),
+                ),
+                if (kDebugMode && _arTargetDistanceMeters != null)
+                  Positioned(
+                    left: x + 10,
+                    top: y - 12,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black54,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        '${_arTargetDistanceMeters!.toStringAsFixed(1)}m',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  List<Offset> _projectSegmentPathToScreen(BoxConstraints constraints) {
+    final anchor = _arAnchorPosition;
+    final heading = _headingDegrees;
+    if (anchor == null || heading == null || _segmentPathPoints.length < 2) {
+      return const [];
+    }
+
+    final screenSize = Size(constraints.maxWidth, constraints.maxHeight);
+    final normalizedHeading = _normalizeHeading(heading);
+
+    return _segmentPathPoints
+        .map((point) => _projectLatLngToScreen(point['lat']!, point['lng']!, anchor, normalizedHeading, screenSize))
+        .whereType<Offset>()
+        .toList();
+  }
+
+  Offset? _projectLatLngToScreen(
+    double lat,
+    double lng,
+    Position anchor,
+    double headingDegrees,
+    Size screenSize,
+  ) {
+    final eastNorth = _toEastNorthMeters(anchor, lat, lng);
+    final rotated = _rotateEnToDevice(eastNorth, headingDegrees);
+
+    // 사용자의 전방(rotated.dy > -2)에 있는 포인트만 화면에 투영
+    if (rotated.dy < -2) return null;
+
+    final normalizedX = (rotated.dx / _arVisualRangeMeters).clamp(-2.0, 2.0);
+    final normalizedZ = (rotated.dy / _arVisualRangeMeters).clamp(0.0, 1.0);
+
+    final centerX = screenSize.width / 2;
+    
+    // 원근감(Perspective) 구현: 멀어질수록(normalizedZ 증가) X축 수렴도가 높아짐
+    final horizonY = screenSize.height * 0.6; // 중앙(0.5)보다 약간 아래
+    final bottomY = screenSize.height * 0.95;
+    
+    // 간단한 원근 투영 계수
+    final perspective = 1.0 / (1.0 + normalizedZ * 4.0); 
+    
+    final x = centerX + normalizedX * (screenSize.width * 1.2) * perspective;
+    final y = bottomY - (normalizedZ * (bottomY - horizonY));
+    
+    return Offset(x, y);
+  }
+
+  double _targetDistanceScale() {
+    final distance = _arTargetDistanceMeters ?? _arVisualRangeMeters;
+    final normalized = (distance / _arVisualRangeMeters).clamp(0.0, 1.0);
+    return (1.0 - normalized * 0.6).clamp(0.35, 1.0);
+  }
+
   double _computeArrowRotationRadians() {
     final heading = _headingDegrees;
     final current = _currentPosition;
@@ -644,14 +931,10 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
       destLng,
     );
 
-    final relative = bearing - heading;
+    final relative = heading - bearing;
     return relative * math.pi / 180;
   }
 
-  /// 두 좌표 사이의 방위각(bearing)을 계산합니다.
-  ///
-  /// - 반환값 범위: 0~360
-  /// - 0°는 북쪽(위), 시계방향으로 증가
   double _bearingBetween(double lat1, double lon1, double lat2, double lon2) {
     final phi1 = lat1 * math.pi / 180;
     final phi2 = lat2 * math.pi / 180;
@@ -666,520 +949,130 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     return (theta * 180 / math.pi + 360) % 360;
   }
 
-  /// 상단 네비게이션 바
-  Widget _buildTopNav() {
-    return Positioned(
-      top: 10,
-      left: 20,
-      right: 20, // Adjusted from 50 to 10 for SafeArea
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          IconButton(
-            icon: const CircleAvatar(
-              backgroundColor: Colors.white24,
-              child: Icon(Icons.arrow_back, color: Colors.white),
-            ),
-            onPressed: () {
-              final routeManager = RouteManager.instance;
-              if (routeManager.isActive) {
-                routeManager.previousStep();
-              } else {
-                Navigator.pop(context);
-              }
-            },
-          ),
-          Column(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 10,
-                ),
-                decoration: AppDecorations.notice.copyWith(
-                  color: Colors.black.withOpacity(0.5),
-                ),
-                child: Text(
-                  _targetEntrance.isEmpty ? "안내 중" : _targetEntrance,
-                  style: AppTextStyles.white16Bold,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
-                decoration: AppDecorations.notice.copyWith(
-                  color: Colors.black.withOpacity(0.4),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.explore_rounded,
-                      color: Colors.white,
-                      size: 14,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      "${_headingDegrees?.toInt() ?? 0}°",
-                      style: AppTextStyles.white12SemiBold,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          _buildTransportTypeSelector(),
-        ],
-      ),
-    );
-  }
-
-  /// 미니맵 위젯
-  Widget _buildMiniMap() => Container(
-    width: 140,
-    height: 140,
-    decoration: AppDecorations.miniMapBox,
-    child: ClipRRect(
-      borderRadius: BorderRadius.circular(13),
-      child: _miniMapController == null
-          ? const Center(child: CircularProgressIndicator())
-          : WebViewWidget(controller: _miniMapController!),
-    ),
-  );
-
-  /// 하단 안내 정보 요약 패널
-  Widget _buildInfoPanel() => Container(
-    height: 100,
-    decoration: AppDecorations.infoPanel,
-    child: Row(
-      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-      children: [
-        _infoColumn("남은 거리", "${remainingDistance.toInt()}m"),
-        const VerticalDivider(indent: 25, endIndent: 25),
-        _infoColumn(switch (_transportType) {
-          TransportType.BUS => "안내 정류장",
-          TransportType.SUBWAY => "안내 출구",
-          TransportType.WALK => "목적지",
-        }, _targetShortText),
-      ],
-    ),
-  );
-
-  Widget _infoColumn(String label, String value) => Column(
-    mainAxisAlignment: MainAxisAlignment.center,
-    children: [
-      Text(label, style: AppTextStyles.body12Muted),
-      Text(value, style: AppTextStyles.title20Bold),
-    ],
-  );
-
-  String get _targetShortText {
-    final tokens = _targetEntrance
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((e) => e.isNotEmpty)
-        .toList();
-    if (tokens.isEmpty) return _targetEntrance;
-    if (tokens.length == 1) return tokens.first;
-    return "${tokens[tokens.length - 2]} ${tokens.last}";
-  }
-
-  /// 도착/진입 액션 노출 임계값(m).
-  ///
-  /// - BUS/SUBWAY: 정류장/출구 주변(약 50m)에서 액션 버튼 노출
-  /// - WALK: 목적지 근처(약 15m)에서 "도착" 플로우로 전환
-  double get _nearTargetThresholdMeters {
-    switch (_transportType) {
-      case TransportType.WALK:
-        return 15;
-      case TransportType.BUS:
-      case TransportType.SUBWAY:
-        return 50;
-    }
-  }
-
-  bool get _isNearTarget => remainingDistance < _nearTargetThresholdMeters;
-
-  IconData get _nearTargetActionIcon {
-    switch (_transportType) {
-      case TransportType.SUBWAY:
-        return Icons.login_rounded;
-      case TransportType.BUS:
-        return Icons.directions_bus_filled_rounded;
-      case TransportType.WALK:
-        return Icons.flag_rounded;
-    }
-  }
-
-  String get _nearTargetActionLabel {
-    switch (_transportType) {
-      case TransportType.SUBWAY:
-        return "$_targetShortText 진입";
-      case TransportType.BUS:
-        return "$_targetShortText 도착";
-      case TransportType.WALK:
-        return "$_targetShortText 도착";
-    }
-  }
-
-  /// 목적지 근접 시(또는 TEST 버튼) 실행되는 다음 단계 액션.
-  ///
-  /// - SUBWAY: 지하철 입구 진입 확인 → 실내 AR 로딩으로 전환
-  /// - BUS: 정류장 도착 버스 정보(테스트) 시트 표시
-  /// - WALK: 목적지 도착 화면으로 전환
-  void _onNearTargetAction() {
-    switch (_transportType) {
-      case TransportType.SUBWAY:
-        _showEntranceConfirm();
-        return;
-      case TransportType.BUS:
-        _showBusStopArrivals();
-        return;
-      case TransportType.WALK:
-        final routeManager = RouteManager.instance;
-        if (routeManager.isActive) {
-          routeManager.nextStep();
-        } else {
-          _goToDestinationArrived();
-        }
-        return;
-    }
-  }
-
   void _applyInitialTarget() {
-    // 목적지 좌표가 전달되지 않으면, 요구사항의 테스트 데이터를 사용해 화면을 바로 검증할 수 있게 함.
+    _gpsCorrectionFilter.reset();
+    _arAnchorPosition = null;
+    _arTargetOffsetMeters = null;
+    _arTargetDistanceMeters = null;
+
+    final step = _routeStep;
+    if (step != null) {
+      _targetEntrance =
+          step.title.trim().isNotEmpty ? step.title.trim() : 'Destination';
+      _destinationLatitude = step.position.latitude;
+      _destinationLongitude = step.position.longitude;
+      _segmentPathPoints =
+          step.segment != null ? _buildSegmentPathPoints(step.segment!) : const [];
+      return;
+    }
+
+    _segmentPathPoints = const [];
+
     final providedPos = widget.destinationPosition;
     if (providedPos != null) {
       _targetEntrance = widget.destination?.trim().isNotEmpty == true
           ? widget.destination!.trim()
-          : "안내 중";
+          : 'Destination';
       _destinationLatitude = providedPos.latitude;
       _destinationLongitude = providedPos.longitude;
       return;
     }
 
-    final fallback = _testTargetFor(_transportType);
-    _targetEntrance = fallback.name;
-    _destinationLatitude = fallback.lat;
-    _destinationLongitude = fallback.lng;
+    final destName = widget.destination?.trim();
+    _targetEntrance =
+        destName != null && destName.isNotEmpty ? destName : 'Destination';
+    _destinationLatitude = null;
+    _destinationLongitude = null;
   }
+}
 
-  ({String name, double lat, double lng}) _testTargetFor(TransportType type) {
-    switch (type) {
-      case TransportType.BUS:
-        return (name: _busTestName, lat: _busTestLat, lng: _busTestLng);
-      case TransportType.SUBWAY:
-        return (
-          name: _subwayTestName,
-          lat: _subwayTestLat,
-          lng: _subwayTestLng,
-        );
-      case TransportType.WALK:
-        return (name: _walkTestName, lat: _walkTestLat, lng: _walkTestLng);
+class _ArPathPainter extends CustomPainter {
+  const _ArPathPainter({
+    required this.path,
+    required this.strokeColor,
+    required this.strokeWidth,
+  });
+
+  final List<Offset> path;
+  final Color strokeColor;
+  final double strokeWidth;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (path.length < 2) return;
+
+    final paint = Paint()
+      ..color = strokeColor.withOpacity(0.4)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth * 0.8
+      ..strokeCap = StrokeCap.round;
+
+    // 경로 선 그리기
+    final drawing = Path()..moveTo(path.first.dx, path.first.dy);
+    for (final point in path.skip(1)) {
+      drawing.lineTo(point.dx, point.dy);
+    }
+    canvas.drawPath(drawing, paint);
+
+    // 경로를 따라 방향 화살표 그리기
+    for (var i = 0; i < path.length - 1; i++) {
+      _drawDirectionalArrows(canvas, path[i], path[i + 1]);
     }
   }
 
-  void _setTransportTypeForTest(TransportType type) {
-    final target = _testTargetFor(type);
-    setState(() {
-      _transportType = type;
-      _targetEntrance = target.name;
-      _destinationLatitude = target.lat;
-      _destinationLongitude = target.lng;
+  void _drawDirectionalArrows(Canvas canvas, Offset start, Offset end) {
+    final diff = end - start;
+    final distance = diff.distance;
+    if (distance < 30) return;
 
-      final current = _currentPosition;
-      if (current != null) {
-        remainingDistance = Geolocator.distanceBetween(
-          current.latitude,
-          current.longitude,
-          target.lat,
-          target.lng,
-        );
+    final arrowPaint = Paint()
+      ..color = strokeColor.withOpacity(0.9)
+      ..style = PaintingStyle.fill;
+
+    final unit = diff / distance;
+    // 거리에 따라 화살표 개수 조절
+    final numArrows = (distance / 60).floor().clamp(1, 4);
+    
+    for (var j = 1; j <= numArrows; j++) {
+      final pos = start + unit * (distance * j / (numArrows + 1));
+      _drawArrowHead(canvas, pos, unit, arrowPaint);
+    }
+  }
+
+  void _drawArrowHead(Canvas canvas, Offset center, Offset direction, Paint paint) {
+    const arrowSize = 14.0;
+    final angle = math.atan2(direction.dy, direction.dx);
+    
+    final path = Path();
+    path.moveTo(
+      center.dx + math.cos(angle) * arrowSize,
+      center.dy + math.sin(angle) * arrowSize,
+    );
+    path.lineTo(
+      center.dx + math.cos(angle + 2.5) * arrowSize,
+      center.dy + math.sin(angle + 2.5) * arrowSize,
+    );
+    path.lineTo(
+      center.dx + math.cos(angle - 2.5) * arrowSize,
+      center.dy + math.sin(angle - 2.5) * arrowSize,
+    );
+    path.close();
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _ArPathPainter old) {
+    if (strokeColor != old.strokeColor || strokeWidth != old.strokeWidth) {
+      return true;
+    }
+    if (path.length != old.path.length) {
+      return true;
+    }
+    for (var i = 0; i < path.length; i++) {
+      if (path[i] != old.path[i]) {
+        return true;
       }
-    });
-  }
-
-  /// (테스트) 우측 상단 TransportType 선택 메뉴.
-  ///
-  /// 선택 즉시 목적지(이름/좌표)를 샘플 데이터로 교체해 UI 변경을 확인할 수 있습니다.
-  Widget _buildTransportTypeSelector() {
-    final isTestEnabled = !RouteManager.instance.isActive;
-    final iconData = switch (_transportType) {
-      TransportType.BUS => Icons.directions_bus_filled_rounded,
-      TransportType.SUBWAY => Icons.subway_rounded,
-      TransportType.WALK => Icons.directions_walk_rounded,
-    };
-
-    return SizedBox(
-      width: 48,
-      height: 48,
-      child: Center(
-        child: PopupMenuButton<TransportType>(
-          enabled: isTestEnabled,
-          tooltip: isTestEnabled ? "TransportType 선택 (테스트)" : null,
-          onSelected: isTestEnabled ? _setTransportTypeForTest : null,
-          itemBuilder: (context) => const [
-            PopupMenuItem(value: TransportType.BUS, child: Text("BUS")),
-            PopupMenuItem(value: TransportType.SUBWAY, child: Text("SUBWAY")),
-            PopupMenuItem(value: TransportType.WALK, child: Text("WALK")),
-          ],
-          child: CircleAvatar(
-            backgroundColor: Colors.white24,
-            child: Icon(iconData, color: Colors.white),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// 도보 목적지 도착 → 목적지 도착 화면으로 전환
-  void _goToDestinationArrived() async {
-    await _stopCamera();
-    if (!mounted) return;
-
-    final lat = _destinationLatitude;
-    final lng = _destinationLongitude;
-
-    final Position? destinationPosition = (lat != null && lng != null)
-        ? Position(
-            latitude: lat,
-            longitude: lng,
-            timestamp: DateTime.now(),
-            accuracy: 0,
-            altitude: 0,
-            altitudeAccuracy: 0,
-            heading: 0,
-            headingAccuracy: 0,
-            speed: 0,
-            speedAccuracy: 0,
-          )
-        : null;
-
-    Navigator.pushReplacementNamed(
-      context,
-      '/destination_arrived',
-      arguments: {
-        'destination': _targetEntrance.isEmpty ? "목적지" : _targetEntrance,
-        'destinationPosition': destinationPosition,
-      },
-    );
-  }
-
-  void _showBusStopArrivals() {
-    showModalBottomSheet<void>(
-      context: context,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) {
-        final bottomPadding = MediaQuery.viewPaddingOf(context).bottom;
-        return Container(
-          decoration: AppDecorations.infoPanel,
-          padding: EdgeInsets.fromLTRB(20, 16, 20, 20 + bottomPadding),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 44,
-                  height: 5,
-                  decoration: BoxDecoration(
-                    color: Colors.grey[300],
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(_targetEntrance, style: AppTextStyles.title20Bold),
-              const SizedBox(height: 6),
-              const Text("가장 먼저 도착하는 버스(테스트)", style: AppTextStyles.muted13),
-              const SizedBox(height: 14),
-              _busArrivalRow(
-                busNumber: "241",
-                etaText: "2분 후 도착",
-                remainingStopsText: "1정류장 전",
-              ),
-              const SizedBox(height: 10),
-              _busArrivalRow(
-                busNumber: "502",
-                etaText: "5분 후 도착",
-                remainingStopsText: "3정류장 전",
-              ),
-              if (RouteManager.instance.isActive) ...[
-                const SizedBox(height: 18),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton.icon(
-                    onPressed: () {
-                      Navigator.pop(context);
-                      RouteManager.instance.nextStep();
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                    ),
-                    icon: const Icon(
-                      Icons.check_circle_rounded,
-                      color: Colors.white,
-                    ),
-                    label: const Text(
-                      "탑승 확인으로",
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _busArrivalRow({
-    required String busNumber,
-    required String etaText,
-    required String remainingStopsText,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF4F8FF),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFD7E3FA)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFD7E3FA)),
-            ),
-            child: Text(
-              busNumber,
-              style: AppTextStyles.body15Bold.copyWith(
-                color: AppColors.primaryBlue,
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(etaText, style: AppTextStyles.body15Bold),
-                const SizedBox(height: 4),
-                Text(remainingStopsText, style: AppTextStyles.muted13),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// 입구 진입 확인 다이얼로그 표시
-  void _showEntranceConfirm() {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => SubwayCheckDialog(
-        title: "진입로 확인",
-        content: "현재 '$_targetEntrance'로 진입 중이신가요?",
-        onConfirm: () {
-          Navigator.pop(context);
-          _transitionToIndoor(_targetEntrance);
-        },
-        onCancel: () {
-          Navigator.pop(context);
-          _showManualEntranceInput();
-        },
-      ),
-    );
-  }
-
-  /// 수동 입구 입력 다이얼로그
-  void _showManualEntranceInput() {
-    final TextEditingController controller = TextEditingController();
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text("입구 직접 입력", style: AppTextStyles.body15Bold),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text("진입 중인 입구 이름을 알려주세요.", style: AppTextStyles.muted13),
-            const SizedBox(height: 16),
-            TextField(
-              controller: controller,
-              decoration: InputDecoration(
-                hintText: "예: 역삼역 3번",
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              autofocus: true,
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text("취소", style: TextStyle(color: Colors.grey)),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              if (controller.text.trim().isNotEmpty) {
-                Navigator.pop(context);
-                _transitionToIndoor(controller.text.trim());
-              }
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-            child: const Text("확인", style: TextStyle(color: Colors.white)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// 실내 전환을 위한 상태 변화 및 이동
-  Future<void> _transitionToIndoor(String entranceName) async {
-    await _stopCamera();
-    if (!mounted) return;
-
-    final routeManager = RouteManager.instance;
-    if (routeManager.isActive) {
-      await routeManager.nextStep();
-      return;
     }
-
-    Navigator.pushReplacementNamed(
-      context,
-      '/loading_indoor',
-      arguments: {
-        'message': "$entranceName 진입 중...",
-        'entranceName': entranceName,
-      },
-    );
+    return false;
   }
 }

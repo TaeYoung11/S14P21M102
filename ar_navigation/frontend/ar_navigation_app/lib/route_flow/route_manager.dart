@@ -6,6 +6,7 @@ import '../router.dart';
 import '../screens/ar/models/route_step.dart';
 import '../screens/ar/models/step_type.dart';
 import '../screens/ar/models/transport_type.dart';
+import '../screens/search/models/route_api_models.dart';
 
 /// RouteStep 기반 화면 전환을 담당하는 매니저.
 ///
@@ -137,6 +138,332 @@ class RouteManager extends ChangeNotifier {
     ];
   }
 
+  /// 실시간 경로 상세 응답을 RouteStep 시퀀스로 변환한다.
+  static List<RouteStep> buildStepsFromDetail({
+    required RouteDetailResponse detail,
+    required RouteLocation start,
+    required RouteLocation destination,
+  }) {
+    final steps = <RouteStep>[];
+    final segments = detail.segments;
+
+    LatLng? destinationLatLng = _latLngFrom(destination.lat, destination.lng);
+
+    for (var i = 0; i < segments.length; i++) {
+      final segment = segments[i];
+      final endpoints = _resolveSegmentEndpoints(
+        detail,
+        i,
+        start,
+        destination,
+      );
+
+      final startLat = endpoints?.$1;
+      final startLng = endpoints?.$2;
+      final endLat = endpoints?.$3;
+      final endLng = endpoints?.$4;
+
+      final startPos = _latLngFrom(startLat, startLng);
+      final endPos = _latLngFrom(endLat, endLng);
+
+      final entrancePos = _latLngFrom(
+            segment.startExitY ?? startLat,
+            segment.startExitX ?? startLng,
+          ) ??
+          startPos;
+      final exitPos = _latLngFrom(
+            segment.endExitY ?? endLat,
+            segment.endExitX ?? endLng,
+          ) ??
+          endPos;
+
+      if (segment.trafficType == 3) {
+        // 다음 구간이 대중교통이면 도보 AR은 대중교통 AR로 대체.
+        final nextNonWalk = _nextNonWalkSegment(segments, i);
+        final nextIsTransit =
+            nextNonWalk != null && nextNonWalk.trafficType != 3;
+        if (nextIsTransit) {
+          continue;
+        }
+
+        // 연속 도보 구간은 마지막만 표시.
+        final nextSegment = i + 1 < segments.length ? segments[i + 1] : null;
+        if (nextSegment != null && nextSegment.trafficType == 3) {
+          continue;
+        }
+
+        final target = endPos ?? destinationLatLng;
+        if (target != null) {
+          steps.add(
+            RouteStep(
+              type: TransportType.WALK,
+              stepType: StepType.AR_OUTDOOR,
+              title: (segment.endName?.trim().isNotEmpty == true)
+                  ? segment.endName!.trim()
+                  : destination.name,
+              position: target,
+              segment: segment,
+              segmentIndex: i,
+            ),
+          );
+        }
+        continue;
+      }
+
+      if (segment.trafficType == 1) {
+        final entranceTitle = (segment.startName?.trim().isNotEmpty == true)
+            ? segment.startName!.trim()
+            : '지하철 입구';
+
+        final anchor = entrancePos ?? exitPos ?? destinationLatLng;
+        if (anchor != null) {
+          steps.add(
+            RouteStep(
+              type: TransportType.SUBWAY,
+              stepType: StepType.AR_OUTDOOR,
+              title: entranceTitle,
+              position: anchor,
+              segment: segment,
+              segmentIndex: i,
+            ),
+          );
+
+          steps.add(
+            RouteStep(
+              type: TransportType.SUBWAY,
+              stepType: StepType.AR_INDOOR,
+              title: entranceTitle,
+              position: anchor,
+              segment: segment,
+              segmentIndex: i,
+            ),
+          );
+
+          final boardingTitle =
+              (segment.laneName?.trim().isNotEmpty == true)
+                  ? segment.laneName!.trim()
+                  : '지하철 탑승';
+          steps.add(
+            RouteStep(
+              type: TransportType.SUBWAY,
+              stepType: StepType.BOARDING,
+              title: boardingTitle,
+              position: anchor,
+              segment: segment,
+              segmentIndex: i,
+            ),
+          );
+
+          final rideTitle = _buildRideTitle(
+            segment,
+            fallback: '지하철 이동',
+          );
+          steps.add(
+            RouteStep(
+              type: TransportType.SUBWAY,
+              stepType: StepType.RIDING,
+              title: rideTitle,
+              position: anchor,
+              segment: segment,
+              segmentIndex: i,
+            ),
+          );
+
+          final alightTarget = exitPos ?? anchor;
+          if (alightTarget != null) {
+            steps.add(
+              RouteStep(
+                type: TransportType.SUBWAY,
+                stepType: StepType.ALIGHT,
+                title: (segment.endName?.trim().isNotEmpty == true)
+                    ? segment.endName!.trim()
+                    : '하차',
+                position: alightTarget,
+                segment: segment,
+                segmentIndex: i,
+              ),
+            );
+          }
+        }
+        continue;
+      }
+
+      if (segment.trafficType == 2) {
+        final stopTitle = (segment.startName?.trim().isNotEmpty == true)
+            ? segment.startName!.trim()
+            : '버스 정류장';
+        final anchor = startPos ?? endPos ?? destinationLatLng;
+        if (anchor != null) {
+          steps.add(
+            RouteStep(
+              type: TransportType.BUS,
+              stepType: StepType.AR_OUTDOOR,
+              title: stopTitle,
+              position: anchor,
+              segment: segment,
+              segmentIndex: i,
+            ),
+          );
+
+          final boardingTitle =
+              (segment.laneName?.trim().isNotEmpty == true)
+                  ? segment.laneName!.trim()
+                  : '버스 탑승';
+          steps.add(
+            RouteStep(
+              type: TransportType.BUS,
+              stepType: StepType.BOARDING,
+              title: boardingTitle,
+              position: anchor,
+              segment: segment,
+              segmentIndex: i,
+            ),
+          );
+
+          steps.add(
+            RouteStep(
+              type: TransportType.BUS,
+              stepType: StepType.RIDING,
+              title: _buildRideTitle(segment, fallback: '버스 이동'),
+              position: anchor,
+              segment: segment,
+              segmentIndex: i,
+            ),
+          );
+
+          final alightTarget = endPos ?? anchor;
+          steps.add(
+            RouteStep(
+              type: TransportType.BUS,
+              stepType: StepType.ALIGHT,
+              title: (segment.endName?.trim().isNotEmpty == true)
+                  ? segment.endName!.trim()
+                  : '하차',
+              position: alightTarget,
+              segment: segment,
+              segmentIndex: i,
+            ),
+          );
+        }
+      }
+    }
+
+    if (destinationLatLng != null) {
+      steps.add(
+        RouteStep(
+          type: TransportType.WALK,
+          stepType: StepType.DESTINATION,
+          title: destination.name,
+          position: destinationLatLng,
+        ),
+      );
+    }
+
+    if (steps.isEmpty && destinationLatLng != null) {
+      steps.addAll([
+        RouteStep(
+          type: TransportType.WALK,
+          stepType: StepType.AR_OUTDOOR,
+          title: destination.name,
+          position: destinationLatLng,
+        ),
+        RouteStep(
+          type: TransportType.WALK,
+          stepType: StepType.DESTINATION,
+          title: destination.name,
+          position: destinationLatLng,
+        ),
+      ]);
+    }
+
+    return steps;
+  }
+
+  static RouteSegmentDetail? _nextNonWalkSegment(
+    List<RouteSegmentDetail> segments,
+    int index,
+  ) {
+    for (var i = index + 1; i < segments.length; i++) {
+      final segment = segments[i];
+      if (segment.trafficType != 3) {
+        return segment;
+      }
+    }
+    return null;
+  }
+
+  static (double, double, double, double)? _resolveSegmentEndpoints(
+    RouteDetailResponse detail,
+    int index,
+    RouteLocation start,
+    RouteLocation destination,
+  ) {
+    final segment = detail.segments[index];
+
+    double? startLat = segment.startY;
+    double? startLng = segment.startX;
+    double? endLat = segment.endY;
+    double? endLng = segment.endX;
+
+    if ((startLat == null || startLng == null) && index > 0) {
+      final prev = detail.segments[index - 1];
+      startLat = prev.endY ?? startLat;
+      startLng = prev.endX ?? startLng;
+    }
+
+    if ((endLat == null || endLng == null) &&
+        index + 1 < detail.segments.length) {
+      final next = detail.segments[index + 1];
+      endLat = next.startY ?? endLat;
+      endLng = next.startX ?? endLng;
+    }
+
+    if ((startLat == null || startLng == null) && start.hasCoordinates) {
+      startLat = start.lat;
+      startLng = start.lng;
+    }
+
+    if ((endLat == null || endLng == null) && destination.hasCoordinates) {
+      endLat = destination.lat;
+      endLng = destination.lng;
+    }
+
+    if (startLat == null ||
+        startLng == null ||
+        endLat == null ||
+        endLng == null) {
+      return null;
+    }
+
+    return (startLat, startLng, endLat, endLng);
+  }
+
+  static bool _isValidCoord(double lat, double lng) {
+    return lat >= 33.0 && lat <= 39.5 && lng >= 124.0 && lng <= 132.5;
+  }
+
+  static LatLng? _latLngFrom(double? lat, double? lng) {
+    if (lat == null || lng == null) {
+      return null;
+    }
+    if (!_isValidCoord(lat, lng)) {
+      return null;
+    }
+    return LatLng(lat, lng);
+  }
+
+  static String _buildRideTitle(
+    RouteSegmentDetail segment, {
+    required String fallback,
+  }) {
+    final start = (segment.startName ?? '').trim();
+    final end = (segment.endName ?? '').trim();
+    if (start.isNotEmpty && end.isNotEmpty) {
+      return '$start → $end';
+    }
+    return fallback;
+  }
+
   /// 경로 시작: steps를 주입하고 지정된 index로 이동합니다.
   Future<void> startRoute(
     List<RouteStep> steps, {
@@ -250,35 +577,35 @@ class RouteManager extends ChangeNotifier {
   (String, Object?) _routeForStep(RouteStep step) {
     switch (step.stepType) {
       case StepType.AR_OUTDOOR:
-        return (
-          Routes.outdoorAr,
-          {
-            'transportType': step.type,
-            'destination': step.title,
-            'destinationPosition': _toPosition(step.position),
-          },
-        );
+        return (Routes.outdoorAr, step);
 
       case StepType.AR_INDOOR:
         // 실내 AR은 지하철만 지원.
-        return (Routes.indoorAr, {'entranceName': step.title, 'mode': null});
+        return (
+          Routes.indoorAr,
+          {'entranceName': step.title, 'mode': null, 'routeStep': step},
+        );
 
       case StepType.BOARDING:
         return (
           Routes.boardingConfirm,
-          {'transportType': step.type, 'title': step.title},
+          {'transportType': step.type, 'title': step.title, 'routeStep': step},
         );
 
       case StepType.RIDING:
         return (
           Routes.riding,
-          {'transportType': step.type, 'title': step.title},
+          {'transportType': step.type, 'title': step.title, 'routeStep': step},
         );
 
       case StepType.ALIGHT:
         return (
           Routes.alighting,
-          {'transportType': step.type, 'destination': step.title},
+          {
+            'transportType': step.type,
+            'destination': step.title,
+            'routeStep': step,
+          },
         );
 
       case StepType.DESTINATION:

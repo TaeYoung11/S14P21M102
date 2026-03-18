@@ -1,9 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../../css_style.dart';
 import '../../route_flow/route_manager.dart';
+import '../search/models/route_api_models.dart';
+import '../search/services/route_realtime_adapter.dart';
+import '../search/services/route_realtime_loader.dart';
+import 'models/route_step.dart';
 import '../transport/subway_check_dialogs.dart';
 
 /// 실내 AR 네비게이션 화면
@@ -11,8 +17,9 @@ import '../transport/subway_check_dialogs.dart';
 class IndoorArScreen extends StatefulWidget {
   final String? entranceName; // 진입한 입구 이름
   final String? mode; // 'exit_transfer' 등 특정 안내 모드
+  final RouteStep? routeStep; // route step for realtime data
 
-  const IndoorArScreen({super.key, this.entranceName, this.mode});
+  const IndoorArScreen({super.key, this.entranceName, this.mode, this.routeStep});
 
   @override
   State<IndoorArScreen> createState() => _IndoorArScreenState();
@@ -26,6 +33,13 @@ class _IndoorArScreenState extends State<IndoorArScreen>
   bool _isInitializing = false;
   bool _isSettingCamera = false;
 
+  final RouteRealtimeLoader _realtimeLoader = RouteRealtimeLoader();
+  RouteStep? _routeStep;
+  RouteSegmentDetail? _routeSegment;
+  Timer? _realtimeTimer;
+  bool _isRealtimeLoading = false;
+  RealtimePanelData? _realtimePanel;
+
   String? _currentSubTarget; // 현재 안내 중인 세부 목적지
   bool _isHandlingBack = false;
 
@@ -33,23 +47,152 @@ class _IndoorArScreenState extends State<IndoorArScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _prepareCamera();
+    _routeStep = widget.routeStep;
+    _routeSegment = _routeStep?.segment;
+    if (_routeSegment != null) {
+      _loadRealtimePanel();
+    _startRealtimePolling();
   }
 
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _stopCamera();
-    super.dispose();
+  _prepareCamera();
+}
+
+@override
+void dispose() {
+  WidgetsBinding.instance.removeObserver(this);
+  _realtimeTimer?.cancel();
+  _stopCamera();
+  super.dispose();
+}
+
+  void _startRealtimePolling() {
+    _realtimeTimer?.cancel();
+    _realtimeTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!mounted) return;
+      _loadRealtimePanel();
+    });
   }
 
-  /// 앱 생명주기에 따른 카메라 자원 관리
+  Future<void> _loadRealtimePanel() async {
+    final segment = _routeSegment;
+    if (segment == null) return;
+    if (_isRealtimeLoading) return;
+
+    setState(() => _isRealtimeLoading = true);
+    try {
+      final data = await _realtimeLoader.load(segment);
+      if (!mounted) return;
+      setState(() => _realtimePanel = data);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _realtimePanel = const RealtimePanelData.empty());
+    } finally {
+      if (mounted) {
+        setState(() => _isRealtimeLoading = false);
+      }
+    }
+  }
+
+  Widget _buildRealtimeInline() {
+    final realtime = _realtimePanel;
+    if (_routeSegment == null) {
+      return const SizedBox.shrink();
+    }
+    if (_isRealtimeLoading) {
+      return Text(
+        '\uC2E4\uC2DC\uAC04 \uB3C4\uCC29 \uC815\uBCF4\uB97C \uBD88\uB7EC\uC624\uB294 \uC911...',
+        style: AppTextStyles.muted13,
+      );
+    }
+    if (realtime == null ||
+        (realtime.headline.isEmpty && realtime.message == null)) {
+      return Text(
+        '\uC2E4\uC2DC\uAC04 \uC815\uBCF4\uAC00 \uC544\uC9C1 \uC5C6\uC2B5\uB2C8\uB2E4.',
+        style: AppTextStyles.muted13,
+      );
+    }
+
+    return Row(
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFF0F0),
+            border: Border.all(color: const Color(0xFFFFCDCD)),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: const Text(
+            '\uC2E4\uC2DC\uAC04',
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFFD64545),
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Expanded(child: _buildRealtimeHeadlineText(realtime)),
+      ],
+    );
+  }
+
+  Widget _buildRealtimeHeadlineText(RealtimePanelData realtime) {
+    if (realtime.minutes != null || realtime.stops != null) {
+      return RichText(
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        text: TextSpan(
+          style: AppTextStyles.body13Bold.copyWith(color: Colors.black87),
+          children: [
+            if (realtime.minutes != null)
+              TextSpan(
+                text: '${realtime.minutes}\uBD84 ',
+                style: const TextStyle(color: Color(0xFFD64545)),
+              ),
+            if (realtime.stops != null)
+              TextSpan(
+                text: '${realtime.stops}\uC815\uAC70\uC7A5 \uC804',
+                style: const TextStyle(
+                  color: Color(0xFF99A1AD),
+                  fontWeight: FontWeight.normal,
+                ),
+              ),
+            if (realtime.extraInfo != null && realtime.extraInfo!.isNotEmpty)
+              TextSpan(text: ' ? ${realtime.extraInfo}'),
+          ],
+        ),
+      );
+    }
+
+    if (realtime.message != null && realtime.message!.isNotEmpty) {
+      return Text(
+        realtime.message!,
+        style: AppTextStyles.body13Bold.copyWith(
+          color: const Color(0xFFD64545),
+        ),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      );
+    }
+
+    return Text(
+      realtime.headline,
+      style: AppTextStyles.body13Bold.copyWith(
+        color: const Color(0xFFD64545),
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+
+  /// Manage camera resources across app lifecycle.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _prepareCamera();
     } else if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused) {
+      _realtimeTimer?.cancel();
       _stopCamera();
     }
   }
@@ -340,14 +483,14 @@ class _IndoorArScreenState extends State<IndoorArScreen>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    widget.mode == 'exit_transfer' ? "현재 위치" : "목적지",
+                    widget.mode == 'exit_transfer' ? '?? ??' : '???',
                     style: AppTextStyles.body12Muted,
                   ),
                   Text(
                     widget.entranceName ??
                         (widget.mode == 'exit_transfer'
-                            ? "잠실역 승강장"
-                            : "역삼역 2번 출구"),
+                            ? '?? ???'
+                            : '??? 2? ??'),
                     style: AppTextStyles.title20Bold,
                   ),
                 ],
@@ -376,13 +519,17 @@ class _IndoorArScreenState extends State<IndoorArScreen>
                 ),
                 child: Text(
                   RouteManager.instance.isActive
-                      ? "다음"
-                      : (widget.mode == 'exit_transfer' ? "안내 종료" : "탑승 확인"),
+                      ? '??'
+                      : (widget.mode == 'exit_transfer' ? '?? ??' : '?? ??'),
                   style: const TextStyle(color: Colors.white),
                 ),
               ),
             ],
           ),
+          if (_routeSegment != null) ...[
+            const SizedBox(height: 12),
+            _buildRealtimeInline(),
+          ],
           if (widget.mode == 'exit_transfer') ...[
             const SizedBox(height: 20),
             Row(
@@ -390,18 +537,18 @@ class _IndoorArScreenState extends State<IndoorArScreen>
               children: [
                 _QuickGuideItem(
                   icon: Icons.exit_to_app,
-                  label: "1번 출구",
-                  onTap: () => _startSpecificGuidance("잠실역 1번 출구 안내"),
+                  label: '1? ??',
+                  onTap: () => _startSpecificGuidance('??? 1? ?? ??'),
                 ),
                 _QuickGuideItem(
                   icon: Icons.edit_note_rounded,
-                  label: "직접 입력",
+                  label: '?? ??',
                   onTap: _showManualExitInput,
                 ),
                 _QuickGuideItem(
                   icon: Icons.sync,
-                  label: "8호선 환승",
-                  onTap: () => _startSpecificGuidance("8호선 환승 안내"),
+                  label: '8?? ??',
+                  onTap: () => _startSpecificGuidance('8?? ?? ??'),
                 ),
               ],
             ),

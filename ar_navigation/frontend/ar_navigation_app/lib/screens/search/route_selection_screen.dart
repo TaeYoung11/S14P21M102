@@ -12,6 +12,7 @@ import '../../app_settings.dart';
 import '../../css_style.dart';
 import '../../router.dart';
 import '../../background_navigation_service.dart';
+import '../../route_flow/route_manager.dart';
 import '../home/map/kakao_map_html.dart';
 import '../home/utils/address_formatter.dart';
 import '../home/widgets/place_keyword_dialog.dart';
@@ -1391,6 +1392,19 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
               child: OutlinedButton.icon(
                 onPressed: () {
+                  final detail = _routeDetail;
+                  if (detail != null) {
+                    final steps = RouteManager.buildStepsFromDetail(
+                      detail: detail,
+                      start: widget.startLocation,
+                      destination: widget.destinationLocation,
+                    );
+                    if (steps.isNotEmpty) {
+                      RouteManager.instance.startRoute(steps, replace: false);
+                      return;
+                    }
+                  }
+
                   Navigator.pushNamed(
                     context,
                     Routes.outdoorAr,

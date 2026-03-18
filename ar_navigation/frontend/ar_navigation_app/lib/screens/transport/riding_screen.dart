@@ -4,6 +4,12 @@ import 'package:flutter/material.dart';
 
 import '../../css_style.dart';
 import '../../route_flow/route_manager.dart';
+import '../../utils/vibration_util.dart';
+import '../ar/models/route_step.dart';
+import '../ar/models/step_type.dart';
+import '../search/models/route_api_models.dart';
+import '../search/services/route_realtime_adapter.dart';
+import '../search/services/route_realtime_loader.dart';
 import '../ar/models/transport_type.dart';
 
 /// 이동(탑승 중) 화면(버스/지하철 공통).
@@ -13,11 +19,13 @@ import '../ar/models/transport_type.dart';
 class RidingScreen extends StatefulWidget {
   final TransportType transportType;
   final String title;
+  final RouteStep? routeStep;
 
   const RidingScreen({
     super.key,
     this.transportType = TransportType.SUBWAY,
     this.title = '',
+    this.routeStep,
   });
 
   @override
@@ -27,6 +35,14 @@ class RidingScreen extends StatefulWidget {
 class _RidingScreenState extends State<RidingScreen> {
   late final Timer _tipTimer;
   int _tipIndex = 0;
+
+  final RouteRealtimeLoader _realtimeLoader = RouteRealtimeLoader();
+  RouteStep? _routeStep;
+  RouteSegmentDetail? _routeSegment;
+  Timer? _realtimeTimer;
+  bool _isRealtimeLoading = false;
+  RealtimePanelData? _realtimePanel;
+  bool _approachingNotified = false;
 
   List<String> get _tips => switch (widget.transportType) {
     TransportType.BUS => const [
@@ -57,6 +73,12 @@ class _RidingScreenState extends State<RidingScreen> {
   @override
   void initState() {
     super.initState();
+    _routeStep = widget.routeStep;
+    _routeSegment = _routeStep?.segment;
+    if (_routeSegment != null) {
+      _loadRealtimePanel();
+      _startRealtimePolling();
+    }
     _tipTimer = Timer.periodic(const Duration(seconds: 20), (_) {
       if (!mounted) return;
       setState(() => _tipIndex = (_tipIndex + 1) % _tips.length);
@@ -66,7 +88,142 @@ class _RidingScreenState extends State<RidingScreen> {
   @override
   void dispose() {
     _tipTimer.cancel();
+    _realtimeTimer?.cancel();
     super.dispose();
+  }
+
+  void _startRealtimePolling() {
+    _realtimeTimer?.cancel();
+    _realtimeTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!mounted) return;
+      _loadRealtimePanel();
+    });
+  }
+
+  Future<void> _loadRealtimePanel() async {
+    final segment = _routeSegment;
+    if (segment == null) return;
+    if (_isRealtimeLoading) return;
+
+    setState(() => _isRealtimeLoading = true);
+    try {
+      final data = await _realtimeLoader.load(segment);
+      if (!mounted) return;
+      setState(() {
+        _realtimePanel = data;
+
+        // 도착 직전(1정거장 전) 알림 처리
+        if (data.stops == 1) {
+          if (!_approachingNotified) {
+            VibrationUtil.notifyApproaching();
+            _approachingNotified = true;
+          }
+        } else if (data.stops == 0 || (data.message?.contains('곧 도착') ?? false)) {
+          // 도착 (0정거장 전 또는 곧 도착)
+          // 하차 알림 화면으로 자동 전환
+          if (RouteManager.instance.isActive &&
+              RouteManager.instance.currentStep?.stepType == StepType.RIDING) {
+            RouteManager.instance.nextStep();
+          }
+        } else {
+          // 1정거장 전이 아니면 플래그 리셋 (다시 1정거장 전이 되면 진동할 수 있도록)
+          _approachingNotified = false;
+        }
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _realtimePanel = const RealtimePanelData.empty());
+    } finally {
+      if (mounted) {
+        setState(() => _isRealtimeLoading = false);
+      }
+    }
+  }
+
+  Widget _buildRealtimeInline() {
+    final realtime = _realtimePanel;
+    if (_routeSegment == null) {
+      return const SizedBox.shrink();
+    }
+    if (_isRealtimeLoading) {
+      return Text('\uC2E4\uC2DC\uAC04 \uB3C4\uCC29 \uC815\uBCF4\uB97C \uBD88\uB7EC\uC624\uB294 \uC911...', style: AppTextStyles.muted13);
+    }
+    if (realtime == null ||
+        (realtime.headline.isEmpty && realtime.message == null)) {
+      return Text('\uC2E4\uC2DC\uAC04 \uC815\uBCF4\uAC00 \uC544\uC9C1 \uC5C6\uC2B5\uB2C8\uB2E4.', style: AppTextStyles.muted13);
+    }
+
+    return Row(
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFF0F0),
+            border: Border.all(color: const Color(0xFFFFCDCD)),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: const Text(
+            '\uC2E4\uC2DC\uAC04',
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFFD64545),
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Expanded(child: _buildRealtimeHeadlineText(realtime)),
+      ],
+    );
+  }
+
+  Widget _buildRealtimeHeadlineText(RealtimePanelData realtime) {
+    if (realtime.minutes != null || realtime.stops != null) {
+      return RichText(
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        text: TextSpan(
+          style: AppTextStyles.body13Bold.copyWith(color: Colors.black87),
+          children: [
+            if (realtime.minutes != null)
+              TextSpan(
+                text: '${realtime.minutes}\uBD84 ',
+                style: const TextStyle(color: Color(0xFFD64545)),
+              ),
+            if (realtime.stops != null)
+              TextSpan(
+                text: '${realtime.stops}\uC815\uAC70\uC7A5 \uC804',
+                style: const TextStyle(
+                  color: Color(0xFF99A1AD),
+                  fontWeight: FontWeight.normal,
+                ),
+              ),
+            if (realtime.extraInfo != null && realtime.extraInfo!.isNotEmpty)
+              TextSpan(text: ' ? ${realtime.extraInfo}'),
+          ],
+        ),
+      );
+    }
+
+    if (realtime.message != null && realtime.message!.isNotEmpty) {
+      return Text(
+        realtime.message!,
+        style: AppTextStyles.body13Bold.copyWith(
+          color: const Color(0xFFD64545),
+        ),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      );
+    }
+
+    return Text(
+      realtime.headline,
+      style: AppTextStyles.body13Bold.copyWith(
+        color: const Color(0xFFD64545),
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
   }
 
   @override
@@ -139,6 +296,22 @@ class _RidingScreenState extends State<RidingScreen> {
                   ),
                 ),
                 const SizedBox(height: 14),
+                if (_routeSegment != null) ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(18),
+                    decoration: AppDecorations.card(radius: 18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('\uC2E4\uC2DC\uAC04 \uB3C4\uCC29', style: AppTextStyles.body12Muted),
+                        const SizedBox(height: 8),
+                        _buildRealtimeInline(),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                ],
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(18),
