@@ -160,6 +160,10 @@ class RouteRealtimeLoader {
   }
 
   String? _resolveLocalRouteId(RouteSegmentDetail segment) {
+    // 백엔드에서 제공하는 numeric bus_id를 우선 사용 (사용자 요청 사항)
+    if (segment.busId != null) {
+      return segment.busId.toString();
+    }
     final candidate = segment.busLocalId?.trim();
     if (candidate == null || candidate.isEmpty) {
       return null;

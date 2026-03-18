@@ -73,7 +73,7 @@ pub struct SegmentDetail {
     pub station_id: Option<i64>,    // 지하철/버스 정류장 ID (실시간 조회용)
     pub bus_id: Option<i64>,
     pub bus_local_id: Option<String>,      
-    pub local_station_id: Option<String>,  
+    pub local_station_id: Option<String>,
     pub ars_id: Option<String>,
     pub map_object: Option<String>,
 }
@@ -220,6 +220,12 @@ impl OdsayService {
                 // 폴백: startLocalStationID
                 .or_else(|| sp["startLocalStationID"].as_str().map(|s| s.to_string()));
 
+            let ars_id = sp["passStopList"]["stations"]
+                .as_array()
+                .and_then(|arr| arr.first())
+                .and_then(|st| st["arsID"].as_str())
+                .map(|s| s.to_string());
+
             let map_object = if traffic_type == 1 || traffic_type == 2 {
                 // 1. ODSay 세그먼트 레벨 mapObject/mapObj 확인
                 let segment_obj = sp["mapObject"].as_str()
@@ -279,7 +285,7 @@ impl OdsayService {
                 start_x: sp["startX"].as_f64().or_else(|| sp["startX"].as_str().and_then(|s| s.parse().ok())),
                 start_y: sp["startY"].as_f64().or_else(|| sp["startY"].as_str().and_then(|s| s.parse().ok())),
                 end_x: sp["endX"].as_f64().or_else(|| sp["endX"].as_str().and_then(|s| s.parse().ok())),
-                end_y: sp["endY"].as_f64().or_else(|| sp["endY"].as_str().and_then(|s| s.parse().ok())),
+                end_y: sp["endY"].as_f64().or_else(|| sp["end
                 lane_name,
                 stations,
                 // 지하철 출구 좌표 (AR 진입/탈출 지점)
@@ -291,7 +297,7 @@ impl OdsayService {
                 bus_id,
                 bus_local_id,       
                 local_station_id,
-                ars_id: sp["arsID"].as_str().map(|s| s.to_string()),
+                ars_id,
                 map_object,
             }
         }).collect();
@@ -302,6 +308,7 @@ impl OdsayService {
             total_fare: info["payment"].as_i64().unwrap_or(0),
             segments,
         })
+Y"].as_str().and_then(|s| s.parse().ok())),
     }
 
     pub fn extract_fare(response: &serde_json::Value, path_index: usize) -> Option<FareInfo> {
@@ -385,19 +392,6 @@ impl OdsayService {
             .unwrap_or(serde_json::json!({"error": "파싱 실패", "status": status.as_u16(), "raw": text}));
 
         Ok(json)
-    }
-
-    pub async fn get_bus_lane_detail(
-        &self,
-        bus_id: &str,
-    ) -> Result<serde_json::Value, reqwest::Error> {
-        let encoded_key = encode(&self.api_key).to_string();
-        let url = format!(
-            "https://api.odsay.com/v1/api/busLaneDetail?busID={}&apiKey={}",
-            bus_id, encoded_key
-        );
-
-        self.client.get(&url).send().await?.json::<serde_json::Value>().await
     }
     
 }

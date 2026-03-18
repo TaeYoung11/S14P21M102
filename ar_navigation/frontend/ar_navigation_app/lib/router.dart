@@ -56,37 +56,24 @@ class AppRouter {
 
       case Routes.arFlowTest:
         return MaterialPageRoute(builder: (_) => const ArFlowTestScreen());
-
       case Routes.loadingIndoor:
-        final args = settings.arguments as dynamic;
-        String? message;
-        dynamic nextArgs;
-        String? mode;
-
-        if (args is Map<String, dynamic>) {
-          message = args['message'];
-          nextArgs = args['entranceName'];
-          mode = args['mode'];
-        } else if (args is String) {
-          message = args;
-        }
-
+        final args = settings.arguments;
         return MaterialPageRoute(
           builder: (_) => ModeLoadingScreen(
-            message: message ?? "실내 모드로 전환 중...",
+            message: (args is Map) ? (args['message'] as String? ?? "실내 모드로 전환 중...") : "실내 모드로 전환 중...",
             nextRoute: Routes.indoorAr,
-            nextRouteArguments: {'entranceName': nextArgs, 'mode': mode},
+            nextRouteArguments: args,
           ),
         );
 
       case Routes.loadingOutdoor:
-        final message = settings.arguments as String?;
+        final args = settings.arguments;
         return MaterialPageRoute(
           builder: (_) => ModeLoadingScreen(
-            message: message ?? "실외 모드로 전환 중...",
+            message: "실외 모드로 전환 중...",
             nextRoute: Routes.outdoorAr,
-            nextRouteArguments: "역삼역", // 기본값
-            showGpsRecovery: true, // GPS 복구 시뮬레이션 활성화
+            nextRouteArguments: args, // Pass RouteStep to OutdoorArScreen
+            showGpsRecovery: true,
           ),
         );
 

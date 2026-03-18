@@ -22,7 +22,41 @@ class RouteMappingLoader {
 
   final RouteApiService _api;
 
-  /// 전체 경로 상세의 모든 구간에 대해 좌표 데이터를 로드한다.
+  /// 전체 경로 상세의 모든 구간에 대해 고정밀 좌표(pathPoints)가 포함된 세그먼트 리스트를 반환한다.
+  Future<List<RouteSegmentDetail>> loadDetailedSegments(
+    RouteDetailResponse detail, {
+    RouteLocation? start,
+    RouteLocation? destination,
+  }) async {
+    final updatedSegments = <RouteSegmentDetail>[];
+
+    for (var i = 0; i < detail.segments.length; i++) {
+      final points = await loadSegmentPoints(
+        detail,
+        i,
+        startLocation: start,
+        destLocation: destination,
+      );
+      
+      var seg = detail.segments[i].copyWith(pathPoints: points);
+      
+      // 고정밀 좌표 데이터가 있는 경우, 아직 비어있는 구간 시작/끝 좌표를 보정한다.
+      if (points.isNotEmpty) {
+        if (seg.startY == null || seg.startX == null || (seg.startY == 0 && seg.startX == 0)) {
+          seg = seg.copyWith(startY: points.first.lat, startX: points.first.lng);
+        }
+        if (seg.endY == null || seg.endX == null || (seg.endY == 0 && seg.endX == 0)) {
+          seg = seg.copyWith(endY: points.last.lat, endX: points.last.lng);
+        }
+      }
+      
+      updatedSegments.add(seg);
+    }
+
+    return updatedSegments;
+  }
+
+  /// 전체 경로 상세의 모든 구간에 대해 좌표 데이터를 로드한다. (MapPolylineSegment 형식)
   Future<List<MapPolylineSegment>> loadAll(
     RouteDetailResponse detail, {
     RouteLocation? start,

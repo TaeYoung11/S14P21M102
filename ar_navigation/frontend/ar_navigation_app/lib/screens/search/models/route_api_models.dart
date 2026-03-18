@@ -1,3 +1,24 @@
+/// 지도상에 표시할 위경도 점 모델.
+class MapPoint {
+  const MapPoint({required this.lat, required this.lng});
+
+  final double lat;
+  final double lng;
+
+  Map<String, double> toJson() => {'lat': lat, 'lng': lng};
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MapPoint &&
+          runtimeType == other.runtimeType &&
+          (lat - other.lat).abs() < 1e-7 &&
+          (lng - other.lng).abs() < 1e-7;
+
+  @override
+  int get hashCode => lat.hashCode ^ lng.hashCode;
+}
+
 /// 출발지/도착지 텍스트와 좌표를 함께 보관하는 공통 모델.
 class RouteLocation {
   const RouteLocation({required this.name, this.detail, this.lat, this.lng});
@@ -246,6 +267,7 @@ class RouteStation {
     required this.y,
     this.stationId,
     this.localStationId,
+    this.arsId,
   });
 
   final int index;
@@ -254,6 +276,7 @@ class RouteStation {
   final double y;
   final int? stationId;
   final String? localStationId;
+  final String? arsId;
 
   factory RouteStation.fromJson(Map<String, dynamic> json) {
     return RouteStation(
@@ -263,6 +286,7 @@ class RouteStation {
       y: _readDouble(json['y']),
       stationId: _tryReadInt(json['station_id']),
       localStationId: _readString(json['local_station_id']),
+      arsId: _readString(json['ars_id']),
     );
   }
 }
@@ -289,7 +313,9 @@ class RouteSegmentDetail {
     this.busId,
     this.busLocalId,
     this.localStationId,
+    this.arsId,
     this.mapObject,
+    this.pathPoints,
   });
 
   final int trafficType;
@@ -311,7 +337,42 @@ class RouteSegmentDetail {
   final int? busId;
   final String? busLocalId;
   final String? localStationId;
+  final String? arsId;
   final String? mapObject;
+  final List<MapPoint>? pathPoints;
+
+  RouteSegmentDetail copyWith({
+    List<MapPoint>? pathPoints,
+    double? startX,
+    double? startY,
+    double? endX,
+    double? endY,
+  }) {
+    return RouteSegmentDetail(
+      trafficType: trafficType,
+      sectionTime: sectionTime,
+      distance: distance,
+      stations: stations,
+      startName: startName,
+      endName: endName,
+      laneName: laneName,
+      startX: startX ?? this.startX,
+      startY: startY ?? this.startY,
+      endX: endX ?? this.endX,
+      endY: endY ?? this.endY,
+      startExitX: startExitX,
+      startExitY: startExitY,
+      endExitX: endExitX,
+      endExitY: endExitY,
+      stationId: stationId,
+      busId: busId,
+      busLocalId: busLocalId,
+      localStationId: localStationId,
+      arsId: arsId ?? this.arsId,
+      mapObject: mapObject,
+      pathPoints: pathPoints ?? this.pathPoints,
+    );
+  }
 
   factory RouteSegmentDetail.fromJson(Map<String, dynamic> json) {
     final stationsRaw = json['stations'];
@@ -342,6 +403,7 @@ class RouteSegmentDetail {
       busId: _tryReadInt(json['bus_id']),
       busLocalId: _readString(json['bus_local_id']),
       localStationId: _readString(json['local_station_id']),
+      arsId: _readString(json['ars_id']),
       mapObject: _readString(json['map_object']),
     );
   }
@@ -364,6 +426,19 @@ class RouteDetailResponse {
   final int totalFare;
   final int totalWalk;
   final List<RouteSegmentDetail> segments;
+  
+  RouteDetailResponse copyWith({
+    List<RouteSegmentDetail>? segments,
+  }) {
+    return RouteDetailResponse(
+      pathIndex: pathIndex,
+      pathType: pathType,
+      totalTime: totalTime,
+      totalFare: totalFare,
+      totalWalk: totalWalk,
+      segments: segments ?? this.segments,
+    );
+  }
 
   factory RouteDetailResponse.fromJson(Map<String, dynamic> json) {
     final segmentsRaw = json['segments'];

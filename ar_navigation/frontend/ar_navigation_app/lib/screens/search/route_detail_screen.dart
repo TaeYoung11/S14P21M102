@@ -3,7 +3,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
@@ -11,9 +10,6 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import '../../css_style.dart';
 import '../../router.dart';
 import '../../route_flow/route_manager.dart';
-import '../ar/models/route_step.dart';
-import '../ar/models/step_type.dart';
-import '../ar/models/transport_type.dart';
 import '../home/map/kakao_map_html.dart';
 
 import 'models/route_api_models.dart';
@@ -51,7 +47,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   bool _isInitialRealtimeLoading = false;
   bool _isRealtimeRefreshing = false;
   final Map<int, List<MapPoint>> _segmentMapPaths = <int, List<MapPoint>>{};
-  final Set<int> _segmentMappingRequests = <int>{};
   static const List<String> _walkingStrokePalette = <String>[
     '#6B788A',
     '#7E8DA1',
@@ -63,6 +58,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   final Set<int> _loadingRealtimeSegments = <int>{};
   final Map<int, RealtimePanelData> _realtimePanels = <int, RealtimePanelData>{};
   static const Duration _initialRealtimeLoadTimeout = Duration(seconds: 8);
+  bool _isStartingGuidance = false;
 
   RouteDetailArguments? get _args => widget.arguments;
 
@@ -168,6 +164,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
         _routeDetail = walkingDetail;
         _isLoading = false;
       });
+      _loadRouteMappingPaths(walkingDetail);
       _syncRouteMap();
       return;
     }
@@ -324,23 +321,27 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   Future<void> _loadRouteMappingPaths(RouteDetailResponse detail) async {
     final loader = RouteMappingLoader(api: _routeApiService);
 
-    for (var i = 0; i < detail.segments.length; i++) {
-        if (_segmentMapPaths.containsKey(i) || _segmentMappingRequests.contains(i)) continue;
+    try {
+      final updatedSegments = await loader.loadDetailedSegments(
+        detail,
+        start: _args?.start,
+        destination: _args?.destination,
+      );
 
-        _segmentMappingRequests.add(i);
-        try {
-            final points = await loader.loadSegmentPoints(
-                detail, 
-                i, 
-                startLocation: _args?.start, 
-                destLocation: _args?.destination
-            );
-            if (!mounted) return;
-            if (points.isNotEmpty) {
-                _segmentMapPaths[i] = points;
-                _syncRouteMap();
+      if (mounted) {
+        setState(() {
+          _routeDetail = detail.copyWith(segments: updatedSegments);
+          // 맵 동기화를 위한 폴백 필드 업데이트
+          for (var i = 0; i < updatedSegments.length; i++) {
+            if (updatedSegments[i].pathPoints != null && updatedSegments[i].pathPoints!.isNotEmpty) {
+              _segmentMapPaths[i] = updatedSegments[i].pathPoints!;
             }
-        } catch (_) {}
+          }
+          _syncRouteMap();
+        });
+      }
+    } catch (e) {
+      debugPrint('[RouteDetail] _loadRouteMappingPaths 에러: $e');
     }
   }
 
@@ -881,39 +882,40 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                   ],
                 ),
                 child: ElevatedButton(
-                  onPressed: args == null
+                  onPressed: (args == null || _isStartingGuidance)
                       ? null
-                      : () {
-                          final routeManager = RouteManager.instance;
-                          final destination = args.destination;
+                      : () async {
+                          setState(() => _isStartingGuidance = true);
+                          try {
+                            final routeManager = RouteManager.instance;
+                            final destination = args.destination;
 
-                          // Step 기반 내비게이션 활성화(최소 경로: 도보 AR → 도착 화면).
-                          // 목적지 좌표가 없는 경우에는 기존 방식(단일 화면)으로 fallback.
-                          final lat = destination.lat;
-                          final lng = destination.lng;
-                          if (lat != null && lng != null) {
-                            routeManager.startRoute([
-                               RouteStep(
-                                type: TransportType.WALK,
-                                stepType: StepType.AR_OUTDOOR,
-                                title: destination.name,
-                                position: LatLng(lat, lng),
-                              ),
-                              RouteStep(
-                                type: TransportType.WALK,
-                                stepType: StepType.DESTINATION,
-                                title: destination.name,
-                                position: LatLng(lat, lng),
-                              ),
-                            ], replace: false);
-                            return;
+                            // 최신 상세 경로 및 고정밀 좌표가 로드될 때까지 기다림
+                            var routeDetail = _routeDetail;
+                            if (routeDetail == null || routeDetail.segments.any((s) => s.pathPoints == null || s.pathPoints!.isEmpty)) {
+                               await _loadRouteDetail();
+                               routeDetail = _routeDetail;
+                            }
+
+                            if (routeDetail != null && routeDetail.segments.isNotEmpty) {
+                              final steps = RouteMappingAdapter.buildRouteSteps(
+                                routeDetail.segments,
+                                destinationName: destination.name,
+                              );
+                              routeManager.startJourney(steps, routeDetail.segments, replace: false);
+                            } else {
+                              // 폴백
+                              Navigator.pushNamed(
+                                context,
+                                Routes.outdoorAr,
+                                arguments: destination.name,
+                              );
+                            }
+                          } finally {
+                            if (mounted) {
+                              setState(() => _isStartingGuidance = false);
+                            }
                           }
-
-                          Navigator.pushNamed(
-                            context,
-                            Routes.outdoorAr,
-                            arguments: destination.name,
-                          );
                         },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.primary,
@@ -922,21 +924,30 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                       borderRadius: BorderRadius.circular(16),
                     ),
                   ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: const [
-                      Icon(Icons.view_in_ar, color: Colors.white),
-                      SizedBox(width: 10),
-                      Text(
-                        'AR 안내 시작',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
+                  child: _isStartingGuidance
+                      ? const SizedBox(
+                          height: 24,
+                          width: 24,
+                          child: CircularProgressIndicator(
+                            color: Colors.white,
+                            strokeWidth: 2,
+                          ),
+                        )
+                      : Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: const [
+                            Icon(Icons.view_in_ar, color: Colors.white),
+                            SizedBox(width: 8),
+                            Text(
+                              'AR 안내 시작',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                    ],
-                  ),
                 ),
               ),
             ),
@@ -1033,7 +1044,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
               laneName: segment.laneName,
               stationId: segment.stationId,
               localStationId: segment.localStationId,
+              arsId: segment.arsId,
               endLocalStationId: endLocalStationId,
+              endArsId: segment.stations.isNotEmpty ? segment.stations.last.arsId : null,
               stations: segment.stations,
             );
           }).toList()
@@ -1165,7 +1178,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                   if (segment.trafficType == 1 || segment.trafficType == 2) ...[
                     _buildStopHeader(
                       name: segment.startName ?? '승차 정류장',
-                      id: segment.localStationId,
+                      id: segment.arsId ?? segment.localStationId,
                       type: '승차',
                       isAlighting: false,
                     ),
@@ -1203,7 +1216,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                     const SizedBox(height: 16),
                     _buildStopHeader(
                       name: segment.endName ?? '하차 정류장',
-                      id: segment.endLocalStationId,
+                      id: segment.endArsId ?? segment.endLocalStationId,
                       type: '하차',
                       isAlighting: true,
                     ),
@@ -1243,7 +1256,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                   padding: const EdgeInsets.only(top: 2),
                   child: Text(
                     id,
-                    style: AppTextStyles.muted13.copyWith(fontSize: 14),
+                    style: AppTextStyles.muted13.copyWith(fontSize: 14, color: AppColors.primaryBlue.withOpacity(0.8)),
                   ),
                 ),
             ],
@@ -1268,7 +1281,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   bool _isPhysicalStopId(String id) {
     final numeric = RegExp(r'^\d+$');
     if (!numeric.hasMatch(id)) return false;
-    return id.length <= 6;
+    // ARS ID는 보통 5~6자리지만, 경기도 등은 9자리인 경우도 있으므로 9자리까지 허용
+    return id.length <= 9;
   }
 
   Widget _buildWalkingInfo(_TimelineSegment segment) {
@@ -1331,9 +1345,20 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
         children: stations.map((station) {
           return Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: Text(
-              station.name,
-              style: AppTextStyles.muted13.copyWith(color: Colors.black87),
+            child: Row(
+              children: [
+                Text(
+                  station.name,
+                  style: AppTextStyles.muted13.copyWith(color: Colors.black87),
+                ),
+                if (station.arsId != null && station.arsId!.isNotEmpty) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    station.arsId!,
+                    style: AppTextStyles.muted13.copyWith(fontSize: 11, color: AppColors.primaryBlue.withOpacity(0.6)),
+                  ),
+                ],
+              ],
             ),
           );
         }).toList(),
@@ -1775,7 +1800,9 @@ class _TimelineSegment {
     this.laneName,
     this.stationId,
     this.localStationId,
+    this.arsId,
     this.endLocalStationId,
+    this.endArsId,
     this.stations = const [],
   });
 
@@ -1787,7 +1814,9 @@ class _TimelineSegment {
   final String? laneName;
   final int? stationId;
   final String? localStationId;
+  final String? arsId;
   final String? endLocalStationId;
+  final String? endArsId;
   final List<RouteStation> stations;
 }
 
