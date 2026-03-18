@@ -58,7 +58,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     '#5F6E82',
   ];
 
-  final Set<int> _expandedSegments = <int>{};
+  final Set<int> _expandedSegments = <int>{};  // 경유지 목록 토글
+  final Set<int> _expandedArrivals = <int>{};   // 실시간 도착 더보기 토글
   final Set<int> _loadingRealtimeSegments = <int>{};
   final Map<int, RealtimePanelData> _realtimePanels = <int, RealtimePanelData>{};
   static const Duration _initialRealtimeLoadTimeout = Duration(seconds: 8);
@@ -1181,7 +1182,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                           style: AppTextStyles.muted13.copyWith(fontSize: 12),
                         ),
                       ),
-                    _buildRealtimeArrivalCard(realtime ?? const RealtimePanelData.empty(), segmentColor),
+                    _buildRealtimeArrivalCard(
+                      realtime ?? const RealtimePanelData.empty(),
+                      segmentColor,
+                      trafficType: segment.trafficType,
+                      segmentIndex: index,
+                    ),
                   ] else
                     _buildWalkingInfo(segment),
 
@@ -1232,7 +1238,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                 '$name $type',
                 style: AppTextStyles.body15Bold.copyWith(fontSize: 18),
               ),
-              if (id != null && id.isNotEmpty)
+              if (id != null && id.isNotEmpty && _isPhysicalStopId(id))
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
                   child: Text(
@@ -1254,6 +1260,15 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
           ),
       ],
     );
+  }
+
+
+  /// arsId 형식인지 확인 (사용자에게 보여주는 정류장 번호: 숫자 6자리 이하)
+  /// ODSay 내부 ID나 경기도 시스템 ID(122000177 등 9자리) 는 false
+  bool _isPhysicalStopId(String id) {
+    final numeric = RegExp(r'^\d+$');
+    if (!numeric.hasMatch(id)) return false;
+    return id.length <= 6;
   }
 
   Widget _buildWalkingInfo(_TimelineSegment segment) {
@@ -1445,80 +1460,174 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     );
   }
 
-  Widget _buildRealtimeArrivalCard(RealtimePanelData realtime, Color segmentColor) {
-    if (realtime.headline.isEmpty && realtime.message == null) {
-      return const SizedBox.shrink();
+  Widget _buildRealtimeArrivalCard(
+    RealtimePanelData realtime,
+    Color segmentColor, {
+    int trafficType = 2,
+    int segmentIndex = -1,
+  }) {
+    final isBus = trafficType == 2;
+    final isEmptyBus = isBus && realtime.details.isEmpty;
+    final isEmptySubway = !isBus && realtime.headline.isEmpty && realtime.message == null;
+
+    // 버스: 정보 없음 플레이스홀더 카드 표시
+    if (isEmptyBus || isEmptySubway) {
+      return Container(
+        margin: const EdgeInsets.only(top: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFE8EAF0)),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.info_outline, size: 16, color: Colors.grey.shade400),
+            const SizedBox(width: 8),
+            Text(
+              '노선 정보 없음',
+              style: TextStyle(fontSize: 13, color: Colors.grey.shade500),
+            ),
+          ],
+        ),
+      );
     }
 
+    final isExpanded = _expandedArrivals.contains(segmentIndex);
+    final hasDetails = realtime.details.isNotEmpty;
+    final label = isBus ? '버스 도착 정보 더보기' : '지하철 도착 정보 더보기';
+
     return Container(
-      margin: const EdgeInsets.only(top: 12),
-      padding: const EdgeInsets.all(16),
+      margin: const EdgeInsets.only(top: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.black.withOpacity(0.05)),
+        border: Border.all(color: const Color(0xFFE8EAF0)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.03),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+            color: Colors.black.withOpacity(0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildRealtimeHeadline(realtime),
-          if (realtime.details.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            const Divider(height: 1, color: Color(0xFFEEEEEE)),
-            const SizedBox(height: 12),
-            ...realtime.details.take(2).map((detail) {
+          if (isBus && hasDetails) ...[
+            // 버스: Kakao 스타일 - [RouteNo >] status [혼잡도]
+            ...(isExpanded ? realtime.details : realtime.details.take(2)).map((rawDetail) {
+              final parts = rawDetail.split('@@');
+              final routeNo = parts.isNotEmpty ? parts[0] : rawDetail;
+              final statusText = parts.length > 1 ? parts[1] : '';
+              final congestion = parts.length > 2 ? parts[2] : '';
+
               return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.only(bottom: 10),
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
+                    // [RouteNo >] 칩
                     Container(
-                      width: 6,
-                      height: 6,
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
-                        color: segmentColor.withOpacity(0.5),
-                        shape: BoxShape.circle,
+                        color: segmentColor,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            routeNo,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(width: 3),
+                          const Icon(Icons.chevron_right, size: 14, color: Colors.white),
+                        ],
                       ),
                     ),
                     const SizedBox(width: 10),
+                    // 도착 시간 + 정류장
                     Expanded(
                       child: Text(
-                        detail,
-                        style: AppTextStyles.muted13.copyWith(
-                          color: Colors.black87,
+                        statusText,
+                        style: const TextStyle(
                           fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF1A1A2E),
                         ),
                       ),
                     ),
+                    // 혼잡도 배지
+                    if (congestion.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF0F2F5),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          congestion,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Colors.grey.shade600,
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               );
             }).toList(),
+            // 더보기 버튼
+            const Divider(height: 1, color: Color(0xFFF0F2F5)),
+            const SizedBox(height: 10),
             InkWell(
-              onTap: () {
-                // TODO: Implement "View more bus arrivals" if needed
-              },
+              onTap: segmentIndex >= 0
+                  ? () {
+                      setState(() {
+                        if (isExpanded) {
+                          _expandedArrivals.remove(segmentIndex);
+                        } else {
+                          _expandedArrivals.add(segmentIndex);
+                        }
+                      });
+                    }
+                  : null,
               child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Text(
-                    '버스 도착정보 더보기',
-                    style: AppTextStyles.muted13.copyWith(
-                      color: AppColors.primaryBlue,
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
+                    isExpanded ? '닫기' : label,
+                    style: const TextStyle(
+                      color: Color(0xFF4A90D9),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                  const SizedBox(width: 4),
-                  const Icon(Icons.chevron_right, size: 16, color: AppColors.primaryBlue),
+                  const SizedBox(width: 2),
+                  Icon(
+                    isExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_right,
+                    size: 16,
+                    color: const Color(0xFF4A90D9),
+                  ),
                 ],
               ),
             ),
+          ] else ...[
+            // 지하철 또는 상세 없을 때: 헤드라인만
+            _buildRealtimeHeadline(realtime),
+            if ((realtime.extraInfo ?? '').isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                realtime.extraInfo!,
+                style: AppTextStyles.muted13.copyWith(fontSize: 12),
+              ),
+            ],
           ],
         ],
       ),

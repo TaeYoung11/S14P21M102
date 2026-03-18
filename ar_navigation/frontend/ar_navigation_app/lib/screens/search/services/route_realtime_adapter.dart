@@ -231,17 +231,10 @@ class RouteRealtimeAdapter {
       return const RealtimePanelData.empty();
     }
 
-    // 다양한 백엔드 포맷을 공통 snapshot으로 평탄화한다.
     final snapshots = <_BusArrivalSnapshot>[];
     for (final raw in filteredRecords) {
       final itemSnapshots = _buildBusSnapshotsFromRecord(raw, fallbackLaneName: laneName);
-      for (final s in itemSnapshots) {
-        // '곧 도착'(0,0) 상태를 포함하기 위해 조건을 완화합니다.
-        // 유효한 데이터(시간이나 정거장 정보가 있는 경우)라면 모두 추가합니다.
-        if (s.remainMinutes >= 0 || s.stationsLeft >= 0) {
-          snapshots.add(s);
-        }
-      }
+      snapshots.addAll(itemSnapshots);
     }
 
     if (snapshots.isEmpty) {
@@ -261,21 +254,25 @@ class RouteRealtimeAdapter {
         : _formatRealtimeStatus(first.stationsLeft, first.remainMinutes);
 
     String? message;
-    if (first.remainMinutes <= 0 && first.stationsLeft <= 0) {
+    if (first.isArrivingSoon || (first.remainMinutes <= 0 && first.stationsLeft <= 0)) {
       message = '곧 도착';
     }
 
     final details = snapshots.take(3).map((item) {
       final route = item.routeNo.isNotEmpty ? item.routeNo : (lane.isEmpty ? '버스' : lane);
-      return '$route · ${_formatRealtimeStatus(item.stationsLeft, item.remainMinutes)}';
+      final status = (item.isArrivingSoon || (item.remainMinutes <= 0 && item.stationsLeft <= 0))
+          ? '곧 도착'
+          : _formatRealtimeStatus(item.stationsLeft, item.remainMinutes);
+      final congestion = item.congestion ?? '';
+      return '$route@@$status@@$congestion';
     }).toList();
 
     return RealtimePanelData(
       headline: headline,
       details: details,
       expandLabel: '버스 도착 정보 더보기',
-      minutes: first.remainMinutes > 0 || first.stationsLeft > 0 ? first.remainMinutes : null,
-      stops: first.remainMinutes > 0 || first.stationsLeft > 0 ? first.stationsLeft : null,
+      minutes: (first.isArrivingSoon || (first.remainMinutes <= 0 && first.stationsLeft <= 0)) ? null : first.remainMinutes,
+      stops: (first.isArrivingSoon || (first.remainMinutes <= 0 && first.stationsLeft <= 0)) ? null : first.stationsLeft,
       message: message,
       extraInfo: first.congestion,
     );
@@ -433,68 +430,81 @@ class RouteRealtimeAdapter {
       routeNo = fallbackLaneName.trim();
     }
 
-    final snapshots = <_BusArrivalSnapshot>[
-      _buildBusSnapshot(
-        raw['arrival1'],
-        routeNo: routeNo,
-        fallbackLaneName: fallbackLaneName,
-      ),
-      _buildBusSnapshot(
-        raw['arrival2'],
-        routeNo: routeNo,
-        fallbackLaneName: fallbackLaneName,
-      ),
-      _buildBusSnapshot(
-        {
-          'arrivalSec': raw['arrival1.arrivalSec'],
-          'leftStation': raw['arrival1.leftStation'],
-        },
-        routeNo: routeNo,
-        fallbackLaneName: fallbackLaneName,
-      ),
-      _buildBusSnapshot(
-        {
-          'arrivalSec': raw['arrival2.arrivalSec'],
-          'leftStation': raw['arrival2.leftStation'],
-        },
-        routeNo: routeNo,
-        fallbackLaneName: fallbackLaneName,
-      ),
-      _buildBusSnapshot(
-        {
-          'arrivalSec': raw['predict_time_sec1'] ?? raw['predictTimeSec1'],
-          'leftStation': raw['location_no1'] ?? raw['locationNo1'],
-          'congestion': raw['crowded1'],
-        },
-        routeNo: routeNo,
-        fallbackLaneName: fallbackLaneName,
-      ),
-      _buildBusSnapshot(
-        {
-          'arrivalSec': raw['predict_time_sec2'] ?? raw['predictTimeSec2'],
-          'leftStation': raw['location_no2'] ?? raw['locationNo2'],
-          'congestion': raw['crowded2'],
-        },
-        routeNo: routeNo,
-        fallbackLaneName: fallbackLaneName,
-      ),
-    ];
+    final snapshots = <_BusArrivalSnapshot>[];
 
-    if (snapshots.every((item) => item.remainMinutes == 0 && item.stationsLeft == 0)) {
-      snapshots.add(
-        _BusArrivalSnapshot(
-          routeNo: routeNo.isNotEmpty ? routeNo : (fallbackLaneName?.trim() ?? ''),
-          remainMinutes: _firstMinute(raw),
-          stationsLeft: _firstInt(raw, const [
-            'leftStation',
-            'locationNo1',
-            'location_no1',
-            'remainStationCnt',
-            'stationCnt',
-          ]),
-          congestion: _parseCongestion(raw),
-        ),
+    // 1) 서울 표준 포맷: arrival1 / arrival2 nested map
+    for (final key in ['arrival1', 'arrival2']) {
+      final s = _buildBusSnapshot(raw[key], routeNo: routeNo, fallbackLaneName: fallbackLaneName);
+      if (s.remainMinutes > 0 || s.stationsLeft > 0 || s.isArrivingSoon) {
+        snapshots.add(s);
+      }
+    }
+    // 2) 서울 평탄 포맷: arrival1.arrivalSec / arrival2.arrivalSec
+    for (final suffix in ['1', '2']) {
+      final s = _buildBusSnapshot(
+        {
+          'arrivalSec': raw['arrival$suffix.arrivalSec'],
+          'leftStation': raw['arrival$suffix.leftStation'],
+        },
+        routeNo: routeNo,
+        fallbackLaneName: fallbackLaneName,
       );
+      if (s.remainMinutes > 0 || s.stationsLeft > 0 || s.isArrivingSoon) {
+        snapshots.add(s);
+      }
+    }
+    // 3) 경기도 표준 포맷: predict_time_sec1/2 + location_no1/2
+    for (final idx in ['1', '2']) {
+      final timeSec = raw['predict_time_sec$idx'] ?? raw['predictTimeSec$idx'];
+      final timeMin = raw['predict_time$idx'] ?? raw['predictTime$idx'];
+      final locNo = raw['location_no$idx'] ?? raw['locationNo$idx'];
+      final congestion = raw['crowded$idx'];
+
+      // 시간 및 정류장 데이터가 하나라도 존재하면 snapshot 생성
+      if (timeSec != null || timeMin != null || locNo != null) {
+        // 초 단위 우선, 없으면 분 단위
+        final int seconds = _toInt(timeSec);
+        final int minutes = seconds > 0
+            ? _secondsToMinutesCeil(seconds)
+            : _toInt(timeMin); // predict_time1 등은 이미 분 단위
+        final int stations = _toInt(locNo);
+
+        // 모두 0이면 곳 도착 실제 '0정거장 0분' vs null로 인한 0 구분
+        final bool dataExists = timeSec != null || timeMin != null;
+        final bool isArrivingSoon = dataExists && minutes <= 0 && stations <= 0;
+
+        if (minutes > 0 || stations > 0 || isArrivingSoon) {
+          snapshots.add(_BusArrivalSnapshot(
+            routeNo: routeNo.isNotEmpty ? routeNo : (fallbackLaneName?.trim() ?? ''),
+            remainMinutes: minutes,
+            stationsLeft: stations,
+            congestion: _parseCongestionFromValue(congestion),
+            isArrivingSoon: isArrivingSoon,
+          ));
+        }
+      }
+    }
+
+    // 4) 전혁 fallback: 위에서 아무것도 파싱되지 않은 경우
+    if (snapshots.isEmpty) {
+      final minutes = _firstMinute(raw);
+      final stations = _firstNonNegativeInt(raw, const [
+        'leftStation',
+        'locationNo1',
+        'location_no1',
+        'remainStationCnt',
+        'stationCnt',
+      ]);
+      if (minutes > 0 || stations > 0) {
+        snapshots.add(
+          _BusArrivalSnapshot(
+            routeNo: routeNo.isNotEmpty ? routeNo : (fallbackLaneName?.trim() ?? ''),
+            remainMinutes: minutes,
+            stationsLeft: stations,
+            congestion: _parseCongestion(raw),
+          ),
+        );
+      }
     }
 
     return snapshots;
@@ -535,6 +545,29 @@ class RouteRealtimeAdapter {
       stationsLeft: leftStation,
       congestion: congestionText,
     );
+  }
+
+  // location_no 등 0이 의미있는 값일 수 있는 필드를 읽는다.
+  static int _firstNonNegativeInt(Map<String, dynamic> source, List<String> keys) {
+    for (final key in keys) {
+      final value = source[key];
+      if (value == null) continue;
+      final parsed = _toInt(value);
+      // 0 이상이면 유효한 값으로 처리 (경기도 location_no=0 : 곧 도착)
+      if (value is int || value is double || (value is String && value.isNotEmpty)) {
+        return parsed;
+      }
+    }
+    return -1; // 데이터 자체가 없음
+  }
+
+  static String? _parseCongestionFromValue(dynamic congestion) {
+    if (congestion == null) return null;
+    final code = _toInt(congestion);
+    if (code == 3 || code == 1) return '여유';
+    if (code == 4 || code == 2 || code == 0) return '보통';
+    if (code == 5 || code == 6) return '혼잡';
+    return null;
   }
 
   static int _secondsToMinutesCeil(int seconds) {
@@ -706,12 +739,15 @@ class _BusArrivalSnapshot {
     required this.remainMinutes,
     required this.stationsLeft,
     this.congestion,
+    this.isArrivingSoon = false,
   });
 
   final String routeNo;
   final int remainMinutes;
   final int stationsLeft;
   final String? congestion;
+  /// 실제 시간 데이터가 존재하지만 0으로 돌아온 경우 (곧 도착 상태)
+  final bool isArrivingSoon;
 }
 
 class _SubwayLocationSnapshot {
