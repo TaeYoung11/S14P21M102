@@ -193,7 +193,19 @@ class RouteRealtimeAdapter {
     final filteredRecords = canonicalLaneName.isEmpty
         ? records
         : records.where((raw) {
-            final routeName = canonicalRouteKey(raw['routeNm']);
+            final routeName = canonicalRouteKey(
+              _firstText(raw, const [
+                'routeNm',
+                'routeName',
+                'routeNo',
+                'route_name',
+                'busNo',
+                'route',
+              ]),
+            );
+            if (routeName.isEmpty && _isLikelyGyeonggiRecord(raw)) {
+              return true;
+            }
             return routeName == canonicalLaneName;
           }).toList();
 
@@ -353,11 +365,27 @@ class RouteRealtimeAdapter {
   }
 
   static String? _parseCongestion(Map<String, dynamic> source) {
-    final code = _firstInt(source, const ['congestion', 'reride_Num1', 'rerideNum1', 'rerideNum']);
+    final code = _firstInt(source, const [
+      'congestion',
+      'crowded',
+      'crowded1',
+      'crowded2',
+      'reride_Num1',
+      'rerideNum1',
+      'rerideNum',
+    ]);
     if (code == 3 || code == 1) return '여유';
     if (code == 4 || code == 2 || code == 0) return '보통';
     if (code == 5 || code == 6) return '혼잡';
     return null;
+  }
+
+  static bool _isLikelyGyeonggiRecord(Map<String, dynamic> source) {
+    return source.containsKey('predict_time1') ||
+        source.containsKey('predict_time_sec1') ||
+        source.containsKey('location_no1') ||
+        source.containsKey('route_id') ||
+        source.containsKey('crowded1');
   }
 
   static List<_BusArrivalSnapshot> _buildBusSnapshotsFromRecord(
@@ -403,6 +431,24 @@ class RouteRealtimeAdapter {
         routeNo: routeNo,
         fallbackLaneName: fallbackLaneName,
       ),
+      _buildBusSnapshot(
+        {
+          'arrivalSec': raw['predict_time_sec1'] ?? raw['predictTimeSec1'],
+          'leftStation': raw['location_no1'] ?? raw['locationNo1'],
+          'congestion': raw['crowded1'],
+        },
+        routeNo: routeNo,
+        fallbackLaneName: fallbackLaneName,
+      ),
+      _buildBusSnapshot(
+        {
+          'arrivalSec': raw['predict_time_sec2'] ?? raw['predictTimeSec2'],
+          'leftStation': raw['location_no2'] ?? raw['locationNo2'],
+          'congestion': raw['crowded2'],
+        },
+        routeNo: routeNo,
+        fallbackLaneName: fallbackLaneName,
+      ),
     ];
 
     if (snapshots.every((item) => item.remainMinutes == 0 && item.stationsLeft == 0)) {
@@ -413,6 +459,7 @@ class RouteRealtimeAdapter {
           stationsLeft: _firstInt(raw, const [
             'leftStation',
             'locationNo1',
+            'location_no1',
             'remainStationCnt',
             'stationCnt',
           ]),
@@ -438,8 +485,19 @@ class RouteRealtimeAdapter {
     }
 
     final map = source.cast<String, dynamic>();
-    final arrivalSeconds = _firstInt(map, const ['arrivalSec', 'arrtime', 'arrivalTime']);
-    final leftStation = _firstInt(map, const ['leftStation', 'left_station']);
+    final arrivalSeconds = _firstInt(map, const [
+      'arrivalSec',
+      'arrtime',
+      'arrivalTime',
+      'predictTimeSec',
+      'predict_time_sec',
+    ]);
+    final leftStation = _firstInt(map, const [
+      'leftStation',
+      'left_station',
+      'locationNo',
+      'location_no',
+    ]);
     final congestionText = _parseCongestion(map);
 
     return _BusArrivalSnapshot(
@@ -540,12 +598,23 @@ class RouteRealtimeAdapter {
   }
 
   static int _firstMinute(Map<String, dynamic> source) {
-    final secondValue = _firstInt(source, const ['arrtime', 'arrivalSec', 'leftSec']);
+    final secondValue = _firstInt(source, const [
+      'arrtime',
+      'arrivalSec',
+      'leftSec',
+      'predict_time_sec1',
+      'predictTimeSec1',
+    ]);
     if (secondValue > 0) {
       return (secondValue / 60).ceil();
     }
 
-    final minuteValue = _firstInt(source, const ['predictTime1', 'leftTime', 'remainMin']);
+    final minuteValue = _firstInt(source, const [
+      'predictTime1',
+      'predict_time1',
+      'leftTime',
+      'remainMin',
+    ]);
     if (minuteValue > 0) {
       return minuteValue;
     }

@@ -295,21 +295,36 @@ class RouteApiService {
   /// 정류장 ID로 실시간 버스 도착정보를 조회한다.
   Future<List<Map<String, dynamic>>> searchBusArrival({
     required String stationId,
+    String? localStationId,
+    String? localRouteId,
   }) async {
     final stationKey = stationId.trim();
     if (stationKey.isEmpty) {
       return const [];
     }
 
+    final queryParameters = <String, String>{'station_id': stationKey};
+    final trimmedLocalStationId = localStationId?.trim() ?? '';
+    final trimmedLocalRouteId = localRouteId?.trim() ?? '';
+    if (trimmedLocalStationId.isNotEmpty) {
+      queryParameters['local_station_id'] = trimmedLocalStationId;
+    }
+    if (trimmedLocalRouteId.isNotEmpty) {
+      queryParameters['local_route_id'] = trimmedLocalRouteId;
+    }
+    final requestKey = queryParameters.entries
+        .map((entry) => '${entry.key}=${entry.value}')
+        .join('&');
+
     _resetBusDailyCounterIfNeeded();
     final now = DateTime.now();
 
-    final cached = _busArrivalCache[stationKey];
+    final cached = _busArrivalCache[requestKey];
     if (cached != null && now.isBefore(cached.expiresAt)) {
       return cached.data;
     }
 
-    final inFlight = _inFlightBusArrivalRequests[stationKey];
+    final inFlight = _inFlightBusArrivalRequests[requestKey];
     if (inFlight != null) {
       return inFlight;
     }
@@ -321,27 +336,28 @@ class RouteApiService {
 
     if (_busRequestCountToday >= _dailyBusRequestCap) {
       if (kDebugMode) {
-        debugPrint('[BUS-RT][API] skip (daily cap) station_id=$stationKey');
+        debugPrint('[BUS-RT][API] skip (daily cap) $requestKey');
       }
       return cached?.data ?? const [];
     }
 
-    final request = _fetchAndCacheBusArrival(stationKey);
-    _inFlightBusArrivalRequests[stationKey] = request;
+    final request = _fetchAndCacheBusArrival(requestKey, queryParameters);
+    _inFlightBusArrivalRequests[requestKey] = request;
     try {
       return await request;
     } finally {
-      _inFlightBusArrivalRequests.remove(stationKey);
+      _inFlightBusArrivalRequests.remove(requestKey);
     }
   }
 
   Future<List<Map<String, dynamic>>> _fetchAndCacheBusArrival(
-    String stationKey,
+    String requestKey,
+    Map<String, String> queryParameters,
   ) async {
     _busRequestCountToday += 1;
     if (kDebugMode) {
       debugPrint(
-        '[BUS-RT][API] request station_id=$stationKey dayCount=$_busRequestCountToday',
+        '[BUS-RT][API] request $requestKey dayCount=$_busRequestCountToday',
       );
     }
 
@@ -349,7 +365,7 @@ class RouteApiService {
     try {
       final decoded = await _requestRealtimeJson(
         endpointPath: '/realtime/bus/arrival',
-        queryParameters: {'station_id': stationKey},
+        queryParameters: queryParameters,
       );
       records = _extractRecordList(decoded['data']);
       return records;
@@ -360,7 +376,7 @@ class RouteApiService {
       final ttl = records.isEmpty
           ? _busArrivalEmptyCacheTtl
           : _busArrivalCacheTtl;
-      _busArrivalCache[stationKey] = _BusArrivalCacheEntry(
+      _busArrivalCache[requestKey] = _BusArrivalCacheEntry(
         data: records,
         fetchedAt: now,
         expiresAt: now.add(ttl),
@@ -368,7 +384,7 @@ class RouteApiService {
 
       if (kDebugMode) {
         debugPrint(
-          '[BUS-RT][API] response station_id=$stationKey records=${records.length}',
+          '[BUS-RT][API] response $requestKey records=${records.length}',
         );
       }
     }

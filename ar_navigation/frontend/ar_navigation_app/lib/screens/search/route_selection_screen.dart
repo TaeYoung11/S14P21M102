@@ -12,7 +12,6 @@ import '../../app_settings.dart';
 import '../../css_style.dart';
 import '../../router.dart';
 import '../../background_navigation_service.dart';
-import '../../route_flow/route_manager.dart';
 import '../home/map/kakao_map_html.dart';
 import '../home/utils/address_formatter.dart';
 import '../home/widgets/place_keyword_dialog.dart';
@@ -1190,17 +1189,28 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
         }
       } else {
         // Bus
-        final stationId = segment.stationId?.toString();
-        if (stationId == null || stationId.isEmpty) {
+        final stationCandidates = _buildBusStationCandidates(segment);
+        final fallbackLocalStationId = _resolveLocalStationId(segment);
+        final localRouteId = _resolveLocalRouteId(segment);
+        if (stationCandidates.isEmpty) {
           data = const RealtimePanelData.empty();
         } else {
-          final arrivals = await _routeApiService.searchBusArrival(
-            stationId: stationId,
-          );
-          data = RouteRealtimeAdapter.buildBus(
-            arrivals,
-            laneName: segment.laneName,
-          );
+          data = const RealtimePanelData.empty();
+          for (final candidate in stationCandidates) {
+            final arrivals = await _routeApiService.searchBusArrival(
+              stationId: candidate.key,
+              localStationId: candidate.value ?? fallbackLocalStationId,
+              localRouteId: localRouteId,
+            );
+            final panel = RouteRealtimeAdapter.buildBus(
+              arrivals,
+              laneName: segment.laneName,
+            );
+            if (panel.headline.isNotEmpty || panel.message != null) {
+              data = panel;
+              break;
+            }
+          }
         }
       }
 
@@ -1220,6 +1230,86 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
         });
       }
     }
+  }
+
+  String? _resolveLocalStationId(RouteSegmentDetail segment) {
+    final fromSegment = segment.localStationId?.trim();
+    if (fromSegment != null && fromSegment.isNotEmpty) {
+      return fromSegment;
+    }
+
+    final normalizedStart = RouteRealtimeAdapter.normalizeStationName(
+      segment.startName,
+    );
+    for (final station in segment.stations) {
+      if (RouteRealtimeAdapter.normalizeStationName(station.name) !=
+          normalizedStart) {
+        continue;
+      }
+      final candidate = station.localStationId?.trim();
+      if (candidate != null && candidate.isNotEmpty) {
+        return candidate;
+      }
+    }
+
+    for (final station in segment.stations) {
+      final candidate = station.localStationId?.trim();
+      if (candidate != null && candidate.isNotEmpty) {
+        return candidate;
+      }
+    }
+
+    return null;
+  }
+
+  List<MapEntry<String, String?>> _buildBusStationCandidates(
+    RouteSegmentDetail segment,
+  ) {
+    final candidates = <MapEntry<String, String?>>[];
+    final seen = <String>{};
+
+    void addCandidate(int? stationId, String? localStationId) {
+      if (stationId == null) {
+        return;
+      }
+      final stationValue = stationId.toString().trim();
+      if (stationValue.isEmpty) {
+        return;
+      }
+      final localValue = localStationId?.trim();
+      final dedupeKey = '$stationValue|${localValue ?? ''}';
+      if (!seen.add(dedupeKey)) {
+        return;
+      }
+      candidates.add(MapEntry(stationValue, localValue));
+    }
+
+    final normalizedStart = RouteRealtimeAdapter.normalizeStationName(
+      segment.startName,
+    );
+    for (final station in segment.stations) {
+      if (RouteRealtimeAdapter.normalizeStationName(station.name) !=
+          normalizedStart) {
+        continue;
+      }
+      addCandidate(station.stationId, station.localStationId);
+    }
+
+    addCandidate(segment.stationId, segment.localStationId);
+
+    for (final station in segment.stations) {
+      addCandidate(station.stationId, station.localStationId);
+    }
+
+    return candidates;
+  }
+
+  String? _resolveLocalRouteId(RouteSegmentDetail segment) {
+    final candidate = segment.busLocalId?.trim();
+    if (candidate == null || candidate.isEmpty) {
+      return null;
+    }
+    return candidate;
   }
 
   String _fareText(int value) {
@@ -1392,19 +1482,6 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
               child: OutlinedButton.icon(
                 onPressed: () {
-                  final detail = _routeDetail;
-                  if (detail != null) {
-                    final steps = RouteManager.buildStepsFromDetail(
-                      detail: detail,
-                      start: widget.startLocation,
-                      destination: widget.destinationLocation,
-                    );
-                    if (steps.isNotEmpty) {
-                      RouteManager.instance.startRoute(steps, replace: false);
-                      return;
-                    }
-                  }
-
                   Navigator.pushNamed(
                     context,
                     Routes.outdoorAr,

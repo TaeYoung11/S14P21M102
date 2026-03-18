@@ -3,7 +3,6 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -36,11 +35,13 @@ class RouteDetailScreen extends StatefulWidget {
 class _RouteDetailScreenState extends State<RouteDetailScreen> {
   final RouteApiService _routeApiService = RouteApiService();
   final bool _supportsKakaoMap = !kIsWeb;
+  static const Duration _initialRealtimeLoadTimeout = Duration(seconds: 4);
 
   // 상세 응답/에러/로딩 상태
   RouteDetailResponse? _routeDetail;
   String? _errorMessage;
   bool _isLoading = true;
+  bool _isInitialRealtimeLoading = false;
 
   // 카카오 맵(WebView) 상태
   bool _isRouteMapReady = false;
@@ -59,7 +60,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   final Set<String> _laneGraphicFailures = <String>{};
   final Map<String, List<_MapPoint>> _busSegmentFallbackPaths = <String, List<_MapPoint>>{};
   final Set<String> _busSegmentFallbackRequests = <String>{};
-  static const double _segmentMatchThresholdMeters = 120.0;
   static const List<String> _walkingStrokePalette = <String>[
     '#6B788A',
     '#7E8DA1',
@@ -70,21 +70,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   final Set<int> _expandedSegments = <int>{};
   final Set<int> _loadingRealtimeSegments = <int>{};
   final Map<int, RealtimePanelData> _realtimePanels = <int, RealtimePanelData>{};
-
-  final Map<int, _SegmentMeterPath> _segmentMeterPaths =
-      <int, _SegmentMeterPath>{};
-  StreamSubscription<Position>? _positionSubscription;
-  Position? _currentPosition;
-  int? _currentSegmentIndex;
-  int? _nextSegmentIndex;
-  int? _currentSegmentProgressMeters;
-  double? _currentSegmentDistanceMeters;
-  bool _currentSegmentIsWalking = false;
-  bool _nextSegmentIsWalking = false;
-  bool _isLocationTracking = false;
-  _StopTarget? _destinationStop;
-  LatLng? _destinationStopPosition;
-  int? _destinationStopSegmentIndex;
 
   RouteDetailArguments? get _args => widget.arguments;
 
@@ -101,7 +86,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   @override
   void dispose() {
     _realtimePollingTimer?.cancel();
-    _positionSubscription?.cancel();
     super.dispose();
   }
 
@@ -191,7 +175,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
         _routeDetail = walkingDetail;
         _isLoading = false;
       });
-      _prepareSegmentTracking(walkingDetail);
       _loadWalkingGeoJson();
       _syncRouteMap();
       return;
@@ -211,14 +194,27 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
       setState(() {
         _routeDetail = detail;
         _isLoading = false;
+        _isInitialRealtimeLoading = true;
       });
 
-      _prepareSegmentTracking(detail);
       _loadWalkingGeoJsonForSegments(detail);
       _loadLaneGraphicForSegments(detail);
       _loadBusFallbackGeoJsonForSegments(detail);
       _syncRouteMap();
-      _loadRealtimeForDetail(detail);
+
+      try {
+        await _loadRealtimeForDetail(
+          detail,
+        ).timeout(_initialRealtimeLoadTimeout);
+      } catch (_) {
+      } finally {
+        if (mounted) {
+          setState(() {
+            _isInitialRealtimeLoading = false;
+          });
+        }
+      }
+
       _startRealtimePolling(detail);
     } on RouteApiException catch (error) {
       if (!mounted) {
@@ -335,582 +331,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     } catch (_) {}
   }
 
-
-  void _prepareSegmentTracking(RouteDetailResponse detail) {
-    _buildAllSegmentMeterPaths(detail);
-    _startLocationTracking();
-  }
-
-  Future<void> _startLocationTracking() async {
-    if (_isLocationTracking) {
-      return;
-    }
-
-    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
-    if (!serviceEnabled) {
-      return;
-    }
-
-    var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-    }
-    if (permission == LocationPermission.denied ||
-        permission == LocationPermission.deniedForever) {
-      return;
-    }
-
-    _isLocationTracking = true;
-    _positionSubscription?.cancel();
-    _positionSubscription = Geolocator.getPositionStream(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.best,
-        distanceFilter: 2,
-      ),
-    ).listen((position) {
-      if (!mounted) {
-        return;
-      }
-      _handlePositionUpdate(position);
-    });
-  }
-
-  void _handlePositionUpdate(Position position) {
-    _currentPosition = position;
-    final match = _matchSegmentForPosition(position);
-    if (match == null) {
-      return;
-    }
-
-    final detail = _routeDetail;
-    if (detail == null) {
-      return;
-    }
-
-    final nextStop = _resolveDestinationStop(detail, match);
-    final stopChanged = !_isSameStop(nextStop, _destinationStop);
-
-    if (match.segmentIndex == _currentSegmentIndex &&
-        match.nextSegmentIndex == _nextSegmentIndex &&
-        match.isWalking == _currentSegmentIsWalking &&
-        match.nextIsWalking == _nextSegmentIsWalking &&
-        match.progressMeters == _currentSegmentProgressMeters &&
-        match.distanceMeters == _currentSegmentDistanceMeters &&
-        !stopChanged) {
-      return;
-    }
-
-    setState(() {
-      _currentSegmentIndex = match.segmentIndex;
-      _nextSegmentIndex = match.nextSegmentIndex;
-      _currentSegmentProgressMeters = match.progressMeters;
-      _currentSegmentDistanceMeters = match.distanceMeters;
-      _currentSegmentIsWalking = match.isWalking;
-      _nextSegmentIsWalking = match.nextIsWalking;
-      if (stopChanged) {
-        _destinationStop = nextStop;
-        _destinationStopPosition = nextStop?.position;
-        _destinationStopSegmentIndex = nextStop?.segmentIndex;
-      }
-    });
-
-    if (stopChanged) {
-      _triggerArUpdate(detail, nextStop);
-    }
-  }
-
-  _StopTarget? _resolveDestinationStop(
-    RouteDetailResponse detail,
-    _SegmentMatch match,
-  ) {
-    if (detail.segments.isEmpty) {
-      return null;
-    }
-
-    final currentIndex =
-        match.segmentIndex.clamp(0, detail.segments.length - 1).toInt();
-    final currentSegment = detail.segments[currentIndex];
-
-    if (currentSegment.trafficType == 3) {
-      final nextTransitIndex = _findNextTransitSegmentIndex(detail, currentIndex);
-      if (nextTransitIndex != null) {
-        return _extractStopForSegment(detail, nextTransitIndex, useStart: true);
-      }
-      return _extractStopForSegment(detail, currentIndex, useStart: false);
-    }
-
-    return _extractStopForSegment(detail, currentIndex, useStart: false);
-  }
-
-  int? _findNextTransitSegmentIndex(RouteDetailResponse detail, int fromIndex) {
-    for (var i = fromIndex + 1; i < detail.segments.length; i++) {
-      final segment = detail.segments[i];
-      if (segment.trafficType != 3) {
-        return i;
-      }
-    }
-    return null;
-  }
-
-  _StopTarget? _extractStopForSegment(
-    RouteDetailResponse detail,
-    int segmentIndex, {
-    required bool useStart,
-  }) {
-    if (segmentIndex < 0 || segmentIndex >= detail.segments.length) {
-      return null;
-    }
-
-    final segment = detail.segments[segmentIndex];
-    final station = _resolveStationForSegment(segment, useStart: useStart);
-
-    LatLng? position = _latLngFromStation(station);
-    position ??= _latLngFromCoord(
-      useStart ? segment.startY : segment.endY,
-      useStart ? segment.startX : segment.endX,
-    );
-
-    final endpoints = position == null
-        ? _resolveSegmentEndpoints(detail, segmentIndex)
-        : null;
-    if (position == null && endpoints != null) {
-      position = _latLngFromCoord(
-        useStart ? endpoints.$1 : endpoints.$3,
-        useStart ? endpoints.$2 : endpoints.$4,
-      );
-    }
-
-    if (position == null) {
-      final args = _args;
-      if (args != null) {
-        final fallback = useStart ? args.start : args.destination;
-        if (fallback.hasCoordinates) {
-          position = LatLng(fallback.lat!, fallback.lng!);
-        }
-      }
-    }
-
-    if (position == null) {
-      return null;
-    }
-
-    final name = _resolveStopName(
-      segment,
-      station,
-      useStart: useStart,
-    );
-
-    return _StopTarget(
-      name: name,
-      position: position,
-      segmentIndex: segmentIndex,
-      trafficType: segment.trafficType,
-      stationId: station?.stationId ?? segment.stationId,
-    );
-  }
-
-  RouteStation? _resolveStationForSegment(
-    RouteSegmentDetail segment, {
-    required bool useStart,
-  }) {
-    if (segment.stations.isEmpty) {
-      return null;
-    }
-
-    final targetName = useStart ? segment.startName : segment.endName;
-    final normalizedTarget = RouteRealtimeAdapter.normalizeStationName(
-      targetName,
-    );
-    if (normalizedTarget.isNotEmpty) {
-      for (final station in segment.stations) {
-        if (RouteRealtimeAdapter.normalizeStationName(station.name) ==
-            normalizedTarget) {
-          return station;
-        }
-      }
-    }
-
-    final ordered = [...segment.stations]
-      ..sort((a, b) => a.index.compareTo(b.index));
-    if (ordered.isEmpty) {
-      return null;
-    }
-    return useStart ? ordered.first : ordered.last;
-  }
-
-  String _resolveStopName(
-    RouteSegmentDetail segment,
-    RouteStation? station, {
-    required bool useStart,
-  }) {
-    final stationName = station?.name.trim();
-    if (stationName != null && stationName.isNotEmpty) {
-      return stationName;
-    }
-
-    final segmentName =
-        (useStart ? segment.startName : segment.endName)?.trim();
-    if (segmentName != null && segmentName.isNotEmpty) {
-      return segmentName;
-    }
-
-    final lane = segment.laneName?.trim();
-    if (lane != null && lane.isNotEmpty) {
-      return lane;
-    }
-
-    return useStart ? 'Boarding stop' : 'Destination stop';
-  }
-
-  LatLng? _latLngFromStation(RouteStation? station) {
-    if (station == null) {
-      return null;
-    }
-    return _latLngFromCoord(station.y, station.x);
-  }
-
-  LatLng? _latLngFromCoord(double? lat, double? lng) {
-    if (lat == null || lng == null) {
-      return null;
-    }
-    if (!_isValidCoord(lat, lng)) {
-      return null;
-    }
-    return LatLng(lat, lng);
-  }
-
-  bool _isValidCoord(double lat, double lng) {
-    return lat >= 33.0 && lat <= 39.5 && lng >= 124.0 && lng <= 132.5;
-  }
-
-  bool _isSameStop(_StopTarget? a, _StopTarget? b) {
-    if (identical(a, b)) {
-      return true;
-    }
-    if (a == null || b == null) {
-      return false;
-    }
-    if (a.stationId != null &&
-        b.stationId != null &&
-        a.stationId == b.stationId) {
-      return true;
-    }
-    if (a.segmentIndex == b.segmentIndex && a.trafficType == b.trafficType) {
-      final dist = _distanceMeters(
-        _MapPoint(lat: a.position.latitude, lng: a.position.longitude),
-        _MapPoint(lat: b.position.latitude, lng: b.position.longitude),
-      );
-      if (dist <= 8.0) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  void _triggerArUpdate(RouteDetailResponse detail, _StopTarget? target) {
-    if (target == null) {
-      return;
-    }
-
-    final routeManager = RouteManager.instance;
-    if (!routeManager.isActive) {
-      return;
-    }
-
-    final args = _args;
-    if (args == null) {
-      return;
-    }
-
-    final currentRoute = ModalRoute.of(context);
-    if (currentRoute?.isCurrent ?? true) {
-      return;
-    }
-
-    final steps = RouteManager.buildStepsFromDetail(
-      detail: detail,
-      start: args.start,
-      destination: args.destination,
-    );
-    if (steps.isEmpty) {
-      return;
-    }
-
-    final startIndex = _resolveArStartIndex(steps, target);
-    routeManager.startRoute(steps, startIndex: startIndex, replace: true);
-  }
-
-  int _resolveArStartIndex(List<RouteStep> steps, _StopTarget? target) {
-    if (steps.isEmpty) {
-      return 0;
-    }
-
-    int? bestIndex;
-    double bestDistance = double.infinity;
-
-    if (target != null) {
-      for (var i = 0; i < steps.length; i++) {
-        final step = steps[i];
-        if (step.segmentIndex != target.segmentIndex) {
-          continue;
-        }
-        final dist = _distanceMeters(
-          _MapPoint(
-            lat: target.position.latitude,
-            lng: target.position.longitude,
-          ),
-          _MapPoint(
-            lat: step.position.latitude,
-            lng: step.position.longitude,
-          ),
-        );
-        if (dist < bestDistance) {
-          bestDistance = dist;
-          bestIndex = i;
-        }
-      }
-    }
-
-    if (bestIndex == null) {
-      final fallbackSegmentIndex = _currentSegmentIndex;
-      if (fallbackSegmentIndex != null) {
-        for (var i = 0; i < steps.length; i++) {
-          final step = steps[i];
-          if (step.segmentIndex == fallbackSegmentIndex) {
-            bestIndex = i;
-            break;
-          }
-        }
-      }
-    }
-
-    if (bestIndex == null) {
-      for (var i = 0; i < steps.length; i++) {
-        if (steps[i].stepType == StepType.AR_OUTDOOR) {
-          bestIndex = i;
-          break;
-        }
-      }
-    }
-
-    if (bestIndex == null) {
-      bestIndex = 0;
-    }
-
-    return bestIndex;
-  }
-
-  _SegmentMatch? _matchSegmentForPosition(Position position) {
-    final detail = _routeDetail;
-    if (detail == null || _segmentMeterPaths.isEmpty) {
-      return null;
-    }
-
-    final current = _MapPoint(lat: position.latitude, lng: position.longitude);
-    double bestDistance = double.infinity;
-    int bestIndex = -1;
-    int bestPointIndex = 0;
-
-    for (final entry in _segmentMeterPaths.entries) {
-      final path = entry.value;
-      if (path.points.length < 2) {
-        continue;
-      }
-      final stride = (path.points.length / 2000).floor().clamp(1, 50).toInt();
-      for (var i = 0; i < path.points.length; i += stride) {
-        final dist = _distanceMeters(current, path.points[i]);
-        if (dist < bestDistance) {
-          bestDistance = dist;
-          bestIndex = entry.key;
-          bestPointIndex = i;
-        }
-      }
-    }
-
-    if (bestIndex < 0) {
-      return null;
-    }
-
-    final bestPath = _segmentMeterPaths[bestIndex];
-    if (bestPath == null || bestPath.points.isEmpty) {
-      return null;
-    }
-
-    final start = (bestPointIndex - 120).clamp(0, bestPath.points.length - 1).toInt();
-    final end = (bestPointIndex + 120).clamp(0, bestPath.points.length - 1).toInt();
-    for (var i = start; i <= end; i++) {
-      final dist = _distanceMeters(current, bestPath.points[i]);
-      if (dist < bestDistance) {
-        bestDistance = dist;
-        bestPointIndex = i;
-      }
-    }
-
-    if (bestDistance > _segmentMatchThresholdMeters) {
-      return null;
-    }
-
-    final segment = detail.segments[bestIndex];
-    final progressMeters = bestPointIndex * bestPath.stepMeters;
-    final segmentLength = segment.distance > 0
-        ? segment.distance
-        : bestPath.totalMeters;
-    final remaining = segmentLength > 0
-        ? segmentLength - progressMeters
-        : 0;
-    final isNearEnd = remaining <= 12;
-    final nextIndex = isNearEnd && bestIndex + 1 < detail.segments.length
-        ? bestIndex + 1
-        : bestIndex;
-    final isWalking = segment.trafficType == 3;
-    final nextIsWalking = nextIndex < detail.segments.length
-        ? detail.segments[nextIndex].trafficType == 3
-        : false;
-
-    return _SegmentMatch(
-      segmentIndex: bestIndex,
-      nextSegmentIndex: nextIndex,
-      progressMeters: progressMeters,
-      distanceMeters: bestDistance,
-      isWalking: isWalking,
-      nextIsWalking: nextIsWalking,
-    );
-  }
-
-  void _buildAllSegmentMeterPaths(RouteDetailResponse detail) {
-    _segmentMeterPaths.clear();
-    for (var i = 0; i < detail.segments.length; i++) {
-      _buildSegmentMeterPath(i, detail.segments[i], force: true);
-    }
-  }
-
-  void _buildSegmentMeterPath(
-    int index,
-    RouteSegmentDetail segment, {
-    bool force = false,
-  }) {
-    if (!force && _segmentMeterPaths.containsKey(index)) {
-      return;
-    }
-
-    final points = _resolveSegmentPoints(index, segment);
-    if (points.length < 2) {
-      _segmentMeterPaths[index] = _SegmentMeterPath(stepMeters: 1, points: points);
-      return;
-    }
-
-    final dense = _interpolatePointsByMeters(points, stepMeters: 1);
-    _segmentMeterPaths[index] = _SegmentMeterPath(stepMeters: 1, points: dense);
-  }
-
-  List<_MapPoint> _resolveSegmentPoints(int index, RouteSegmentDetail segment) {
-    final detail = _routeDetail;
-    if (detail == null) {
-      return const [];
-    }
-
-    if (segment.trafficType == 3) {
-      final args = _args;
-      if (args != null && _isWalkingOnlyRoute(args.selectedRoute)) {
-        if (_walkingGeoJson != null) {
-          final points = _extractMapPointsFromWalkingGeoJson(_walkingGeoJson!);
-          if (points.isNotEmpty) {
-            return points;
-          }
-        }
-      }
-
-      final endpoints = _resolveSegmentEndpoints(detail, index);
-      if (endpoints != null) {
-        final segmentKey = _walkingSegmentKey(
-          endpoints.$1,
-          endpoints.$2,
-          endpoints.$3,
-          endpoints.$4,
-        );
-        final points = _walkingSegmentPaths[segmentKey];
-        if (points != null && points.isNotEmpty) {
-          return points;
-        }
-      }
-    }
-
-    if (segment.trafficType == 2 && _needsBusPathFallback(segment)) {
-      final endpoints = _resolveSegmentEndpoints(detail, index);
-      if (endpoints != null) {
-        final segmentKey = _walkingSegmentKey(
-          endpoints.$1,
-          endpoints.$2,
-          endpoints.$3,
-          endpoints.$4,
-        );
-        final points = _busSegmentFallbackPaths[segmentKey];
-        if (points != null && points.isNotEmpty) {
-          return points;
-        }
-      }
-    }
-
-    return _segmentPointsFromDetailSegment(segment);
-  }
-
-  List<_MapPoint> _interpolatePointsByMeters(
-    List<_MapPoint> source, {
-    required int stepMeters,
-  }) {
-    if (source.length < 2) {
-      return source;
-    }
-
-    final points = _dedupeMapPoints(source);
-    if (points.length < 2) {
-      return points;
-    }
-
-    final result = <_MapPoint>[points.first];
-    var carry = 0.0;
-
-    for (var i = 1; i < points.length; i++) {
-      final prev = points[i - 1];
-      final next = points[i];
-      final segmentDistance = _distanceMeters(prev, next);
-      if (segmentDistance <= 0) {
-        continue;
-      }
-
-      var remaining = segmentDistance;
-      var travelled = 0.0;
-      var step = stepMeters - carry;
-
-      while (remaining >= step) {
-        travelled += step;
-        final t = travelled / segmentDistance;
-        result.add(_lerpMapPoint(prev, next, t));
-        remaining -= step;
-        step = stepMeters.toDouble();
-      }
-
-      carry = remaining;
-    }
-
-    final last = points.last;
-    final tail = result.isNotEmpty ? result.last : null;
-    if (tail == null ||
-        (tail.lat - last.lat).abs() > 0.0000001 ||
-        (tail.lng - last.lng).abs() > 0.0000001) {
-      result.add(last);
-    }
-
-    return _dedupeMapPoints(result);
-  }
-
-  _MapPoint _lerpMapPoint(_MapPoint a, _MapPoint b, double t) {
-    return _MapPoint(
-      lat: a.lat + (b.lat - a.lat) * t,
-      lng: a.lng + (b.lng - a.lng) * t,
-    );
-  }
-
   Future<void> _loadWalkingGeoJson() async {
     if (_walkingGeoJsonRequested || _walkingGeoJson != null) {
       return;
@@ -936,13 +356,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
       }
       _walkingGeoJson = geoJson;
       _syncRouteMap();
-      if (_routeDetail != null && _routeDetail!.segments.isNotEmpty) {
-        _buildSegmentMeterPath(0, _routeDetail!.segments.first, force: true);
-        final current = _currentPosition;
-        if (current != null) {
-          _handlePositionUpdate(current);
-        }
-      }
     } catch (_) {
       _walkingGeoJsonRequested = false;
     }
@@ -991,11 +404,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
         final points = _extractMapPointsFromWalkingGeoJson(geoJson);
         if (points.isNotEmpty) {
           _walkingSegmentPaths[segmentKey] = points;
-          _buildSegmentMeterPath(i, segment, force: true);
-          final current = _currentPosition;
-          if (current != null) {
-            _handlePositionUpdate(current);
-          }
           _syncRouteMap();
         }
       } catch (_) {}
@@ -1045,11 +453,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
         final points = _extractMapPointsFromWalkingGeoJson(geoJson);
         if (points.isNotEmpty) {
           _busSegmentFallbackPaths[segmentKey] = points;
-          _buildSegmentMeterPath(i, segment, force: true);
-          final current = _currentPosition;
-          if (current != null) {
-            _handlePositionUpdate(current);
-          }
           _syncRouteMap();
         }
       } catch (_) {}
@@ -1521,13 +924,17 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     _isRealtimeRefreshing = true;
 
     try {
-    for (var index = 0; index < detail.segments.length; index++) {
-      final segment = detail.segments[index];
-      if (segment.trafficType != 1 && segment.trafficType != 2) {
-        continue;
+      final futures = <Future<void>>[];
+      for (var index = 0; index < detail.segments.length; index++) {
+        final segment = detail.segments[index];
+        if (segment.trafficType != 1 && segment.trafficType != 2) {
+          continue;
+        }
+        futures.add(_loadRealtimeForSegment(index, segment));
       }
-      await _loadRealtimeForSegment(index, segment);
-    }
+      if (futures.isNotEmpty) {
+        await Future.wait(futures);
+      }
     } finally {
       _isRealtimeRefreshing = false;
     }
@@ -1543,26 +950,26 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     });
   }
 
-  List<String> _buildBusStationIdCandidates(RouteSegmentDetail segment) {
-    final candidates = <String>[];
+  List<MapEntry<String, String?>> _buildBusStationCandidates(
+    RouteSegmentDetail segment,
+  ) {
+    final candidates = <MapEntry<String, String?>>[];
     final seen = <String>{};
 
-    void addId(int? stationId) {
+    void addCandidate(int? stationId, String? localStationId) {
       if (stationId == null) {
         return;
       }
-      final value = stationId.toString();
-      if (value.isEmpty || !seen.add(value)) {
+      final stationValue = stationId.toString().trim();
+      if (stationValue.isEmpty) {
         return;
       }
-      candidates.add(value);
-    }
-
-    addId(segment.stationId);
-
-    // 우선순위 1: API가 준 대표 정류장 ID 하나면 대부분 충분하다.
-    if (candidates.isNotEmpty) {
-      return candidates;
+      final localValue = localStationId?.trim();
+      final dedupeKey = '$stationValue|${localValue ?? ''}';
+      if (!seen.add(dedupeKey)) {
+        return;
+      }
+      candidates.add(MapEntry(stationValue, localValue));
     }
 
     final normalizedStart = RouteRealtimeAdapter.normalizeStationName(
@@ -1570,23 +977,17 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     );
 
     for (final station in segment.stations) {
-      if (RouteRealtimeAdapter.normalizeStationName(station.name) ==
+      if (RouteRealtimeAdapter.normalizeStationName(station.name) !=
           normalizedStart) {
-        addId(station.stationId);
+        continue;
       }
+      addCandidate(station.stationId, station.localStationId);
     }
 
-    // 우선순위 2: 출발 정류장 매칭 ID를 찾았으면 추가 후보 확장을 멈춘다.
-    if (candidates.isNotEmpty) {
-      return candidates;
-    }
+    addCandidate(segment.stationId, segment.localStationId);
 
-    // 우선순위 3: 예외 상황에서만 첫 번째 유효 정류장 1개만 fallback 사용.
     for (final station in segment.stations) {
-      addId(station.stationId);
-      if (candidates.isNotEmpty) {
-        break;
-      }
+      addCandidate(station.stationId, station.localStationId);
     }
 
     return candidates;
@@ -1595,15 +996,17 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   Future<RealtimePanelData> _resolveBusRealtimeData(
     RouteSegmentDetail segment,
   ) async {
-    final stationIdCandidates = _buildBusStationIdCandidates(segment);
+    final stationCandidates = _buildBusStationCandidates(segment);
+    final fallbackLocalStationId = _resolveLocalStationId(segment);
+    final localRouteId = _resolveLocalRouteId(segment);
 
     if (kDebugMode) {
       debugPrint(
-        '[BUS-RT] start lane=${segment.laneName} busId=${segment.busId} stationIds=${stationIdCandidates.join('|')}',
+        '[BUS-RT] start lane=${segment.laneName} busId=${segment.busId} localRouteId=${localRouteId ?? '-'} localStationId=${fallbackLocalStationId ?? '-'} stationPairs=${stationCandidates.map((entry) => '${entry.key}:${entry.value ?? '-'}').join('|')}',
       );
     }
 
-    if (stationIdCandidates.isEmpty) {
+    if (stationCandidates.isEmpty) {
       if (kDebugMode) {
         debugPrint(
           '[BUS-RT] skip lane=${segment.laneName} reason=missing_station_id',
@@ -1612,9 +1015,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
       return const RealtimePanelData.empty();
     }
 
-    for (final stationId in stationIdCandidates) {
+    for (final candidate in stationCandidates) {
+      final stationId = candidate.key;
+      final localStationId = candidate.value ?? fallbackLocalStationId;
       final arrivals = await _routeApiService.searchBusArrival(
         stationId: stationId,
+        localStationId: localStationId,
+        localRouteId: localRouteId,
       );
 
       final panel = RouteRealtimeAdapter.buildBus(
@@ -1628,7 +1035,15 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
             : const <String, dynamic>{};
         final routeNames = arrivals
             .take(8)
-            .map((e) => (e['routeNm'] ?? e['routeNo'] ?? '').toString())
+          .map(
+            (e) =>
+              (e['routeNm'] ??
+                  e['routeName'] ??
+                  e['route_name'] ??
+                  e['routeNo'] ??
+                  '')
+                .toString(),
+          )
             .where((e) => e.isNotEmpty)
             .join('|');
         debugPrint(
@@ -1642,6 +1057,45 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     }
 
     return const RealtimePanelData.empty();
+  }
+
+  String? _resolveLocalStationId(RouteSegmentDetail segment) {
+    final fromSegment = segment.localStationId?.trim();
+    if (fromSegment != null && fromSegment.isNotEmpty) {
+      return fromSegment;
+    }
+
+    final normalizedStart = RouteRealtimeAdapter.normalizeStationName(
+      segment.startName,
+    );
+
+    for (final station in segment.stations) {
+      if (RouteRealtimeAdapter.normalizeStationName(station.name) !=
+          normalizedStart) {
+        continue;
+      }
+      final candidate = station.localStationId?.trim();
+      if (candidate != null && candidate.isNotEmpty) {
+        return candidate;
+      }
+    }
+
+    for (final station in segment.stations) {
+      final candidate = station.localStationId?.trim();
+      if (candidate != null && candidate.isNotEmpty) {
+        return candidate;
+      }
+    }
+
+    return null;
+  }
+
+  String? _resolveLocalRouteId(RouteSegmentDetail segment) {
+    final candidate = segment.busLocalId?.trim();
+    if (candidate == null || candidate.isEmpty) {
+      return null;
+    }
+    return candidate;
   }
 
   Future<void> _loadRealtimeForSegment(
@@ -1813,10 +1267,24 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                         delegate: SliverChildListDelegate([
                           if (selectedRoute != null)
                             _buildSummaryCard(selectedRoute, _routeDetail),
-                          if (_isLoading)
-                            const Padding(
-                              padding: EdgeInsets.only(top: 40),
-                              child: Center(child: CircularProgressIndicator()),
+                          if (_isLoading || _isInitialRealtimeLoading)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 40),
+                              child: Center(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const CircularProgressIndicator(),
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      _isLoading
+                                          ? '경로를 불러오는 중입니다.'
+                                          : '실시간 정보를 불러오는 중입니다.',
+                                      style: AppTextStyles.muted13,
+                                    ),
+                                  ],
+                                ),
+                              ),
                             )
                           else if (_errorMessage != null)
                             Padding(
@@ -1861,35 +1329,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                           final routeManager = RouteManager.instance;
                           final destination = args.destination;
 
-                          final detail = _routeDetail ??
-                              (_isWalkingOnlyRoute(args.selectedRoute)
-                                  ? _buildWalkingOnlyDetail(args.selectedRoute)
-                                  : null);
-
-                          if (detail != null) {
-                            final steps = RouteManager.buildStepsFromDetail(
-                              detail: detail,
-                              start: args.start,
-                              destination: destination,
-                            );
-
-                            if (steps.isNotEmpty) {
-                              final startIndex =
-                                  _resolveArStartIndex(steps, _destinationStop);
-                              routeManager.startRoute(
-                                steps,
-                                startIndex: startIndex,
-                                replace: false,
-                              );
-                              return;
-                            }
-                          }
-
+                          // Step 기반 내비게이션 활성화(최소 경로: 도보 AR → 도착 화면).
+                          // 목적지 좌표가 없는 경우에는 기존 방식(단일 화면)으로 fallback.
                           final lat = destination.lat;
                           final lng = destination.lng;
                           if (lat != null && lng != null) {
                             routeManager.startRoute([
-                              RouteStep(
+                               RouteStep(
                                 type: TransportType.WALK,
                                 stepType: StepType.AR_OUTDOOR,
                                 title: destination.name,
@@ -2614,48 +2060,4 @@ class _MapLineSegment {
   final int trafficType;
   final String color;
   final List<_MapPoint> points;
-}
-
-class _SegmentMeterPath {
-  const _SegmentMeterPath({required this.stepMeters, required this.points});
-
-  final int stepMeters;
-  final List<_MapPoint> points;
-
-  int get totalMeters =>
-      points.isEmpty ? 0 : (points.length - 1) * stepMeters;
-}
-
-class _SegmentMatch {
-  const _SegmentMatch({
-    required this.segmentIndex,
-    required this.nextSegmentIndex,
-    required this.progressMeters,
-    required this.distanceMeters,
-    required this.isWalking,
-    required this.nextIsWalking,
-  });
-
-  final int segmentIndex;
-  final int nextSegmentIndex;
-  final int progressMeters;
-  final double distanceMeters;
-  final bool isWalking;
-  final bool nextIsWalking;
-}
-
-class _StopTarget {
-  const _StopTarget({
-    required this.name,
-    required this.position,
-    required this.segmentIndex,
-    required this.trafficType,
-    this.stationId,
-  });
-
-  final String name;
-  final LatLng position;
-  final int segmentIndex;
-  final int trafficType;
-  final int? stationId;
 }
