@@ -217,26 +217,22 @@ impl OdsayService {
                     if let Some(map_obj) = sp["mapObject"].as_str() {
                         Some(map_obj.to_string())
                     } else {
-                        // 없으면 직접 조합 (좌표는 정수여야 함)
+                        // 없으면 ID 기반 기초 조합 (좌표 제외)
                         let lane_id  = sp["lane"][0]["subwayCode"].as_i64().unwrap_or(0);
                         let start_id = sp["startID"].as_i64().unwrap_or(0);
                         let end_id   = sp["endID"].as_i64().unwrap_or(0);
-                        let start_x  = sp["startX"].as_f64().unwrap_or(0.0) as i64;
-                        let start_y  = sp["startY"].as_f64().unwrap_or(0.0) as i64;
-                        Some(format!("{}:{}@{}:{}:{}:{}", start_x, start_y, traffic_type, lane_id, start_id, end_id))
+                        Some(format!("{}:{}@{}:{}:{}:{}", start_id, end_id, traffic_type, lane_id, start_id, end_id))
                     }
                 }
                 2 => {
                     if let Some(map_obj) = sp["mapObject"].as_str() {
                         Some(map_obj.to_string())
                     } else {
-                        // 없으면 직접 조합 (좌표는 정수여야 함)
+                        // 없으면 ID 기반 기초 조합 (좌표 제외)
                         let lane_id  = sp["lane"][0]["busID"].as_i64().unwrap_or(0);
                         let start_id = sp["startID"].as_i64().unwrap_or(0);
                         let end_id   = sp["endID"].as_i64().unwrap_or(0);
-                        let start_x  = sp["startX"].as_f64().unwrap_or(0.0) as i64;
-                        let start_y  = sp["startY"].as_f64().unwrap_or(0.0) as i64;
-                        Some(format!("{}:{}@{}:{}:{}:{}", start_x, start_y, traffic_type, lane_id, start_id, end_id))
+                        Some(format!("{}:{}@{}:{}:{}:{}", start_id, end_id, traffic_type, lane_id, start_id, end_id))
                     }
                 }
                 _ => None,
@@ -347,27 +343,25 @@ impl OdsayService {
 
     }
 
+    pub async fn get_lane_graphic(
+        &self,
+        map_object: &str,
+    ) -> Result<serde_json::Value, reqwest::Error> {
+
         let converted = map_object.to_string();
+
+        println!("[loadLane] 원본: {} → 변환: {}", map_object, converted);
 
         let encoded_key = encode(&self.api_key).to_string();
         let encoded_map = encode(&converted).to_string();
-        
-        // loadLaneArray를 사용하고 lang=0 (한국어)을 고정합니다.
         let url = format!(
-            "https://api.odsay.com/v1/api/loadLaneArray?mapObject={}&apiKey={}&lang=0",
+            "https://api.odsay.com/v1/api/loadLane?mapObject={}&apiKey={}",
             encoded_map, encoded_key
         );
 
-        let response = self.client.get(&url).send().await?;
-        let text = response.text().await?;
-        
-        if cfg!(debug_assertions) {
-            println!("[loadLaneArray] URL: {}", url);
-            println!("[loadLaneArray] Response: {}", text);
-        }
-
+        let text = self.client.get(&url).send().await?.text().await?;
         let json: serde_json::Value = serde_json::from_str(&text)
-            .unwrap_or(serde_json::json!({"error": "파싱 실패", "raw": text}));
+            .unwrap_or(serde_json::json!({"error": "파싱 실패"}));
 
         Ok(json)
     }

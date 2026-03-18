@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:async';
-import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -20,8 +19,9 @@ import '../home/map/kakao_map_html.dart';
 import 'models/route_api_models.dart';
 import 'services/route_api_service.dart';
 import 'services/route_realtime_adapter.dart';
+import 'services/route_mapping_adapter.dart';
+import 'services/route_mapping_loader.dart';
 import 'utils/route_colors.dart';
-import 'utils/transit_labels.dart';
 
 class RouteDetailScreen extends StatefulWidget {
   const RouteDetailScreen({super.key, this.arguments});
@@ -35,13 +35,11 @@ class RouteDetailScreen extends StatefulWidget {
 class _RouteDetailScreenState extends State<RouteDetailScreen> {
   final RouteApiService _routeApiService = RouteApiService();
   final bool _supportsKakaoMap = !kIsWeb;
-  static const Duration _initialRealtimeLoadTimeout = Duration(seconds: 4);
 
   // 상세 응답/에러/로딩 상태
   RouteDetailResponse? _routeDetail;
   String? _errorMessage;
   bool _isLoading = true;
-  bool _isInitialRealtimeLoading = false;
 
   // 카카오 맵(WebView) 상태
   bool _isRouteMapReady = false;
@@ -50,26 +48,20 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
 
   // 실시간 정보 폴링 상태
   Timer? _realtimePollingTimer;
+  bool _isInitialRealtimeLoading = false;
   bool _isRealtimeRefreshing = false;
-  bool _walkingGeoJsonRequested = false;
-  Map<String, dynamic>? _walkingGeoJson;
-  final Map<String, List<_MapPoint>> _walkingSegmentPaths = <String, List<_MapPoint>>{};
-  final Set<String> _walkingSegmentRequests = <String>{};
-  final Map<String, List<_MapPoint>> _laneGraphicPaths = <String, List<_MapPoint>>{};
-  final Set<String> _laneGraphicRequests = <String>{};
-  final Set<String> _laneGraphicFailures = <String>{};
-  final Map<String, List<_MapPoint>> _busSegmentFallbackPaths = <String, List<_MapPoint>>{};
-  final Set<String> _busSegmentFallbackRequests = <String>{};
+  final Map<int, List<MapPoint>> _segmentMapPaths = <int, List<MapPoint>>{};
+  final Set<int> _segmentMappingRequests = <int>{};
   static const List<String> _walkingStrokePalette = <String>[
     '#6B788A',
     '#7E8DA1',
-    '#8A97A8',
     '#5F6E82',
   ];
 
   final Set<int> _expandedSegments = <int>{};
   final Set<int> _loadingRealtimeSegments = <int>{};
   final Map<int, RealtimePanelData> _realtimePanels = <int, RealtimePanelData>{};
+  static const Duration _initialRealtimeLoadTimeout = Duration(seconds: 8);
 
   RouteDetailArguments? get _args => widget.arguments;
 
@@ -175,7 +167,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
         _routeDetail = walkingDetail;
         _isLoading = false;
       });
-      _loadWalkingGeoJson();
       _syncRouteMap();
       return;
     }
@@ -197,25 +188,23 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
         _isInitialRealtimeLoading = true;
       });
 
-      _loadWalkingGeoJsonForSegments(detail);
-      _loadLaneGraphicForSegments(detail);
-      _loadBusFallbackGeoJsonForSegments(detail);
-      _syncRouteMap();
+        _loadRouteMappingPaths(detail);
+        _syncRouteMap();
 
-      try {
-        await _loadRealtimeForDetail(
-          detail,
-        ).timeout(_initialRealtimeLoadTimeout);
-      } catch (_) {
-      } finally {
-        if (mounted) {
-          setState(() {
-            _isInitialRealtimeLoading = false;
-          });
+        try {
+          await _loadRealtimeForDetail(
+            detail,
+          ).timeout(_initialRealtimeLoadTimeout);
+        } catch (_) {
+        } finally {
+          if (mounted) {
+            setState(() {
+              _isInitialRealtimeLoading = false;
+            });
+          }
         }
-      }
 
-      _startRealtimePolling(detail);
+        _startRealtimePolling(detail);
     } on RouteApiException catch (error) {
       if (!mounted) {
         return;
@@ -276,17 +265,17 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
 
     final args = _args;
     if (args != null && _isWalkingOnlyRoute(args.selectedRoute)) {
-      if (_walkingGeoJson != null) {
+      if (_routeDetail != null && _routeDetail!.segments.isNotEmpty) {
         try {
-          final encodedGeoJson = jsonEncode(_walkingGeoJson);
+          final encodedGeoJson = jsonEncode(
+            RouteMappingAdapter.extractGeoJsonFromSegments(_routeDetail!.segments),
+          );
           await _routeMapController!.runJavaScript(
             'window.__drawWalkingGeoJson($encodedGeoJson);',
           );
           return;
         } catch (_) {
         }
-      } else {
-        _loadWalkingGeoJson();
       }
     }
 
@@ -331,425 +320,46 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     } catch (_) {}
   }
 
-  Future<void> _loadWalkingGeoJson() async {
-    if (_walkingGeoJsonRequested || _walkingGeoJson != null) {
-      return;
-    }
-
-    final args = _args;
-    if (args == null) {
-      return;
-    }
-
-    if (!args.start.hasCoordinates || !args.destination.hasCoordinates) {
-      return;
-    }
-
-    _walkingGeoJsonRequested = true;
-    try {
-      final geoJson = await _routeApiService.searchWalkingRoute(
-        start: args.start,
-        destination: args.destination,
-      );
-      if (!mounted) {
-        return;
-      }
-      _walkingGeoJson = geoJson;
-      _syncRouteMap();
-    } catch (_) {
-      _walkingGeoJsonRequested = false;
-    }
-  }
-
-  Future<void> _loadWalkingGeoJsonForSegments(RouteDetailResponse detail) async {
-    final args = _args;
-    if (args == null) {
-      return;
-    }
+  Future<void> _loadRouteMappingPaths(RouteDetailResponse detail) async {
+    final loader = RouteMappingLoader(api: _routeApiService);
 
     for (var i = 0; i < detail.segments.length; i++) {
-      final segment = detail.segments[i];
-      if (segment.trafficType != 3) {
-        continue;
-      }
+        if (_segmentMapPaths.containsKey(i) || _segmentMappingRequests.contains(i)) continue;
 
-      final endpoints = _resolveSegmentEndpoints(detail, i);
-      if (endpoints == null) {
-        continue;
-      }
-
-      final startLat = endpoints.$1;
-      final startLng = endpoints.$2;
-      final endLat = endpoints.$3;
-      final endLng = endpoints.$4;
-
-      final segmentKey = _walkingSegmentKey(startLat, startLng, endLat, endLng);
-      if (_walkingSegmentPaths.containsKey(segmentKey) ||
-          _walkingSegmentRequests.contains(segmentKey)) {
-        continue;
-      }
-
-      _walkingSegmentRequests.add(segmentKey);
-
-      try {
-        final geoJson = await _routeApiService.searchWalkingRoute(
-          start: RouteLocation(name: '도보 시작', lat: startLat, lng: startLng),
-          destination: RouteLocation(name: '도보 종료', lat: endLat, lng: endLng),
-        );
-
-        if (!mounted) {
-          return;
-        }
-
-        final points = _extractMapPointsFromWalkingGeoJson(geoJson);
-        if (points.isNotEmpty) {
-          _walkingSegmentPaths[segmentKey] = points;
-          _syncRouteMap();
-        }
-      } catch (_) {}
-    }
-  }
-
-  Future<void> _loadBusFallbackGeoJsonForSegments(RouteDetailResponse detail) async {
-    for (var i = 0; i < detail.segments.length; i++) {
-      final segment = detail.segments[i];
-      if (segment.trafficType != 2) {
-        continue;
-      }
-
-      if (!_needsBusPathFallback(segment)) {
-        continue;
-      }
-
-      final endpoints = _resolveSegmentEndpoints(detail, i);
-      if (endpoints == null) {
-        continue;
-      }
-
-      final segmentKey = _walkingSegmentKey(
-        endpoints.$1,
-        endpoints.$2,
-        endpoints.$3,
-        endpoints.$4,
-      );
-
-      if (_busSegmentFallbackPaths.containsKey(segmentKey) ||
-          _busSegmentFallbackRequests.contains(segmentKey)) {
-        continue;
-      }
-
-      _busSegmentFallbackRequests.add(segmentKey);
-
-      try {
-        final geoJson = await _routeApiService.searchWalkingRoute(
-          start: RouteLocation(name: '버스 시작', lat: endpoints.$1, lng: endpoints.$2),
-          destination: RouteLocation(name: '버스 종료', lat: endpoints.$3, lng: endpoints.$4),
-        );
-
-        if (!mounted) {
-          return;
-        }
-
-        final points = _extractMapPointsFromWalkingGeoJson(geoJson);
-        if (points.isNotEmpty) {
-          _busSegmentFallbackPaths[segmentKey] = points;
-          _syncRouteMap();
-        }
-      } catch (_) {}
-    }
-  }
-
-  Future<void> _loadLaneGraphicForSegments(RouteDetailResponse detail) async {
-    for (var i = 0; i < detail.segments.length; i++) {
-      final segment = detail.segments[i];
-      if (segment.trafficType != 1 && segment.trafficType != 2) {
-        continue;
-      }
-
-      final mapObject = segment.mapObject?.trim();
-      if (mapObject == null || mapObject.isEmpty) {
-        continue;
-      }
-
-      if (_laneGraphicPaths.containsKey(mapObject) ||
-          _laneGraphicRequests.contains(mapObject)) {
-        continue;
-      }
-
-      _laneGraphicRequests.add(mapObject);
-
-      try {
-        final laneGraphic = await _routeApiService.searchLaneGraphic(
-          mapObject: mapObject,
-        );
-
-        if (!mounted) {
-          return;
-        }
-
-        final points = _extractMapPointsFromLaneGraphic(laneGraphic);
-        if (points.isNotEmpty) {
-          _laneGraphicPaths[mapObject] = points;
-        } else {
-          _laneGraphicFailures.add(mapObject);
-        }
-        _syncRouteMap();
-      } catch (_) {
-        _laneGraphicFailures.add(mapObject);
-        if (mounted) {
-          _syncRouteMap();
-        }
-      }
-    }
-  }
-
-  bool _needsBusPathFallback(RouteSegmentDetail segment) {
-    if (segment.trafficType != 2) {
-      return false;
-    }
-
-    final points = _segmentPointsFromDetailSegment(segment);
-    if (points.length <= 2) {
-      return true;
-    }
-
-    if (segment.stations.isEmpty && segment.distance >= 2500) {
-      return true;
-    }
-
-    return false;
-  }
-
-  (double, double, double, double)? _resolveSegmentEndpoints(
-    RouteDetailResponse detail,
-    int index,
-  ) {
-    final args = _args;
-    final segment = detail.segments[index];
-
-    double? startLat = segment.startY;
-    double? startLng = segment.startX;
-    double? endLat = segment.endY;
-    double? endLng = segment.endX;
-
-    if ((startLat == null || startLng == null) && index > 0) {
-      final prev = detail.segments[index - 1];
-      startLat = prev.endY ?? startLat;
-      startLng = prev.endX ?? startLng;
-    }
-
-    if ((endLat == null || endLng == null) && index + 1 < detail.segments.length) {
-      final next = detail.segments[index + 1];
-      endLat = next.startY ?? endLat;
-      endLng = next.startX ?? endLng;
-    }
-
-    if ((startLat == null || startLng == null) && index == 0 && args?.start.hasCoordinates == true) {
-      startLat = args!.start.lat;
-      startLng = args.start.lng;
-    }
-
-    if ((endLat == null || endLng == null) && index == detail.segments.length - 1 && args?.destination.hasCoordinates == true) {
-      endLat = args!.destination.lat;
-      endLng = args.destination.lng;
-    }
-
-    if (startLat == null || startLng == null || endLat == null || endLng == null) {
-      return null;
-    }
-
-    return (startLat, startLng, endLat, endLng);
-  }
-
-  String _walkingSegmentKey(double sy, double sx, double ey, double ex) {
-    return '${sy.toStringAsFixed(6)},${sx.toStringAsFixed(6)}:${ey.toStringAsFixed(6)},${ex.toStringAsFixed(6)}';
-  }
-
-  List<_MapPoint> _extractMapPointsFromWalkingGeoJson(Map<String, dynamic> geoJson) {
-    final features = geoJson['features'];
-    if (features is! List) {
-      return const [];
-    }
-
-    final result = <_MapPoint>[];
-    for (final feature in features) {
-      if (feature is! Map) {
-        continue;
-      }
-      final geometry = feature['geometry'];
-      if (geometry is! Map) {
-        continue;
-      }
-
-      final geometryType = geometry['type'];
-      final coordinates = geometry['coordinates'];
-
-      if (geometryType == 'LineString' && coordinates is List) {
-        for (final coord in coordinates) {
-          final point = _toMapPointFromCoord(coord);
-          if (point != null) {
-            result.add(point);
-          }
-        }
-      }
-
-      if (geometryType == 'MultiLineString' && coordinates is List) {
-        for (final line in coordinates) {
-          if (line is! List) {
-            continue;
-          }
-          for (final coord in line) {
-            final point = _toMapPointFromCoord(coord);
-            if (point != null) {
-              result.add(point);
+        _segmentMappingRequests.add(i);
+        try {
+            final points = await loader.loadSegmentPoints(
+                detail, 
+                i, 
+                startLocation: _args?.start, 
+                destLocation: _args?.destination
+            );
+            if (!mounted) return;
+            if (points.isNotEmpty) {
+                _segmentMapPaths[i] = points;
+                _syncRouteMap();
             }
-          }
-        }
-      }
+        } catch (_) {}
     }
-
-    return _dedupeMapPoints(result);
   }
 
-  List<_MapPoint> _extractMapPointsFromLaneGraphic(Map<String, dynamic> laneGraphic) {
-    final result = <_MapPoint>[];
-    final laneRoot = laneGraphic['result'];
-    if (laneRoot is! Map) {
-      return const [];
-    }
-
-    final lanes = _asMapList(laneRoot['lane']);
-    if (lanes.isEmpty) {
-      return const [];
-    }
-
-    for (final lane in lanes) {
-      final sections = _asMapList(lane['section']);
-      if (sections.isEmpty) {
-        continue;
-      }
-
-      for (final section in sections) {
-        final graphPos = _asMapList(section['graphPos']);
-        if (graphPos.isEmpty) {
-          continue;
-        }
-
-        for (final pos in graphPos) {
-          final lng = _toDouble(pos['x'] ?? pos['lng'] ?? pos['lon']);
-          final lat = _toDouble(pos['y'] ?? pos['lat']);
-          if (lat == null || lng == null) {
-            continue;
-          }
-          result.add(_MapPoint(lat: lat, lng: lng));
-        }
-      }
-    }
-
-    return _dedupeMapPoints(result);
-  }
-
-  List<Map<String, dynamic>> _asMapList(dynamic value) {
-    if (value is List) {
-      return value
-          .whereType<Map>()
-          .map((item) => item.cast<String, dynamic>())
-          .toList();
-    }
-    if (value is Map) {
-      return value.values
-          .whereType<Map>()
-          .map((item) => item.cast<String, dynamic>())
-          .toList();
-    }
-    return const [];
-  }
-
-  _MapPoint? _toMapPointFromCoord(dynamic coord) {
-    if (coord is! List || coord.length < 2) {
-      return null;
-    }
-    final lng = _toDouble(coord[0]);
-    final lat = _toDouble(coord[1]);
-    if (lat == null || lng == null) {
-      return null;
-    }
-    return _MapPoint(lat: lat, lng: lng);
-  }
-
-  double? _toDouble(dynamic value) {
-    if (value is num) {
-      return value.toDouble();
-    }
-    if (value is String) {
-      return double.tryParse(value);
-    }
-    return null;
-  }
 
   List<_MapLineSegment> _buildSegmentedMapPaths() {
     final detail = _routeDetail;
-    if (detail == null) {
-      return const [];
-    }
+    if (detail == null) return const [];
 
     final result = <_MapLineSegment>[];
     var walkingSegmentIndex = 0;
 
     for (var i = 0; i < detail.segments.length; i++) {
       final segment = detail.segments[i];
-      List<_MapPoint> points = const [];
+      final points = _segmentMapPaths[i] ?? RouteMappingAdapter.extractFromSegmentNodes(segment);
 
-      final mapObject = segment.mapObject?.trim();
-      final hasLaneMapObject = mapObject != null && mapObject.isNotEmpty;
-      if ((segment.trafficType == 1 || segment.trafficType == 2) &&
-          hasLaneMapObject) {
-        points = _laneGraphicPaths[mapObject] ?? const [];
-      }
-
-      final shouldUseBusFallback =
-          segment.trafficType == 2 &&
-          points.isEmpty &&
-          _needsBusPathFallback(segment);
-
-      if (segment.trafficType == 3 || shouldUseBusFallback) {
-        final endpoints = _resolveSegmentEndpoints(detail, i);
-        if (endpoints != null) {
-          final segmentKey = _walkingSegmentKey(
-            endpoints.$1,
-            endpoints.$2,
-            endpoints.$3,
-            endpoints.$4,
-          );
-          if (segment.trafficType == 3) {
-            points = _walkingSegmentPaths[segmentKey] ?? const [];
-          } else {
-            points = _busSegmentFallbackPaths[segmentKey] ?? const [];
-          }
-        }
-      }
-
-      if (points.isEmpty) {
-        // lane graphic이 아직 로드되지 않았거나 실패한 경우에는 임시 폴백으로 끊김을 막는다.
-        if ((segment.trafficType == 1 || segment.trafficType == 2) &&
-            hasLaneMapObject &&
-            !_laneGraphicFailures.contains(mapObject)) {
-          points = _segmentPointsFromDetailSegment(segment);
-        }
-        if (shouldUseBusFallback) {
-          // 보정 경로가 없는 장거리 버스 구간은 오답 직선을 그리지 않는다.
-          continue;
-        }
-        points = _segmentPointsFromDetailSegment(segment);
-      }
-
-      points = _dedupeMapPoints(points);
-      if (points.isEmpty) {
-        continue;
-      }
+      if (points.isEmpty) continue;
 
       final walkPaletteIndex = segment.trafficType == 3 ? walkingSegmentIndex++ : -1;
       final segmentColor = _segmentStrokeColor(segment.trafficType, walkPaletteIndex);
+      
       final splitPaths = _splitSegmentPointsByGap(
         points,
         trafficType: segment.trafficType,
@@ -761,7 +371,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
           _MapLineSegment(
             trafficType: segment.trafficType,
             color: segmentColor,
-            points: split,
+            points: split.map((p) => _MapPoint(lat: p.lat, lng: p.lng)).toList(),
           ),
         );
       }
@@ -770,49 +380,19 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     return result;
   }
 
-  List<_MapPoint> _segmentPointsFromDetailSegment(RouteSegmentDetail segment) {
-    final points = <_MapPoint>[];
 
-    bool isValidCoord(double lat, double lng) {
-      // 국내 대중교통 경로 기준으로 비정상 좌표를 필터링한다.
-      return lat >= 33.0 && lat <= 39.5 && lng >= 124.0 && lng <= 132.5;
-    }
-
-    void addPoint(double lat, double lng) {
-      if (isValidCoord(lat, lng)) {
-        points.add(_MapPoint(lat: lat, lng: lng));
-      }
-    }
-
-    if (segment.startY != null && segment.startX != null) {
-      addPoint(segment.startY!, segment.startX!);
-    }
-
-    final orderedStations = [...segment.stations]
-      ..sort((a, b) => a.index.compareTo(b.index));
-    for (final station in orderedStations) {
-      addPoint(station.y, station.x);
-    }
-
-    if (segment.endY != null && segment.endX != null) {
-      addPoint(segment.endY!, segment.endX!);
-    }
-
-    return points;
-  }
-
-  List<List<_MapPoint>> _splitSegmentPointsByGap(
-    List<_MapPoint> points, {
+  List<List<MapPoint>> _splitSegmentPointsByGap(
+    List<MapPoint> points, {
     required int trafficType,
     required int segmentDistanceMeters,
   }) {
     if (points.length < 2) {
-      return <List<_MapPoint>>[points];
+      return <List<MapPoint>>[points];
     }
 
     if (trafficType == 3) {
       // 도보는 이미 도로 기반 GeoJSON 경로를 쓰므로 분할하지 않는다.
-      return <List<_MapPoint>>[points];
+      return <List<MapPoint>>[points];
     }
 
     final avgGap = segmentDistanceMeters > 0
@@ -822,17 +402,17 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
         ? (avgGap * 4).clamp(1800, 8000).toDouble()
         : 3000.0;
 
-    final chunks = <List<_MapPoint>>[];
-    var current = <_MapPoint>[points.first];
+    final chunks = <List<MapPoint>>[];
+    var current = <MapPoint>[points.first];
 
     for (var i = 1; i < points.length; i++) {
       final prev = points[i - 1];
       final next = points[i];
-      final gap = _distanceMeters(prev, next);
+      final gap = RouteMappingAdapter.distanceMeters(prev, next);
 
       if (gap > thresholdMeters && current.length >= 2) {
         chunks.add(current);
-        current = <_MapPoint>[next];
+        current = <MapPoint>[next];
       } else {
         current.add(next);
       }
@@ -842,24 +422,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
       chunks.add(current);
     }
 
-    return chunks.isEmpty ? <List<_MapPoint>>[points] : chunks;
+    return chunks.isEmpty ? <List<MapPoint>>[points] : chunks;
   }
-
-  double _distanceMeters(_MapPoint a, _MapPoint b) {
-    const earthRadius = 6371000.0;
-    final lat1 = _degToRad(a.lat);
-    final lat2 = _degToRad(b.lat);
-    final dLat = _degToRad(b.lat - a.lat);
-    final dLng = _degToRad(b.lng - a.lng);
-
-    final h =
-        (sin(dLat / 2) * sin(dLat / 2)) +
-        cos(lat1) * cos(lat2) * (sin(dLng / 2) * sin(dLng / 2));
-    final c = 2 * atan2(sqrt(h), sqrt(1 - h));
-    return earthRadius * c;
-  }
-
-  double _degToRad(double deg) => deg * (pi / 180.0);
 
   String _segmentStrokeColor(int trafficType, int walkIndex) {
     if (trafficType == 3) {
@@ -880,11 +444,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   List<_MapPoint> _buildRouteMapPoints() {
     final points = <_MapPoint>[];
 
-    final segmented = _buildSegmentedMapPaths();
-    if (segmented.isNotEmpty) {
-      for (final segment in segmented) {
-        points.addAll(segment.points);
-      }
+    for (final segmentPoints in _segmentMapPaths.values) {
+      points.addAll(segmentPoints.map((p) => _MapPoint(lat: p.lat, lng: p.lng)));
     }
 
     final start = _args?.start;
@@ -957,37 +518,33 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     final seen = <String>{};
 
     void addCandidate(int? stationId, String? localStationId) {
-      if (stationId == null) {
-        return;
-      }
-      final stationValue = stationId.toString().trim();
-      if (stationValue.isEmpty) {
-        return;
-      }
+      if (stationId == null || stationId == 0) return;
+      final stationValue = stationId.toString();
       final localValue = localStationId?.trim();
       final dedupeKey = '$stationValue|${localValue ?? ''}';
-      if (!seen.add(dedupeKey)) {
-        return;
+      if (seen.add(dedupeKey)) {
+        candidates.add(MapEntry(stationValue, localValue));
       }
-      candidates.add(MapEntry(stationValue, localValue));
     }
 
-    final normalizedStart = RouteRealtimeAdapter.normalizeStationName(
-      segment.startName,
-    );
-
-    for (final station in segment.stations) {
-      if (RouteRealtimeAdapter.normalizeStationName(station.name) !=
-          normalizedStart) {
-        continue;
-      }
-      addCandidate(station.stationId, station.localStationId);
-    }
-
+    // 1. 세그먼트의 시작 정류장 정보가 있다면 최우선
     addCandidate(segment.stationId, segment.localStationId);
 
-    for (final station in segment.stations) {
-      addCandidate(station.stationId, station.localStationId);
+    // 2. stations 리스트에서 시작 정류장 이름과 일치하는 항목 검색 (백엔드 매칭 오류 대비)
+    final startName = RouteRealtimeAdapter.normalizeStationName(segment.startName);
+    if (startName.isNotEmpty) {
+      for (final station in segment.stations) {
+        if (RouteRealtimeAdapter.normalizeStationName(station.name) == startName) {
+          addCandidate(station.stationId, station.localStationId);
+          break; // 가장 먼저 매칭되는 하나만 추가
+        }
+      }
+    }
+
+    // 3. (옵션) 만약 아무 매칭이 없으면 첫 번째 정류장 시도
+    if (candidates.isEmpty && segment.stations.isNotEmpty) {
+      final first = segment.stations.first;
+      addCandidate(first.stationId, first.localStationId);
     }
 
     return candidates;
@@ -1457,7 +1014,29 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     final destinationName = args?.destination.name ?? '도착지';
 
     final segments = _routeDetail != null
-        ? _routeDetail!.segments
+        ? _routeDetail!.segments.asMap().entries.map((entry) {
+            final segment = entry.value;
+
+            // 하차 정류장 ID 추출 (마지막 정류장 기준)
+            String? endLocalStationId;
+            if (segment.stations.isNotEmpty) {
+              endLocalStationId = segment.stations.last.localStationId;
+            }
+
+            return _TimelineSegment(
+              trafficType: segment.trafficType,
+              sectionTime: segment.sectionTime,
+              distance: segment.distance,
+              startName: segment.startName,
+              endName: segment.endName,
+              laneName: segment.laneName,
+              stationId: segment.stationId,
+              localStationId: segment.localStationId,
+              endLocalStationId: endLocalStationId,
+              stations: segment.stations,
+            );
+          }).toList()
+        : (args?.selectedRoute.segments ?? const <RouteSegmentSummary>[])
             .map(
               (segment) => _TimelineSegment(
                 trafficType: segment.trafficType,
@@ -1466,22 +1045,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                 startName: segment.startName,
                 endName: segment.endName,
                 laneName: segment.laneName,
-                stationId: segment.stationId,
               ),
             )
-            .toList()
-        : (args?.selectedRoute.segments ?? const <RouteSegmentSummary>[])
-              .map(
-                (segment) => _TimelineSegment(
-                  trafficType: segment.trafficType,
-                  sectionTime: segment.sectionTime,
-                  distance: segment.distance,
-                  startName: segment.startName,
-                  endName: segment.endName,
-                  laneName: segment.laneName,
-                ),
-              )
-              .toList();
+            .toList();
 
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
@@ -1576,9 +1142,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
 
   Widget _buildSegmentCard(int index, _TimelineSegment segment, {required bool isLast}) {
     final realtime = _realtimePanels[index];
-    final isRealtimeLoading = _loadingRealtimeSegments.contains(index);
     final isExpanded = _expandedSegments.contains(index);
-    final canExpand = realtime != null && realtime.details.isNotEmpty;
     final segmentColor = RouteColors.getColor(segment.trafficType, segment.laneName ?? segment.startName);
 
     return IntrinsicHeight(
@@ -1592,110 +1156,172 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
           const SizedBox(width: 8),
           Expanded(
             child: Container(
-              margin: const EdgeInsets.only(bottom: 14),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: segmentColor.withOpacity(0.16),
-                ),
-              ),
+              margin: const EdgeInsets.only(bottom: 24),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                   Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: segmentColor.withOpacity(0.12),
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                        child: Text(
-                          _segmentTypeLabel(segment),
-                          style: AppTextStyles.body13Bold.copyWith(
-                            color: segmentColor,
-                          ),
-                        ),
-                      ),
-                      const Spacer(),
-                      Text(
-                        '${segment.sectionTime}분',
-                        style: AppTextStyles.body15Bold,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    _segmentTitle(segment),
-                    style: AppTextStyles.body15Bold.copyWith(fontSize: 18),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(_segmentSubtitle(segment), style: AppTextStyles.muted13),
-                  const SizedBox(height: 10),
-                  if (isRealtimeLoading)
-                    Text(
-                      '실시간 정보를 불러오는 중...',
-                      style: AppTextStyles.muted13.copyWith(fontSize: 12),
-                    )
-                  else if (realtime != null && (realtime.headline.isNotEmpty || realtime.message != null))
-                    _buildRealtimeHeadline(realtime)
-                  else
-                    Text(
-                      _fallbackRealtimeText(segment.trafficType),
-                      style: AppTextStyles.muted13.copyWith(fontSize: 12),
+                  // 1. Boarding Stop Info (Only for transit)
+                  if (segment.trafficType == 1 || segment.trafficType == 2) ...[
+                    _buildStopHeader(
+                      name: segment.startName ?? '승차 정류장',
+                      id: segment.localStationId,
+                      type: '승차',
+                      isAlighting: false,
                     ),
-                  if (canExpand) ...[
-                    const SizedBox(height: 8),
-                    InkWell(
-                      onTap: () {
-                        setState(() {
-                          if (isExpanded) {
-                            _expandedSegments.remove(index);
-                          } else {
-                            _expandedSegments.add(index);
-                          }
-                        });
-                      },
-                      borderRadius: BorderRadius.circular(8),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              isExpanded
-                                  ? '상세 접기'
-                                  : '상세 정보 더보기',
-                              style: AppTextStyles.body13Bold.copyWith(
-                                color: AppColors.primaryBlue,
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            Icon(
-                              isExpanded
-                                  ? Icons.keyboard_arrow_up_rounded
-                                  : Icons.keyboard_arrow_down_rounded,
-                              size: 18,
-                              color: AppColors.primaryBlue,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    if (isExpanded) _buildRealtimeDetailPanel(realtime),
+                    const SizedBox(height: 12),
                   ],
-                  const SizedBox(height: 10),
+
+                  // 2. Segment Content Box (Real-time and Details)
+                  if (segment.trafficType != 3) ...[
+                    if (_loadingRealtimeSegments.contains(index))
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8, bottom: 4),
+                        child: Text(
+                          '실시간 정보를 불러오는 중...',
+                          style: AppTextStyles.muted13.copyWith(fontSize: 12),
+                        ),
+                      ),
+                    _buildRealtimeArrivalCard(realtime ?? const RealtimePanelData.empty(), segmentColor),
+                  ] else
+                    _buildWalkingInfo(segment),
+
+                  // 3. Intermediate Stops (Collapsible)
+                  if (segment.trafficType != 3 && segment.stations.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    _buildIntermediateStopsRow(index, segment, isExpanded),
+                    if (isExpanded) _buildIntermediateStopsList(segment.stations, segmentColor),
+                  ],
+
+                  // 4. Alighting Stop Info (Only for transit)
+                  if (segment.trafficType == 1 || segment.trafficType == 2) ...[
+                    const SizedBox(height: 16),
+                    _buildStopHeader(
+                      name: segment.endName ?? '하차 정류장',
+                      id: segment.endLocalStationId,
+                      type: '하차',
+                      isAlighting: true,
+                    ),
+                  ],
+
+                  // 5. Micro Copy (Tip)
+                  const SizedBox(height: 16),
                   _buildMicroCopy(segment),
                 ],
               ),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildStopHeader({
+    required String name,
+    String? id,
+    required String type,
+    required bool isAlighting,
+  }) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '$name $type',
+                style: AppTextStyles.body15Bold.copyWith(fontSize: 18),
+              ),
+              if (id != null && id.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    id,
+                    style: AppTextStyles.muted13.copyWith(fontSize: 14),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (!isAlighting)
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: Colors.black.withOpacity(0.05),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(Icons.location_on_outlined, size: 20, color: Colors.black54),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildWalkingInfo(_TimelineSegment segment) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '도보 ${segment.distance}m · ${segment.sectionTime}분',
+          style: AppTextStyles.muted13.copyWith(fontSize: 15, color: Colors.black87),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildIntermediateStopsRow(int index, _TimelineSegment segment, bool isExpanded) {
+    final stopCount = segment.stations.length;
+    final time = segment.sectionTime;
+
+    return InkWell(
+      onTap: () {
+        setState(() {
+          if (isExpanded) {
+            _expandedSegments.remove(index);
+          } else {
+            _expandedSegments.add(index);
+          }
+        });
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          children: [
+            Text(
+              '$stopCount개 정류장 이동 · ${time}분',
+              style: AppTextStyles.muted13.copyWith(fontSize: 14),
+            ),
+            const SizedBox(width: 4),
+            Icon(
+              isExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+              size: 18,
+              color: Colors.black45,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildIntermediateStopsList(List<RouteStation> stations, Color segmentColor) {
+    return Container(
+      margin: const EdgeInsets.only(top: 8, left: 4),
+      padding: const EdgeInsets.only(left: 12, top: 4, bottom: 4),
+      decoration: BoxDecoration(
+        border: Border(
+          left: BorderSide(color: segmentColor.withOpacity(0.3), width: 2),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: stations.map((station) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              station.name,
+              style: AppTextStyles.muted13.copyWith(color: Colors.black87),
+            ),
+          );
+        }).toList(),
       ),
     );
   }
@@ -1819,28 +1445,81 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     );
   }
 
-  Widget _buildRealtimeDetailPanel(RealtimePanelData? realtime) {
-    if (realtime == null || realtime.details.isEmpty) {
+  Widget _buildRealtimeArrivalCard(RealtimePanelData realtime, Color segmentColor) {
+    if (realtime.headline.isEmpty && realtime.message == null) {
       return const SizedBox.shrink();
     }
 
     return Container(
-      margin: const EdgeInsets.only(top: 8),
-      width: double.infinity,
-      padding: const EdgeInsets.all(12),
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFF),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFE0E8FA)),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.black.withOpacity(0.05)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (final item in realtime.details)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Text(item, style: AppTextStyles.muted13),
+          _buildRealtimeHeadline(realtime),
+          if (realtime.details.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Divider(height: 1, color: Color(0xFFEEEEEE)),
+            const SizedBox(height: 12),
+            ...realtime.details.take(2).map((detail) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: segmentColor.withOpacity(0.5),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        detail,
+                        style: AppTextStyles.muted13.copyWith(
+                          color: Colors.black87,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }).toList(),
+            InkWell(
+              onTap: () {
+                // TODO: Implement "View more bus arrivals" if needed
+              },
+              child: Row(
+                children: [
+                  Text(
+                    '버스 도착정보 더보기',
+                    style: AppTextStyles.muted13.copyWith(
+                      color: AppColors.primaryBlue,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.chevron_right, size: 16, color: AppColors.primaryBlue),
+                ],
+              ),
             ),
+          ],
         ],
       ),
     );
@@ -1950,52 +1629,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     return '$numberText원';
   }
 
-  String _segmentTypeLabel(_TimelineSegment segment) {
-    return TransitLabels.buildModeLabel(
-      segment.trafficType,
-      segment.laneName,
-    );
-  }
-
-  String _segmentTitle(_TimelineSegment segment) {
-    if (segment.trafficType == 3) {
-      return '도보 ${segment.sectionTime}분';
-    }
-
-    final lane = (segment.laneName ?? '').trim();
-    if (lane.isNotEmpty) {
-      return lane;
-    }
-    return segment.trafficType == 1 ? '지하철 이동' : '버스 이동';
-  }
-
-  String _segmentSubtitle(_TimelineSegment segment) {
-    final start = (segment.startName ?? '').trim();
-    final end = (segment.endName ?? '').trim();
-
-    if (segment.trafficType == 3) {
-      if (start.isNotEmpty && end.isNotEmpty) {
-        return '$start -> $end · ${segment.distance}m';
-      }
-      return '${segment.distance}m 이동';
-    }
-
-    if (start.isNotEmpty && end.isNotEmpty) {
-      return '$start 승차 -> $end 하차';
-    }
-    return '${segment.distance}m 이동';
-  }
-
-  String _fallbackRealtimeText(int trafficType) {
-    if (trafficType == 1) {
-      return '실시간 도착 정보 없음';
-    }
-    if (trafficType == 2) {
-      return '버스 도착 정보 없음';
-    }
-    return '도보 구간';
-  }
-
   String _microCopyText(_TimelineSegment segment) {
     if (segment.trafficType == 1) {
       final exitHint = _quickExitHint(segment.endName);
@@ -2032,6 +1665,9 @@ class _TimelineSegment {
     this.endName,
     this.laneName,
     this.stationId,
+    this.localStationId,
+    this.endLocalStationId,
+    this.stations = const [],
   });
 
   final int trafficType;
@@ -2041,6 +1677,9 @@ class _TimelineSegment {
   final String? endName;
   final String? laneName;
   final int? stationId;
+  final String? localStationId;
+  final String? endLocalStationId;
+  final List<RouteStation> stations;
 }
 
 class _MapPoint {

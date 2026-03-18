@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import '../models/route_api_models.dart';
 
 /// 상세 카드에 붙일 실시간 요약 패널 데이터 모델.
@@ -44,13 +45,12 @@ class RouteRealtimeAdapter {
 
     final first = sorted.first;
     final topSeconds = _toInt(first['barvl_dt']);
-    final topMinutes = _secondsToMinutesCeil(topSeconds);
-    final topStops = _estimateSubwayStopsAway(first, topMinutes);
+    final topMinutesCeil = _secondsToMinutesCeil(topSeconds);
+    final topStops = _estimateSubwayStopsAway(first, topMinutesCeil);
     final lineText = _toString(first['train_line_nm']);
-    final formatDirectionText = lineText.isNotEmpty ? ' / $lineText 방면' : '';
-    final headline =
-        '${topMinutes}분 / ${topStops}정거장 전$formatDirectionText'
-            .trim();
+    final formatDirectionText = (lineText.isNotEmpty && !lineText.contains('방면')) 
+        ? ' / $lineText 방면' 
+        : (lineText.isNotEmpty ? ' / $lineText' : '');
 
     String extraInfo = lineText.replaceAll(' - ', ' | ').replaceAll('-', '|');
     if (!extraInfo.contains('방면') && extraInfo.isNotEmpty) {
@@ -58,38 +58,56 @@ class RouteRealtimeAdapter {
     }
 
     String? message;
-    bool isArriving = topMinutes <= 0 || topStops <= 0;
+    final firstArvlMsg = _toString(first['arvl_msg2']);
+    bool isArrivingSoon = firstArvlMsg.contains('당역') || firstArvlMsg.contains('진입') || firstArvlMsg.contains('도착') || (topSeconds <= 0 && topStops <= 0);
     
-    if (isArriving) {
-      final msg = _toString(first['arvl_msg2']);
-      if (msg.contains('곧 도착') || msg.contains('도착')) {
-        message = '곧 도착';
+    if (isArrivingSoon) {
+      if (firstArvlMsg.contains('곧 도착') || firstArvlMsg.contains('도착') || firstArvlMsg.contains('진입') || firstArvlMsg.contains('당역')) {
+        message = firstArvlMsg.isNotEmpty ? firstArvlMsg : '곧 도착';
+        if (message.contains('곧 도착') || message.contains('도착')) message = '곧 도착';
       } else {
-        message = msg.isNotEmpty ? msg : '도착 중';
+        message = firstArvlMsg.isNotEmpty ? firstArvlMsg : '도착 중';
       }
     }
 
     // 상위 3개 도착 정보를 패널 상세 항목으로 구성.
     final details = sorted.take(3).map((item) {
-      final minutes = _secondsToMinutesCeil(_toInt(item['barvl_dt']));
-      final stops = _estimateSubwayStopsAway(item, minutes);
-      final lane = _toString(item['train_line_nm']);
-      final dirText = lane.isNotEmpty ? ' / $lane 방면' : '';
+      final rawDt = _toInt(item['barvl_dt']);
+      final minutes = rawDt > 0 
+          ? _secondsToMinutesCeil(rawDt)
+          : null;
+      final stops = _estimateSubwayStopsAway(item, minutes ?? 0);
+      final displayMinutes = minutes ?? (stops > 0 ? stops * 2 : 0);
       
-      if (minutes <= 0 || stops <= 0) {
+      final lane = _toString(item['train_line_nm']);
+      final dirText = (lane.isNotEmpty && !lane.contains('방면')) 
+          ? ' / $lane 방면' 
+          : (lane.isNotEmpty ? ' / $lane' : '');
+      
+      final msg = _toString(item['arvl_msg2']);
+      final isArrived = msg.contains('당역') || msg.contains('도착') || msg.contains('진입') || (displayMinutes <= 0 && stops <= 0);
+
+      if (isArrived) {
         final stMsg = _toString(item['arvl_msg2']);
         final displayMsg = (stMsg.contains('도착') || stMsg.isNotEmpty) ? stMsg : '도착 중';
         return '$displayMsg$dirText';
       }
-      return '${minutes}분 / ${stops}정거장 전$dirText';
+      return '${displayMinutes}분 / ${stops}정거장 전$dirText';
     }).toList();
 
+    // 헤드라인 재계산 (상세 로직과 맞춤)
+    final topMinutes = topSeconds > 0 ? topMinutesCeil : (topStops > 0 ? topStops * 2 : 0);
+    final isArrivingActual = message != null || (topMinutes <= 0 && topStops <= 0);
+    final finalHeadline = isArrivingActual 
+        ? (message ?? '도착 중') + formatDirectionText
+        : '${topMinutes}분 / ${topStops}정거장 전$formatDirectionText';
+
     return RealtimePanelData(
-      headline: headline,
+      headline: finalHeadline.trim(),
       details: details,
       expandLabel: '지하철 도착 정보 더보기',
-      minutes: isArriving ? null : topMinutes,
-      stops: isArriving ? null : topStops,
+      minutes: isArrivingActual ? null : topMinutes,
+      stops: isArrivingActual ? null : topStops,
       message: message,
       extraInfo: extraInfo,
     );
@@ -214,17 +232,28 @@ class RouteRealtimeAdapter {
     }
 
     // 다양한 백엔드 포맷을 공통 snapshot으로 평탄화한다.
-    final normalized = filteredRecords
-        .expand((raw) => _buildBusSnapshotsFromRecord(raw, fallbackLaneName: laneName))
-        .where((item) => item.remainMinutes > 0 || item.stationsLeft > 0)
-        .toList()
-      ..sort((a, b) => a.remainMinutes.compareTo(b.remainMinutes));
+    final snapshots = <_BusArrivalSnapshot>[];
+    for (final raw in filteredRecords) {
+      final itemSnapshots = _buildBusSnapshotsFromRecord(raw, fallbackLaneName: laneName);
+      for (final s in itemSnapshots) {
+        // '곧 도착'(0,0) 상태를 포함하기 위해 조건을 완화합니다.
+        // 유효한 데이터(시간이나 정거장 정보가 있는 경우)라면 모두 추가합니다.
+        if (s.remainMinutes >= 0 || s.stationsLeft >= 0) {
+          snapshots.add(s);
+        }
+      }
+    }
 
-    if (normalized.isEmpty) {
+    if (snapshots.isEmpty) {
+      if (kDebugMode && filteredRecords.isNotEmpty) {
+        debugPrint('[BUS-RT] records found but items were invalid: ${filteredRecords.first}');
+      }
       return const RealtimePanelData.empty();
     }
 
-    final first = normalized.first;
+    snapshots.sort((a, b) => a.remainMinutes.compareTo(b.remainMinutes));
+
+    final first = snapshots.first;
     final lane = laneName?.trim() ?? '';
     final headRoute = first.routeNo.isNotEmpty ? first.routeNo : lane;
     final headline = headRoute.isNotEmpty
@@ -236,7 +265,7 @@ class RouteRealtimeAdapter {
       message = '곧 도착';
     }
 
-    final details = normalized.take(3).map((item) {
+    final details = snapshots.take(3).map((item) {
       final route = item.routeNo.isNotEmpty ? item.routeNo : (lane.isEmpty ? '버스' : lane);
       return '$route · ${_formatRealtimeStatus(item.stationsLeft, item.remainMinutes)}';
     }).toList();
@@ -531,6 +560,13 @@ class RouteRealtimeAdapter {
   static int _estimateSubwayStopsAway(Map<String, dynamic> source, int minutes) {
     final message = _toString(source['arvl_msg2']);
     final code = _toString(source['arvl_cd']);
+
+    // [N]번째 전역 형식 추출
+    final specialMatch = RegExp(r'\[(\d+)\]번째\s*전역').firstMatch(message);
+    if (specialMatch != null) {
+      return int.tryParse(specialMatch.group(1) ?? '') ?? 0;
+    }
+
     final inlineStops = RegExp(r'(\d+)\s*정거장').firstMatch(message);
     if (inlineStops != null) {
       return int.tryParse(inlineStops.group(1) ?? '') ?? 0;
