@@ -1,16 +1,10 @@
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import '../models/route_api_models.dart';
-
-/// 지도상에 표시할 위경도 점 모델.
-class MapPoint {
-  const MapPoint({required this.lat, required this.lng});
-
-  final double lat;
-  final double lng;
-
-  Map<String, double> toJson() => {'lat': lat, 'lng': lng};
-}
+import '../../ar/models/route_step.dart';
+import '../../ar/models/step_type.dart';
+import '../../ar/models/transport_type.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 /// 경로 매핑 어댑터: 다양한 API 응답에서 좌표 목록을 추출하고 가공한다.
 class RouteMappingAdapter {
@@ -137,6 +131,87 @@ class RouteMappingAdapter {
     addPoint(segment.endY, segment.endX);
 
     return dedupePoints(points);
+  }
+
+  /// RouteSegmentDetail 리스트를 RouteStep 리스트로 변환한다.
+  static List<RouteStep> buildRouteSteps(List<RouteSegmentDetail> segments, {String? destinationName}) {
+    final steps = <RouteStep>[];
+
+    for (var i = 0; i < segments.length; i++) {
+      final segment = segments[i];
+      final isLastSegment = (i == segments.length - 1);
+      final transportType = _mapTrafficToTransport(segment.trafficType);
+      final startPos = LatLng(segment.startY ?? 0, segment.startX ?? 0);
+      final endPos = LatLng(segment.endY ?? 0, segment.endX ?? 0);
+
+      if (segment.trafficType == 3) {
+        // 도보 구간
+        String title = segment.endName ?? '경유지';
+        
+        if (isLastSegment && destinationName != null) {
+          title = destinationName;
+        } else if (i < segments.length - 1) {
+          final nextSeg = segments[i + 1];
+          title = nextSeg.startName ?? segment.endName ?? '경유지';
+        }
+        
+        steps.add(RouteStep(
+          type: TransportType.WALK,
+          stepType: StepType.AR_OUTDOOR,
+          title: title,
+          position: endPos,
+          segment: segment,
+        ));
+      } else {
+        // 대중교통 구간: 탑승 -> 이동 -> 하차
+        steps.add(RouteStep(
+          type: transportType,
+          stepType: StepType.BOARDING,
+          title: segment.startName ?? '탑승지',
+          position: startPos,
+          segment: segment,
+        ));
+        steps.add(RouteStep(
+          type: transportType,
+          stepType: StepType.RIDING,
+          title: '${segment.laneName ?? "대중교통"} 이동',
+          position: endPos, // 하차지 근처
+          segment: segment,
+        ));
+        steps.add(RouteStep(
+          type: transportType,
+          stepType: StepType.ALIGHT,
+          title: segment.endName ?? '하차지',
+          position: endPos,
+          segment: segment,
+        ));
+      }
+    }
+
+    // 마지막 목적지 단계 추가
+    if (steps.isNotEmpty) {
+      final lastStep = steps.last;
+      steps.add(RouteStep(
+        type: TransportType.WALK,
+        stepType: StepType.DESTINATION,
+        title: destinationName ?? lastStep.title,
+        position: lastStep.position,
+        segment: lastStep.segment,
+      ));
+    }
+
+    return steps;
+  }
+
+  static TransportType _mapTrafficToTransport(int trafficType) {
+    switch (trafficType) {
+      case 1:
+        return TransportType.SUBWAY;
+      case 2:
+        return TransportType.BUS;
+      default:
+        return TransportType.WALK;
+    }
   }
 
   /// 좌표 중복 제거

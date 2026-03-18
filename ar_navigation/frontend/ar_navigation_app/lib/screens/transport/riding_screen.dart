@@ -312,28 +312,7 @@ class _RidingScreenState extends State<RidingScreen> {
                   ),
                   const SizedBox(height: 14),
                 ],
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(18),
-                  decoration: AppDecorations.card(radius: 18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text("TIP", style: AppTextStyles.body12Muted),
-                      const SizedBox(height: 8),
-                      Text(
-                        _tips[_tipIndex],
-                        style: AppTextStyles.body13Bold.copyWith(
-                          color: AppColors.iconMuted,
-                          fontWeight: FontWeight.w600,
-                          height: 1.4,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Text("20초마다 팁이 변경됩니다.", style: AppTextStyles.muted13),
-                    ],
-                  ),
-                ),
+                const SizedBox(height: 14),
                 const Spacer(),
                 ElevatedButton.icon(
                   onPressed: routeManager.isActive
@@ -350,10 +329,45 @@ class _RidingScreenState extends State<RidingScreen> {
                     ),
                   ),
                 ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () => _showErrorReportDialog(context),
+                  icon: const Icon(Icons.report_problem_outlined, size: 18),
+                  label: const Text("잘못 타셨나요? 경로 재탐색"),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(double.infinity, 44),
+                    foregroundColor: Colors.redAccent,
+                    side: const BorderSide(color: Colors.redAccent, width: 1.2),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  void _showErrorReportDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text("경로 이탈 알림"),
+        content: const Text("다른 노선을 타셨거나 경로를 벗어나셨나요? 현재 위치에서 경로를 다시 검색합니다."),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("취소")),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              RouteManager.instance.recalculateRoute();
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
+            child: const Text("경로 재계산"),
+          ),
+        ],
       ),
     );
   }

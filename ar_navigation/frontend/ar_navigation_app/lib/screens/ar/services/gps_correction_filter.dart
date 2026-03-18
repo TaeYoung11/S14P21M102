@@ -21,7 +21,7 @@ class GpsCorrectionResult {
 
 class GpsCorrectionFilter {
   GpsCorrectionFilter({
-    this.movingAverageWindow = 5,
+    this.movingAverageWindow = 2,
     this.jumpSpeedThresholdMps = 25.0,
     this.jumpDistanceFloorMeters = 25.0,
     this.jumpDistanceMultiplier = 2.0,

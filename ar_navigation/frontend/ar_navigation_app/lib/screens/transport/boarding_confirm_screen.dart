@@ -251,24 +251,34 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
                         const SizedBox(height: 16),
                         _buildRealtimeInline(),
                       ],
+                      const SizedBox(height: 20),
+                      // 추가: 출입구 확인 문구
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.orange.withOpacity(0.05),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.orange.withOpacity(0.2)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.info_outline, color: Colors.orange, size: 20),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                "현재 '${_displayTitle}' 입구 근처에 계신가요?",
+                                style: const TextStyle(fontSize: 13, color: Colors.black87),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                       const SizedBox(height: 22),
                       Row(
                         children: [
                           Expanded(
                             child: OutlinedButton(
-                              onPressed: () {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: const Text(
-                                      '\uD14C\uC2A4\uD2B8 \uBC84\uD2BC(\uC2E4\uC81C: \uD0D1\uC2B9 \uD655\uC778 API \uC5F0\uACB0 \uC608\uC815)',
-                                    ),
-                                    behavior: SnackBarBehavior.floating,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                  ),
-                                );
-                              },
+                              onPressed: () => _showWrongPlaceDialog(context),
                               style: OutlinedButton.styleFrom(
                                 padding: const EdgeInsets.symmetric(
                                   vertical: 16,
@@ -282,7 +292,7 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
                                 ),
                               ),
                               child: const Text(
-                                '\uD0D1\uC2B9 \uD655\uC778',
+                                '잘못된 위치',
                                 style: TextStyle(
                                   color: Colors.black54,
                                   fontSize: 16,
@@ -294,13 +304,7 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
                           const SizedBox(width: 14),
                           Expanded(
                             child: ElevatedButton(
-                              onPressed: () {
-                                if (routeManager.isActive) {
-                                  routeManager.nextStep();
-                                } else {
-                                  Navigator.pop(context);
-                                }
-                              },
+                              onPressed: () => _confirmBoarding(context),
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: AppColors.primary,
                                 padding: const EdgeInsets.symmetric(
@@ -311,7 +315,7 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
                                 ),
                               ),
                               child: const Text(
-                                '\uB2E4\uC74C',
+                                '탑승 확인',
                                 style: TextStyle(
                                   color: Colors.white,
                                   fontSize: 16,
@@ -333,5 +337,32 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
         ),
       ),
     );
+  }
+  void _showWrongPlaceDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text("위치 오류"),
+        content: const Text("현재 위치가 안내된 경로와 다른가요? 새로운 경로를 계산합니다."),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("취소")),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              RouteManager.instance.recalculateRoute();
+            },
+            child: const Text("경로 재탐색"),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _confirmBoarding(BuildContext context) {
+    // 실제로는 여기서 탑승 여부를 확인하거나 API 호출
+    if (RouteManager.instance.isActive) {
+      RouteManager.instance.nextStep();
+    } else {
+    }
   }
 }
