@@ -19,6 +19,7 @@ import 'models/step_type.dart';
 import 'models/transport_type.dart';
 import 'services/gps_correction_filter.dart';
 import '../home/map/kakao_map_html.dart';
+import 'widgets/ar_marker_widget.dart';
 
 /// 실외 AR 네비게이션 화면(BUS/SUBWAY/WALK 공통).
 class OutdoorArScreen extends StatefulWidget {
@@ -797,59 +798,32 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
             final y = bottomY - (normalizedZ * (bottomY - horizonY));
 
             final distanceScale = _targetDistanceScale();
-            final markerRadius = (6.0 + 4.0 * distanceScale).clamp(6.0, 10.0);
-            final markerColor =
-                AppColors.primaryBlue.withOpacity((0.7 + 0.3 * distanceScale).clamp(0.65, 1.0));
+            final markerColor = AppColors.primaryBlue;
 
             return Stack(
               children: [
                 if (pathPoints.isNotEmpty)
                   CustomPaint(
                     painter: _ArPathPainter(
-                      path: pathPoints,
+                      points: pathPoints,
                       strokeColor: AppColors.primaryBlue
-                          .withOpacity(0.6 * distanceScale.clamp(0.5, 1.0)),
-                      strokeWidth: 2.0 * distanceScale,
+                          .withOpacity(0.8 * distanceScale.clamp(0.5, 1.0)),
+                      baseWidth: 40.0, // 더 두꺼운 경로 너비
                     ),
                     child: const SizedBox.expand(),
                   ),
+                // Floating Label & 3D Pin
                 Positioned(
-                  left: x - markerRadius,
-                  top: y - markerRadius,
-                  child: Container(
-                    width: markerRadius * 2,
-                    height: markerRadius * 2,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: markerColor,
-                      boxShadow: const [
-                        BoxShadow(color: Colors.black38, blurRadius: 6),
-                      ],
-                    ),
+                  left: x - 100, // Center horizontally
+                  top: y - 120 * perspective * 1.5, // Position so bottom points to (x,y)
+                  width: 200,
+                  child: ArMarkerWidget(
+                    title: _targetEntrance,
+                    distance: _arTargetDistanceMeters ?? 0,
+                    scale: perspective * 1.5,
+                    color: markerColor,
                   ),
                 ),
-                if (kDebugMode && _arTargetDistanceMeters != null)
-                  Positioned(
-                    left: x + 10,
-                    top: y - 12,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black54,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        '${_arTargetDistanceMeters!.toStringAsFixed(1)}m',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                        ),
-                      ),
-                    ),
-                  ),
               ],
             );
           },
@@ -858,7 +832,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     );
   }
 
-  List<Offset> _projectSegmentPathToScreen(BoxConstraints constraints) {
+  List<_ArProjectedPoint> _projectSegmentPathToScreen(BoxConstraints constraints) {
     final anchor = _arAnchorPosition;
     final heading = _headingDegrees;
     if (anchor == null || heading == null || _segmentPathPoints.length < 2) {
@@ -870,11 +844,11 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
 
     return _segmentPathPoints
         .map((point) => _projectLatLngToScreen(point['lat']!, point['lng']!, anchor, normalizedHeading, screenSize))
-        .whereType<Offset>()
+        .whereType<_ArProjectedPoint>()
         .toList();
   }
 
-  Offset? _projectLatLngToScreen(
+  _ArProjectedPoint? _projectLatLngToScreen(
     double lat,
     double lng,
     Position anchor,
@@ -887,22 +861,28 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     // 사용자의 전방(rotated.dy > -2)에 있는 포인트만 화면에 투영
     if (rotated.dy < -2) return null;
 
-    final normalizedX = (rotated.dx / _arVisualRangeMeters).clamp(-2.0, 2.0);
+    final normalizedX = (rotated.dx / _arVisualRangeMeters);
     final normalizedZ = (rotated.dy / _arVisualRangeMeters).clamp(0.0, 1.0);
 
     final centerX = screenSize.width / 2;
     
-    // 원근감(Perspective) 구현: 멀어질수록(normalizedZ 증가) X축 수렴도가 높아짐
-    final horizonY = screenSize.height * 0.6; // 중앙(0.5)보다 약간 아래
-    final bottomY = screenSize.height * 0.95;
+    // 원근감(Perspective) 구현
+    // horizonY를 0.5로 조정하여 수평선에 더 가깝게 (카메라를 약간 숙인 상태 가정)
+    final horizonY = screenSize.height * 0.55; 
+    final bottomY = screenSize.height * 1.0;
     
-    // 간단한 원근 투영 계수
-    final perspective = 1.0 / (1.0 + normalizedZ * 4.0); 
+    // 원근 투영 계수 (1/Z 관계)
+    // 멀어질수록(normalizedZ 증가) 계수는 작아짐
+    final perspective = 1.0 / (1.0 + normalizedZ * 6.0); 
     
-    final x = centerX + normalizedX * (screenSize.width * 1.2) * perspective;
-    final y = bottomY - (normalizedZ * (bottomY - horizonY));
+    final x = centerX + normalizedX * (screenSize.width * 1.5) * perspective;
     
-    return Offset(x, y);
+    // Y축 투영: 1 - perspective 를 사용하여 바닥에 밀착된 느낌 구현
+    // perspective가 1(가까움)이면 y는 bottomY
+    // perspective가 작아지면(멀어짐) y는 horizonY에 가까워짐
+    final y = horizonY + (bottomY - horizonY) * perspective;
+    
+    return _ArProjectedPoint(Offset(x, y), perspective);
   }
 
   double _targetDistanceScale() {
@@ -986,92 +966,163 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
   }
 }
 
+class _ArProjectedPoint {
+  final Offset offset;
+  final double scale;
+  _ArProjectedPoint(this.offset, this.scale);
+}
+
 class _ArPathPainter extends CustomPainter {
   const _ArPathPainter({
-    required this.path,
+    required this.points,
     required this.strokeColor,
-    required this.strokeWidth,
+    required this.baseWidth,
   });
 
-  final List<Offset> path;
+  final List<_ArProjectedPoint> points;
   final Color strokeColor;
-  final double strokeWidth;
+  final double baseWidth;
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (path.length < 2) return;
+    if (points.length < 2) return;
 
-    final paint = Paint()
-      ..color = strokeColor.withOpacity(0.4)
+    // 1. 도로 형태의 리본 그리기 (바닥에 밀착된 느낌)
+    // 그림자 효과를 위해 살짝 더 넓고 흐릿한 배경 먼저 그리기
+    final shadowPaint = Paint()
+      ..color = Colors.black.withOpacity(0.15)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8.0)
+      ..style = PaintingStyle.fill;
+
+    for (var i = 0; i < points.length - 1; i++) {
+      _drawRoadSegment(canvas, points[i], points[i + 1], shadowPaint, widthMultiplier: 1.1);
+    }
+
+    // 실제 도로 리본 그리기 (그라데이션 적용)
+    final roadPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          strokeColor.withOpacity(0.2),
+          strokeColor.withOpacity(0.5),
+        ],
+      ).createShader(Offset.zero & size)
+      ..style = PaintingStyle.fill;
+
+    for (var i = 0; i < points.length - 1; i++) {
+      _drawRoadSegment(canvas, points[i], points[i + 1], roadPaint);
+    }
+
+    // 2. 중앙 점선/실선 그리기 (안내선 느낌)
+    final linePaint = Paint()
+      ..color = Colors.white.withOpacity(0.4)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth * 0.8
+      ..strokeWidth = 2.5
       ..strokeCap = StrokeCap.round;
 
-    // 경로 선 그리기
-    final drawing = Path()..moveTo(path.first.dx, path.first.dy);
-    for (final point in path.skip(1)) {
-      drawing.lineTo(point.dx, point.dy);
+    final path = Path()..moveTo(points.first.offset.dx, points.first.offset.dy);
+    for (final p in points.skip(1)) {
+      path.lineTo(p.offset.dx, p.offset.dy);
     }
-    canvas.drawPath(drawing, paint);
+    canvas.drawPath(path, linePaint);
 
-    // 경로를 따라 방향 화살표 그리기
-    for (var i = 0; i < path.length - 1; i++) {
-      _drawDirectionalArrows(canvas, path[i], path[i + 1]);
+    // 3. 경로를 따라 방향 화살표 그리기
+    for (var i = 0; i < points.length - 1; i++) {
+      _drawDirectionalArrows(canvas, points[i], points[i + 1]);
     }
   }
 
-  void _drawDirectionalArrows(Canvas canvas, Offset start, Offset end) {
-    final diff = end - start;
+  void _drawRoadSegment(Canvas canvas, _ArProjectedPoint p1, _ArProjectedPoint p2, Paint paint, {double widthMultiplier = 1.0}) {
+    final dir = p2.offset - p1.offset;
+    if (dir.distance < 0.1) return;
+
+    // 원근감에 따른 너비 계산
+    final w1 = baseWidth * p1.scale * widthMultiplier;
+    final w2 = baseWidth * p2.scale * widthMultiplier;
+
+    final angle = math.atan2(dir.dy, dir.dx);
+    final perpAngle = angle + math.pi / 2;
+
+    final p1Left = p1.offset + Offset(math.cos(perpAngle) * w1, math.sin(perpAngle) * w1);
+    final p1Right = p1.offset - Offset(math.cos(perpAngle) * w1, math.sin(perpAngle) * w1);
+    final p2Left = p2.offset + Offset(math.cos(perpAngle) * w2, math.sin(perpAngle) * w2);
+    final p2Right = p2.offset - Offset(math.cos(perpAngle) * w2, math.sin(perpAngle) * w2);
+
+    final roadPath = Path()
+      ..moveTo(p1Left.dx, p1Left.dy)
+      ..lineTo(p2Left.dx, p2Left.dy)
+      ..lineTo(p2Right.dx, p2Right.dy)
+      ..lineTo(p1Right.dx, p1Right.dy)
+      ..close();
+
+    canvas.drawPath(roadPath, paint);
+  }
+
+  void _drawDirectionalArrows(Canvas canvas, _ArProjectedPoint start, _ArProjectedPoint end) {
+    final diff = end.offset - start.offset;
     final distance = diff.distance;
-    if (distance < 30) return;
+    if (distance < 40) return;
 
     final arrowPaint = Paint()
-      ..color = strokeColor.withOpacity(0.9)
+      ..color = Colors.white.withOpacity(0.9)
       ..style = PaintingStyle.fill;
+    
+    final arrowBorderPaint = Paint()
+      ..color = strokeColor.withOpacity(1.0)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0;
 
     final unit = diff / distance;
     // 거리에 따라 화살표 개수 조절
-    final numArrows = (distance / 60).floor().clamp(1, 4);
+    final numArrows = (distance / 70).floor().clamp(1, 4);
     
     for (var j = 1; j <= numArrows; j++) {
-      final pos = start + unit * (distance * j / (numArrows + 1));
-      _drawArrowHead(canvas, pos, unit, arrowPaint);
+      final t = j / (numArrows + 1);
+      final pos = start.offset + diff * t;
+      final scale = start.scale + (end.scale - start.scale) * t;
+      _drawArrowHead(canvas, pos, unit, scale, arrowPaint, arrowBorderPaint);
     }
   }
 
-  void _drawArrowHead(Canvas canvas, Offset center, Offset direction, Paint paint) {
-    const arrowSize = 14.0;
+  void _drawArrowHead(Canvas canvas, Offset center, Offset direction, double scale, Paint fillPaint, Paint borderPaint) {
+    final arrowSize = 24.0 * scale; // 스케일에 맞춰 화살표 크기 조절
+    if (arrowSize < 5) return;
+
     final angle = math.atan2(direction.dy, direction.dx);
     
+    // 더 날렵한 화살표 모양 (V자 형태)
     final path = Path();
     path.moveTo(
-      center.dx + math.cos(angle) * arrowSize,
-      center.dy + math.sin(angle) * arrowSize,
+      center.dx + math.cos(angle) * arrowSize * 1.3,
+      center.dy + math.sin(angle) * arrowSize * 1.3,
     );
     path.lineTo(
-      center.dx + math.cos(angle + 2.5) * arrowSize,
-      center.dy + math.sin(angle + 2.5) * arrowSize,
+      center.dx + math.cos(angle + 2.6) * arrowSize,
+      center.dy + math.sin(angle + 2.6) * arrowSize,
+    );
+    // 안쪽으로 살짝 파인 형태
+    path.lineTo(
+      center.dx + math.cos(angle + math.pi) * arrowSize * 0.4,
+      center.dy + math.sin(angle + math.pi) * arrowSize * 0.4,
     );
     path.lineTo(
-      center.dx + math.cos(angle - 2.5) * arrowSize,
-      center.dy + math.sin(angle - 2.5) * arrowSize,
+      center.dx + math.cos(angle - 2.6) * arrowSize,
+      center.dy + math.sin(angle - 2.6) * arrowSize,
     );
     path.close();
-    canvas.drawPath(path, paint);
+    
+    canvas.drawPath(path, fillPaint);
+    canvas.drawPath(path, borderPaint);
   }
 
   @override
   bool shouldRepaint(covariant _ArPathPainter old) {
-    if (strokeColor != old.strokeColor || strokeWidth != old.strokeWidth) {
+    if (strokeColor != old.strokeColor || baseWidth != old.baseWidth) {
       return true;
     }
-    if (path.length != old.path.length) {
+    if (points.length != old.points.length) {
       return true;
-    }
-    for (var i = 0; i < path.length; i++) {
-      if (path[i] != old.path[i]) {
-        return true;
-      }
     }
     return false;
   }
