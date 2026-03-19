@@ -77,6 +77,12 @@ class RouteSegmentSummary {
     this.startName,
     this.endName,
     this.laneName,
+    this.startX,
+    this.startY,
+    this.endX,
+    this.endY,
+    this.startExitName,
+    this.endExitName,
   });
 
   final int trafficType;
@@ -85,6 +91,12 @@ class RouteSegmentSummary {
   final String? startName;
   final String? endName;
   final String? laneName;
+  final double? startX;
+  final double? startY;
+  final double? endX;
+  final double? endY;
+  final String? startExitName;
+  final String? endExitName;
 
   factory RouteSegmentSummary.fromJson(Map<String, dynamic> json) {
     return RouteSegmentSummary(
@@ -94,6 +106,12 @@ class RouteSegmentSummary {
       startName: _readString(json['start_name']),
       endName: _readString(json['end_name']),
       laneName: _readString(json['lane_name']),
+      startX: _tryReadDouble(json['start_x']),
+      startY: _tryReadDouble(json['start_y']),
+      endX: _tryReadDouble(json['end_x']),
+      endY: _tryReadDouble(json['end_y']),
+      startExitName: _readString(json['start_exit_name']),
+      endExitName: _readString(json['end_exit_name']),
     );
   }
 }
@@ -305,6 +323,8 @@ class RouteSegmentDetail {
     this.startY,
     this.endX,
     this.endY,
+    this.startExitName,
+    this.endExitName,
     this.startExitX,
     this.startExitY,
     this.endExitX,
@@ -328,6 +348,8 @@ class RouteSegmentDetail {
   final double? startY;
   final double? endX;
   final double? endY;
+  final String? startExitName;
+  final String? endExitName;
   final List<RouteStation> stations;
   final double? startExitX;
   final double? startExitY;
@@ -387,6 +409,8 @@ class RouteSegmentDetail {
       startY: _tryReadDouble(json['start_y']),
       endX: _tryReadDouble(json['end_x']),
       endY: _tryReadDouble(json['end_y']),
+      startExitName: _readString(json['start_exit_name']),
+      endExitName: _readString(json['end_exit_name']),
       stations: stationsRaw is List
           ? stationsRaw
                 .whereType<Map>()

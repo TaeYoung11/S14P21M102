@@ -13,6 +13,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 import '../../css_style.dart';
 import '../../route_flow/route_manager.dart';
+import '../../router.dart';
 import '../search/models/route_api_models.dart';
 import 'package:vibration/vibration.dart';
 import '../search/services/route_api_service.dart';
@@ -68,7 +69,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
 
   double? _filteredHeadingSin;
   double? _filteredHeadingCos;
-  static const double _headingLowPassAlpha = 0.18;
+  static const double _headingLowPassAlpha = 0.35;
   static const double _snapDistanceMeters = 20.0; // 오차 최소화를 위해 30->20 변경
   Position? _currentPosition; // 실시간 현재 위치
   Position? _arAnchorPosition;
@@ -87,6 +88,8 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
   bool _notifiedArrived = false;
   bool _isFetchingRoute = false;
   bool _hasFetchedRoute = false;
+  // 지하철 출구 확인 화면 표시 여부 (중복 방지)
+  bool _exitConfirmShown = false;
   final RouteApiService _routeApiService = RouteApiService();
 
   // 미니맵 관련 상태
@@ -525,12 +528,77 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
                   _notifiedArrived = true;
                   _notifyVibration(isArrival: true);
                 }
-                // 최종 목적지 또는 중간 도보 목적지(정류장/역 등) 도착 자동 전환 처리
-                if (_routeStep?.stepType == StepType.destination || _routeStep?.stepType == StepType.arOutdoor) {
+                // 지하철 출구 좌표 도착 감지: 출구 확인 화면 표시
+              if (!_exitConfirmShown) {
+                final seg = _routeStep?.segment;
+                if (seg != null) {
+                  // 지하철 세그먼트(타입 1) 바로 다음에 있는지 확인
+                  final rm = RouteManager.instance;
+                  final nextIndex = rm.currentIndex + 1;
+                  final nextStep = (nextIndex < rm.steps.length)
+                      ? rm.steps[nextIndex]
+                      : null;
+                  final nextSeg = nextStep?.segment;
+
+                  // 다음 단계가 지하철 탑승이고, 해당 출구 좌표가 유효한 경우
+                  final exitLat =
+                      nextSeg?.startExitY ?? seg.endExitY ?? seg.startExitY;
+                  final exitLng =
+                      nextSeg?.startExitX ?? seg.endExitX ?? seg.startExitX;
+
+                  if (exitLat != null &&
+                      exitLng != null &&
+                      exitLat != 0.0 &&
+                      exitLng != 0.0) {
+                    final distToExit = Geolocator.distanceBetween(
+                      corrected.latitude,
+                      corrected.longitude,
+                      exitLat,
+                      exitLng,
+                    );
+
+                    // 출구 반경 25m 이내에 도착
+                    if (distToExit <= 25) {
+                      _exitConfirmShown = true;
+                      // 진동 알림
+                      _notifyVibration(isArrival: true);
+
+                      // 못폰트 수정: 다음 프레임에서 화면 전환
+                      final stationName =
+                          nextStep?.title ?? seg.endName ?? '역';
+                      // 출구 이름 추출: endExitX/Y에 매쳨릴 이름이 없으므로 필드에서 직접 가져옴
+                      String exitName = nextSeg != null
+                          ? ('가장 가까운 출구')
+                          : ('출구');
+
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (!mounted) return;
+                        RouteManager.instance.navigatorKey.currentState
+                            ?.pushNamed(
+                          Routes.subwayExitConfirm,
+                          arguments: {
+                            'exitName': exitName,
+                            'stationName': stationName,
+                            'routeStep': _routeStep,
+                          },
+                        );
+                      });
+                    }
+                  }
+                }
+              }
+
+              // 언제나: 최종 목적지 또는 중간 도보 목적지(정류장/역 등) 도착 자동 전환 처리
+              // 단, 출구 확인 화면이 표시된 경우(_exitConfirmShown)에는 자동 전환 안 함
+              // → 사용자가 출구 확인 화면에서 직접 다음 단계를 선택해야 함
+              if (!_exitConfirmShown) {
+                if (_routeStep?.stepType == StepType.destination ||
+                    _routeStep?.stepType == StepType.arOutdoor) {
                   if (RouteManager.instance.isActive) {
                     RouteManager.instance.nextStep();
                   }
                 }
+              }
               }
 
               // 경로 이탈 감지 및 재탐색
