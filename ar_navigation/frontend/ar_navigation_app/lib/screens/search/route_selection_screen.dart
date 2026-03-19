@@ -14,6 +14,7 @@ import '../../router.dart';
 import '../../background_navigation_service.dart';
 import '../home/map/kakao_map_html.dart';
 import '../home/utils/address_formatter.dart';
+import '../home/widgets/map_location_picker_page.dart';
 import '../home/widgets/place_keyword_dialog.dart';
 import '../home/widgets/place_selection_sheet.dart';
 import 'models/route_api_models.dart';
@@ -79,6 +80,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
   List<RecentPlaceSearch> _recentPlaceSearches = const [];
   double? _cachedUserLatitude;
   double? _cachedUserLongitude;
+  bool _isSearchingPlace = false;
 
   List<RoutePathSummary> get _sortedRoutes {
     // 원본 순서를 보존하기 위해 복사본을 정렬한다.
@@ -150,6 +152,11 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
       if (lastKnown != null) {
         _cachedUserLatitude = lastKnown.latitude;
         _cachedUserLongitude = lastKnown.longitude;
+        
+        // 출발지가 비어있다면 마지막으로 알려진 위치로 채운다.
+        if (_startLocation == null || _startController.text.isEmpty) {
+          _setStartToCurrentLocation(lastKnown);
+        }
       }
     } catch (_) {}
 
@@ -162,14 +169,31 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
 
       final current = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.low,
-          timeLimit: Duration(seconds: 2),
+          accuracy: LocationAccuracy.low, // 상세 경로 검색 시 다시 고정확도로 가져올 것이므로 여기선 저전력/저정밀도
+          timeLimit: Duration(seconds: 3),
         ),
       );
+      
       _cachedUserLatitude = current.latitude;
       _cachedUserLongitude = current.longitude;
       RouteManager.instance.updateLastPosition(current);
+
+      // 최신 위치로 다시 한번 업데이트 (특히 주소 변환을 위해)
+      if (_startLocation == null || _startController.text == '현재 위치') {
+        _setStartToCurrentLocation(current);
+      }
     } catch (_) {}
+  }
+
+  void _setStartToCurrentLocation(Position pos) {
+    setState(() {
+      _startLocation = RouteLocation(
+        name: '현재 위치',
+        lat: pos.latitude,
+        lng: pos.longitude,
+      );
+      _startController.text = '현재 위치';
+    });
   }
 
   Future<void> _loadSearchAssistData() async {
@@ -354,7 +378,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
     try {
       final encodedKeyword = jsonEncode(keyword.trim());
       await _searchWebViewController!.runJavaScript(
-        'window.__searchPlace($encodedKeyword, "destination");',
+        'window.__searchPlace($encodedKeyword, "destination", $_cachedUserLatitude, $_cachedUserLongitude);',
       );
       final results = await completer.future.timeout(
         const Duration(seconds: 8),
@@ -480,6 +504,9 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
   }
 
   Future<void> _onSearchPlacePressed({required bool isStart}) async {
+    if (_isSearchingPlace) return;
+    setState(() => _isSearchingPlace = true);
+
     // 키워드 입력 -> 후보 조회 -> 단일/다중 선택 -> 좌표 포함 위치 저장 순서로 처리한다.
     final result = await showPlaceKeywordDialog(
       context: context,
@@ -490,17 +517,124 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
     );
 
     if (!mounted || result == null) {
+      if (mounted) setState(() => _isSearchingPlace = false);
       return;
     }
 
-    final keyword = result.keyword;
-    if (keyword.trim().isEmpty) {
+    if (result.type == PlaceSearchDialogResultType.myLocation) {
+      // "내 위치" 선택 시 반응성을 위해 마지막 위치를 먼저 시도
+      try {
+        final lastPos = await Geolocator.getLastKnownPosition();
+        if (lastPos != null) {
+          final location = RouteLocation(
+            name: '현재 위치',
+            lat: lastPos.latitude,
+            lng: lastPos.longitude,
+          );
+          if (mounted) {
+            setState(() {
+              if (isStart) {
+                _startController.text = location.name;
+                _startLocation = location;
+              } else {
+                _destinationController.text = location.name;
+                _destinationLocation = location;
+              }
+            });
+          }
+        } else {
+          // 마지막 위치가 없으면 텍스트라도 먼저 바꿈
+          if (mounted) {
+            setState(() {
+              if (isStart) {
+                _startController.text = '현재 위치';
+              } else {
+                _destinationController.text = '현재 위치';
+              }
+            });
+          }
+        }
+
+        // 백그라운드에서 정확한 최신 위치 정보를 가져와 갱신
+        Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+        ).then((pos) {
+          if (!mounted) return;
+          final updatedLocation = RouteLocation(
+            name: '현재 위치',
+            lat: pos.latitude,
+            lng: pos.longitude,
+          );
+          setState(() {
+            if (isStart) {
+              _startController.text = updatedLocation.name;
+              _startLocation = updatedLocation;
+            } else {
+              _destinationController.text = updatedLocation.name;
+              _destinationLocation = updatedLocation;
+            }
+            _showRouteList = false;
+          });
+        }).catchError((_) {
+          if (mounted) _showSnackBar('현재 위치를 가져올 수 없습니다.');
+        });
+
+      } catch (_) {
+        if (mounted) _showSnackBar('위치 기능을 사용할 수 없습니다.');
+      }
+      
+      if (mounted) setState(() => _isSearchingPlace = false);
+      return;
+    }
+
+    if (result.type == PlaceSearchDialogResultType.selectOnMap) {
+      // "지도에서 선택" 선택 시 픽커 화면 노출
+      final picked = await Navigator.push<MapLocationPickerResult>(
+        context,
+        MaterialPageRoute(
+          builder: (context) => MapLocationPickerPage(
+            initialLat: isStart 
+              ? (_startLocation?.lat ?? _cachedUserLatitude)
+              : (_destinationLocation?.lat ?? _cachedUserLatitude),
+            initialLng: isStart
+              ? (_startLocation?.lng ?? _cachedUserLongitude)
+              : (_destinationLocation?.lng ?? _cachedUserLongitude),
+          ),
+        ),
+      );
+
+      if (picked != null && mounted) {
+        final location = RouteLocation(
+          name: picked.address,
+          lat: picked.latitude,
+          lng: picked.longitude,
+        );
+        setState(() {
+          if (isStart) {
+            _startController.text = location.name;
+            _startLocation = location;
+          } else {
+            _destinationController.text = location.name;
+            _destinationLocation = location;
+          }
+          _showRouteList = false;
+        });
+      }
+      if (mounted) setState(() => _isSearchingPlace = false);
+      return;
+    }
+
+    if (mounted) setState(() => _isSearchingPlace = false);
+
+    final keyword = result.keyword?.trim() ?? '';
+    if (keyword.isEmpty) {
+      if (mounted) setState(() => _isSearchingPlace = false);
       return;
     }
 
     await AppSettingsStorage.addRecentPlaceSearch(
       RecentPlaceSearch(
-        keyword: keyword.trim(),
+        keyword: keyword,
         target: isStart ? 'start' : 'destination',
         searchedAtMs: DateTime.now().millisecondsSinceEpoch,
       ),

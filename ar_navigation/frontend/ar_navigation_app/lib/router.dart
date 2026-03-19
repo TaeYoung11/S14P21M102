@@ -18,6 +18,7 @@ import 'screens/transport/boarding_confirm_screen.dart';
 import 'screens/transport/riding_screen.dart';
 import 'screens/transport/alighting_notification_screen.dart';
 import 'screens/transport/subway_status_screen.dart';
+import 'screens/transport/subway_exit_confirm_screen.dart';
 
 /// 중앙 집중형 라우터 및 경로 상수 모음
 /// 네비게이션을 모두 `Navigator.pushNamed` / `pushReplacementNamed` 형태로 바꿔
@@ -37,6 +38,7 @@ class Routes {
   static const String riding = '/riding';
   static const String alighting = '/alighting';
   static const String subwayStatus = '/subway_status';
+  static const String subwayExitConfirm = '/subway_exit_confirm';
   static const String routeSelection = '/route_selection';
   static const String routeDetail = '/route_detail';
 }
@@ -245,6 +247,25 @@ class AppRouter {
       case Routes.subwayStatus:
         // 지하철 이동 상태 화면 라우팅
         return MaterialPageRoute(builder: (_) => const SubwayStatusScreen());
+
+      case Routes.subwayExitConfirm:
+        // 지하철 출구 도착 확인 화면
+        final args = settings.arguments;
+        if (args is Map<String, dynamic>) {
+          return MaterialPageRoute(
+            builder: (_) => SubwayExitConfirmScreen(
+              exitName: args['exitName'] as String? ?? '출구',
+              stationName: args['stationName'] as String? ?? '역',
+              routeStep: args['routeStep'] as RouteStep?,
+            ),
+          );
+        }
+        return MaterialPageRoute(
+          builder: (_) => const SubwayExitConfirmScreen(
+            exitName: '출구',
+            stationName: '역',
+          ),
+        );
 
       case Routes.routeSelection:
         final args = settings.arguments as RouteSelectionArguments?;

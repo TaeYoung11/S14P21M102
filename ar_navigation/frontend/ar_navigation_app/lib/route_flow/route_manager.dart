@@ -130,35 +130,26 @@ class RouteManager extends ChangeNotifier {
     }
   }
   
-  /// 4. 경로 재보정 (잘못된 입력/예외 상황 발생 시)
+  /// 4. 경로 재탐색 (경로 이탈 또는 잡못 탑승 시)
+  /// 현재 진행 중인 여정을 종료하고 route_selection_screen으로 이동합니다.
   Future<void> recalculateRoute() async {
     if (_isRecalculating) return;
-    
+
     _isRecalculating = true;
     notifyListeners();
-    
-    // 로딩 화면으로 전환하여 사용자에게 상태 알림
-    navigatorKey.currentState?.pushNamed(
-      Routes.loadingOutdoor,
-      arguments: "경로를 재계산하고 있습니다...",
-    );
-    
-    // 시뮬레이션: 서버로부터 새로운 경로를 받아오는 척 함
-    await Future.delayed(const Duration(seconds: 3));
-    
-    if (_steps.isNotEmpty) {
-      // 실제로는 API 호출을 통해 새로운 steps를 받아와야 하지만, 
-      // 여기서는 현재 위치 이후의 단계를 유지하거나 새로운 테스트용 단계를 생성함
-      // 예시로 현재 인덱스 이후의 단계만 남기는 식으로 처리 (사용자의 실수 가정)
-      _currentIndex = 0; 
-      // 만약 실제 위치가 바뀌었다면 여기서 _steps 자체를 교체해야 함
-    }
-    
+
+    // 여정 상태 완전 초기화
+    _steps = [];
+    _segments = [];
+    _currentIndex = 0;
     _isRecalculating = false;
     notifyListeners();
-    
-    // 새로 계산된 경로의 첫 번째 단계로 이동
-    _navigate(replace: true);
+
+    // route_selection_screen으로 이동 (모든 이전 화면 스택 제거)
+    navigatorKey.currentState?.pushNamedAndRemoveUntil(
+      Routes.routeSelection,
+      (route) => route.settings.name == Routes.mainHolder,
+    );
   }
 
   // --- 내부 화면 전환 로직 (기존 유지) ---

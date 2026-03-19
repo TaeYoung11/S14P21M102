@@ -1,1 +1,11 @@
 .env
+
+# IDE related
+.idea/
+*.iml
+*.iws
+*.ipr
+
+# OS related
+.DS_Store
+Thumbs.db

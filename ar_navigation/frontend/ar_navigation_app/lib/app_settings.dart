@@ -375,6 +375,20 @@ class AppSettingsStorage {
     );
   }
 
+  static Future<void> setRecentRoutes(List<RouteBookmark> routes) async {
+    final prefs = await SharedPreferences.getInstance();
+    final encoded = routes
+        .take(kMaxRecentRoutes)
+        .map((item) => item.toStorageString())
+        .toList(growable: false);
+    await prefs.setStringList(kRecentRoutesKey, encoded);
+  }
+
+  static Future<void> clearRecentRoutes() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(kRecentRoutesKey);
+  }
+
   static bool _isSameRecentRoute(RouteBookmark a, RouteBookmark b) {
     if (a.isSameRoute(b)) {
       return true;

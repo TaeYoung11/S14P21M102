@@ -10,7 +10,7 @@ import '../search/models/route_api_models.dart';
 import '../search/services/route_realtime_adapter.dart';
 import '../search/services/route_realtime_loader.dart';
 
-/// Boarding confirmation screen (bus/subway).
+/// 탑승 확인 화면 (bus/subway).
 class BoardingConfirmScreen extends StatefulWidget {
   final TransportType transportType;
   final String title;
@@ -56,6 +56,7 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
     _routeStep = widget.routeStep;
     _routeSegment = _routeStep?.segment;
     if (_routeSegment != null) {
+      // 첫 로드는 initState 직후 단 1회만 실행
       _loadRealtimePanel();
       _startRealtimePolling();
     }
@@ -69,8 +70,11 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
 
   void _startRealtimePolling() {
     _realtimeTimer?.cancel();
-    _realtimeTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+    // 이미 데이터를 받은 뒤엔 60초마다 갱신 (불필요한 API 호출 최소화)
+    _realtimeTimer = Timer.periodic(const Duration(seconds: 60), (_) {
       if (!mounted) return;
+      // 이미 로딩 중이면 스킵
+      if (_isRealtimeLoading) return;
       _loadRealtimePanel();
     });
   }
@@ -101,11 +105,17 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
       return const SizedBox.shrink();
     }
     if (_isRealtimeLoading) {
-      return Text('\uC2E4\uC2DC\uAC04 \uB3C4\uCC29 \uC815\uBCF4\uB97C \uBD88\uB7EC\uC624\uB294 \uC911...', style: AppTextStyles.muted13);
+      return Text(
+        '\uC2E4\uC2DC\uAC04 \uB3C4\uCC29 \uC815\uBCF4\uB97C \uBD88\uB7EC\uC624\uB294 \uC911...',
+        style: AppTextStyles.muted13,
+      );
     }
     if (realtime == null ||
         (realtime.headline.isEmpty && realtime.message == null)) {
-      return Text('\uC2E4\uC2DC\uAC04 \uC815\uBCF4\uAC00 \uC544\uC9C1 \uC5C6\uC2B5\uB2C8\uB2E4.', style: AppTextStyles.muted13);
+      return Text(
+        '\uC2E4\uC2DC\uAC04 \uC815\uBCF4\uAC00 \uC544\uC9C1 \uC5C6\uC2B5\uB2C8\uB2E4.',
+        style: AppTextStyles.muted13,
+      );
     }
 
     return Row(
@@ -154,7 +164,7 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
                 ),
               ),
             if (realtime.extraInfo != null && realtime.extraInfo!.isNotEmpty)
-              TextSpan(text: ' ? ${realtime.extraInfo}'),
+              TextSpan(text: ' · ${realtime.extraInfo}'),
           ],
         ),
       );
@@ -173,9 +183,7 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
 
     return Text(
       realtime.headline,
-      style: AppTextStyles.body13Bold.copyWith(
-        color: const Color(0xFFD64545),
-      ),
+      style: AppTextStyles.body13Bold.copyWith(color: const Color(0xFFD64545)),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     );
@@ -236,17 +244,21 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
                         child: Icon(_icon, color: AppColors.primary, size: 54),
                       ),
                       const SizedBox(height: 18),
+                      // ── 탑승 수단 + 번호 표시 ──
+                      // "버스 탑승\n241" / "지하철 탑승\n2호선" / "버스 탑승"
                       Text(
-                        '$_vehicleLabel ?? ?',
+                        _buildVehicleTitle(),
                         style: AppTextStyles.title20Bold,
                         textAlign: TextAlign.center,
                       ),
                       const SizedBox(height: 10),
+                      // ── 안내 문구 ──
                       Text(
                         "'$_displayTitle' \uD0D1\uC2B9\uC744 \uC900\uBE44\uD558\uC138\uC694.\n\uC548\uC804 \uAC70\uB9AC\uB97C \uC720\uC9C0\uD558\uC138\uC694.",
                         style: AppTextStyles.muted13,
                         textAlign: TextAlign.center,
                       ),
+                      // ── 실시간 정보 인라인 표시 (있을 때만) ──
                       if (_routeSegment != null) ...[
                         const SizedBox(height: 16),
                         _buildRealtimeInline(),
@@ -258,16 +270,25 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
                         decoration: BoxDecoration(
                           color: Colors.orange.withValues(alpha: 0.05),
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Colors.orange.withValues(alpha: 0.2)),
+                          border: Border.all(
+                            color: Colors.orange.withValues(alpha: 0.2),
+                          ),
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.info_outline, color: Colors.orange, size: 20),
+                            const Icon(
+                              Icons.info_outline,
+                              color: Colors.orange,
+                              size: 20,
+                            ),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
                                 "현재 '$_displayTitle' 입구 근처에 계신가요?",
-                                style: const TextStyle(fontSize: 13, color: Colors.black87),
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: Colors.black87,
+                                ),
                               ),
                             ),
                           ],
@@ -338,20 +359,31 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
       ),
     );
   }
+
   void _showWrongPlaceDialog(BuildContext context) {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text("위치 오류"),
-        content: const Text("현재 위치가 안내된 경로와 다른가요? 새로운 경로를 계산합니다."),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('위치 재확인'),
+        content: const Text('현재 위치가 안내된 경로와 다른가요?\n새로운 경로를 계산합니다.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("취소")),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('취소', style: TextStyle(color: Colors.black54)),
+          ),
           ElevatedButton(
             onPressed: () {
               Navigator.pop(ctx);
               RouteManager.instance.recalculateRoute();
             },
-            child: const Text("경로 재탐색"),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            child: const Text('경로 재탐색', style: TextStyle(color: Colors.white)),
           ),
         ],
       ),
@@ -359,10 +391,16 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
   }
 
   void _confirmBoarding(BuildContext context) {
-    // 실제로는 여기서 탑승 여부를 확인하거나 API 호출
     if (RouteManager.instance.isActive) {
       RouteManager.instance.nextStep();
-    } else {
     }
+  }
+
+  /// 탑승 수단 + 번호를 합쳐서 표시.
+  /// 버스: "버스 탑승\n241" / 지하철: "지하철 탑승\n2호선" / 미제공: "버스 탑승"
+  String _buildVehicleTitle() {
+    final laneName = _routeSegment?.laneName?.trim();
+    final hasLane = laneName != null && laneName.isNotEmpty;
+    return hasLane ? '$_vehicleLabel 탑승\n$laneName' : '$_vehicleLabel 탑승';
   }
 }

@@ -21,7 +21,7 @@ class RouteColors {
     '8호선': Color(0xFFE6186C),
     '9호선': Color(0xFFBDB092),
     '경의중앙선': Color(0xFF77C4A3),
-    '수인.분당선': Color(0xFFF5A200),
+    '수인분당선': Color(0xFFF5A200),
     '경춘선': Color(0xFF0C8E72),
     '공항철도': Color(0xFF0090D2),
     '신분당선': Color(0xFFD4003B),
@@ -41,7 +41,6 @@ class RouteColors {
     '에버라인': Color(0xFF509F22),
     '의정부경전철': Color(0xFFFDA600),
     '신안산선': Color(0xFFF04938),
-    // 기차 (지하철 API에서 넘어올 수도 있어서 추가)
     'KTX': Color(0xFF204080),
     'ITX': Color(0xFF505457),
     'ITX-새마을': Color(0xFFC30E2F),
@@ -86,7 +85,7 @@ class RouteColors {
         typeOrName.contains('직행') ||
         typeOrName.contains('BRT') ||
         typeOrName.contains('빨강') ||
-        typeOrName.contains('좌석') && (typeOrName.contains('급행') || typeOrName.contains('직행'))) {
+        (typeOrName.contains('좌석') && (typeOrName.contains('급행') || typeOrName.contains('직행')))) {
       return const Color(0xFFe60012); // 광역, 급행버스 등 빨간색 계열
     }
     
@@ -115,7 +114,6 @@ class RouteColors {
     }
 
     if (typeOrName.contains('좌석') || typeOrName.contains('리무진')) {
-      // 🚨 주의: 직행좌석이나 급행좌석 등은 위에서 미리 빨간색으로 걸러야 합니다.
       return const Color(0xFF0068b7); // 일반, 시내 좌석 (파란 계열)
     }
 
@@ -135,7 +133,13 @@ class RouteColors {
         }
         
         // 정규화된 이름으로 매핑 검색
-        final normalized = laneName.replaceAll('수도권 전철 ', '').replaceAll('서울 지하철 ', '').replaceAll('도시철도 ', '').replaceAll('.', '').trim();
+        final normalized = laneName
+            .replaceAll('수도권 전철 ', '')
+            .replaceAll('서울 지하철 ', '')
+            .replaceAll('도시철도 ', '')
+            .replaceAll('.', '')
+            .replaceAll('·', '')
+            .trim();
         
         // Exact match
         if (_subwayColors.containsKey(normalized)) {
