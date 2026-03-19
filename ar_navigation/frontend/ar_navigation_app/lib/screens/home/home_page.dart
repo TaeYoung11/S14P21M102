@@ -16,6 +16,7 @@ import '../../css_style.dart';
 import 'map/kakao_map_html.dart';
 import 'utils/address_formatter.dart';
 import 'widgets/location_card.dart';
+import 'widgets/map_location_picker_page.dart';
 import 'widgets/place_keyword_dialog.dart';
 import 'widgets/place_selection_sheet.dart';
 import 'widgets/route_card.dart';
@@ -62,12 +63,13 @@ class _HomePageState extends State<HomePage>
   double _animatedHeading = 0;
   double? _filteredHeadingSin;
   double? _filteredHeadingCos;
-  static const double _headingLowPassAlpha = 0.18;
+  static const double _headingLowPassAlpha = 0.35;
   // true일 때 지도 오버레이에 시야각(부채꼴)을 노출한다.
   bool _isFovMode = false;
   late final String _kakaoApiKey;
   final bool _supportsKakaoMap = !kIsWeb;
   List<RecentPlaceSearch> _recentPlaceSearches = const [];
+  bool _isSearchingPlace = false;
 
   static const double _fallbackLat = 37.499907;
   static const double _fallbackLng = 127.030719;
@@ -370,6 +372,17 @@ class _HomePageState extends State<HomePage>
     }
 
     try {
+      // 1. 마지막으로 알려진 위치(Last Known)를 먼저 가져여 즉각적인 피드백 제공
+      final lastPos = await Geolocator.getLastKnownPosition();
+      if (lastPos != null && mounted) {
+        setState(() {
+          _currentPosition = lastPos;
+        });
+        _resolveNearbyPlace(lastPos);
+        _moveToCurrentPosition();
+      }
+
+      // 2. 정확한 현재 위치를 비동기로 다시 가져와 갱신
       final position = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.high,
@@ -656,9 +669,13 @@ class _HomePageState extends State<HomePage>
 
   // 출발지/도착지 검색 진입점: 키워드 입력 -> JS 검색 호출
   Future<void> _onSearchPlacePressed({required bool isStart}) async {
-    if (_webViewController == null || !_isMapReady) {
+    if (_webViewController == null || !_isMapReady || _isSearchingPlace) {
       return;
     }
+
+    setState(() {
+      _isSearchingPlace = true;
+    });
 
     final result = await showPlaceKeywordDialog(
       context: context,
@@ -668,22 +685,107 @@ class _HomePageState extends State<HomePage>
       recentSearches: _recentPlaceSearches,
     );
 
-    if (!mounted) {
+    if (!mounted || result == null) {
+      if (mounted) {
+        setState(() {
+          _isSearchingPlace = false;
+        });
+      }
       return;
     }
 
-    if (result == null) {
+    if (result.type == PlaceSearchDialogResultType.myLocation) {
+      // 우선 UI를 즉시 "현재 위치"로 변경하여 반응성을 높임
+      setState(() {
+        if (isStart) {
+          _startLabel = '현재 위치';
+          _isStartCustomized = false;
+        } else {
+          _destinationLabel = '현재 위치';
+        }
+      });
+
+      // 백그라운드에서 정확한 위치 정보를 가져와 업데이트 (내부에서 setState 호출)
+      _updateCurrentLocation();
+
+      if (mounted) {
+        setState(() {
+          _isSearchingPlace = false;
+        });
+      }
       return;
     }
 
-    final keyword = result.keyword;
-    if (keyword.trim().isEmpty) {
+    if (result.type == PlaceSearchDialogResultType.selectOnMap) {
+      // "지도에서 선택" 선택 시 픽커 화면 노출
+      final picked = await Navigator.push<MapLocationPickerResult>(
+        context,
+        MaterialPageRoute(
+          builder: (context) => MapLocationPickerPage(
+            initialLat: isStart ? _currentPosition?.latitude : _destinationPosition?.latitude,
+            initialLng: isStart ? _currentPosition?.longitude : _destinationPosition?.longitude,
+          ),
+        ),
+      );
+
+      if (picked != null && mounted) {
+        setState(() {
+          if (isStart) {
+            _startLabel = picked.address;
+            _currentPosition = Position(
+              latitude: picked.latitude,
+              longitude: picked.longitude,
+              timestamp: DateTime.now(),
+              accuracy: 0,
+              altitude: 0,
+              altitudeAccuracy: 0,
+              heading: 0,
+              headingAccuracy: 0,
+              speed: 0,
+              speedAccuracy: 0,
+            );
+            _isStartCustomized = true;
+          } else {
+            _destinationLabel = picked.address;
+            _destinationPosition = Position(
+              latitude: picked.latitude,
+              longitude: picked.longitude,
+              timestamp: DateTime.now(),
+              accuracy: 0,
+              altitude: 0,
+              altitudeAccuracy: 0,
+              heading: 0,
+              headingAccuracy: 0,
+              speed: 0,
+              speedAccuracy: 0,
+            );
+            widget.onDestinationChanged?.call(_destinationLabel, _destinationPosition);
+            _moveToPosition(_destinationPosition!);
+          }
+        });
+      }
+      if (mounted) {
+        setState(() {
+          _isSearchingPlace = false;
+        });
+      }
+      return;
+    }
+
+    if (mounted) {
+      setState(() {
+        _isSearchingPlace = false;
+      });
+    }
+
+    final keyword = result.keyword?.trim() ?? '';
+    if (keyword.isEmpty) {
       return;
     }
 
     await AppSettingsStorage.addRecentPlaceSearch(
       RecentPlaceSearch(
-        keyword: keyword.trim(),
+        keyword: keyword,
         target: isStart ? 'start' : 'destination',
         searchedAtMs: DateTime.now().millisecondsSinceEpoch,
       ),
@@ -691,7 +793,7 @@ class _HomePageState extends State<HomePage>
     _loadSearchAssistData();
 
     // JSON 문자열로 감싸 JS 함수 호출 시 따옴표/공백 이슈를 방지.
-    final encodedKeyword = jsonEncode(keyword.trim());
+    final encodedKeyword = jsonEncode(keyword);
     final target = isStart ? 'start' : 'destination';
 
     try {
