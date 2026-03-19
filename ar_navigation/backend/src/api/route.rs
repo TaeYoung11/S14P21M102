@@ -176,7 +176,7 @@ fn haversine_distance(sx: f64, sy: f64, ex: f64, ey: f64) -> f64 {
 /// 혼잡도 정렬 경로 목록 조회
 #[utoipa::path(
     get,
-    path = "/route",
+    path = "/api/route",
     tag = "경로",
     params(
         ("sx" = f64, Query, description = "출발지 경도 (예: 127.0276)"),
@@ -321,7 +321,7 @@ pub async fn search_route(
 /// 경로 상세 조회 (AR waypoint 포함)
 #[utoipa::path(
     get,
-    path = "/route/detail",
+    path = "/api/route/detail",
     tag = "경로",
     params(
         ("sx" = f64, Query, description = "출발지 경도"),
@@ -376,7 +376,7 @@ pub async fn search_route_detail(
 /// TMap 보행자 경로 API를 통해 도보 구간의 상세 경로(GeoJSON)를 반환합니다.
 #[utoipa::path(
     get,
-    path = "/route/walking",
+    path = "/api/route/walking",
     tag = "경로",
     params(
         ("sx" = f64, Query, description = "출발지 경도"),
@@ -403,7 +403,7 @@ pub async fn search_walking(
 /// 노선 그래픽 데이터 조회 (실제 도로/철로 좌표)
 #[utoipa::path(
     get,
-    path = "/route/lane",
+    path = "/api/route/lane",
     tag = "경로",
     params(
         ("map_object" = String, Query, description = "경로 탐색 결과의 mapObject 값"),

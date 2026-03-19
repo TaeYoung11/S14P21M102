@@ -39,7 +39,7 @@ pub struct FareResponse {
 /// 경로 요금 조회
 #[utoipa::path(
     get,
-    path = "/fare",
+    path = "/api/fare",
     tag = "요금",
     params(
         ("sx" = f64, Query, description = "출발지 경도"),
