@@ -809,7 +809,7 @@ class _HomePageState extends State<HomePage>
 
     try {
       await _webViewController!.runJavaScript(
-        'window.__searchPlace($encodedKeyword, "$target");',
+        'window.__searchPlace($encodedKeyword, "$target", ${_currentPosition?.latitude}, ${_currentPosition?.longitude});',
       );
 
       // 결과 선택 후 최종 안내를 보여주므로 여기서는 추가 메시지를 생략.

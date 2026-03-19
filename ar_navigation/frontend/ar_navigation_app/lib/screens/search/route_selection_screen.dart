@@ -378,7 +378,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
     try {
       final encodedKeyword = jsonEncode(keyword.trim());
       await _searchWebViewController!.runJavaScript(
-        'window.__searchPlace($encodedKeyword, "destination");',
+        'window.__searchPlace($encodedKeyword, "destination", $_cachedUserLatitude, $_cachedUserLongitude);',
       );
       final results = await completer.future.timeout(
         const Duration(seconds: 8),
