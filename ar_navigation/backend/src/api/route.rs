@@ -37,11 +37,6 @@ pub struct LaneQuery {
     pub map_object: String,
 }
 
-#[derive(Deserialize, ToSchema)]
-pub struct BusLaneDetailQuery {
-    pub bus_id: String,
-}
-
 // 응답 스키마 (Swagger 문서용)
 
 #[derive(Serialize, ToSchema)]
@@ -104,8 +99,6 @@ pub struct StationSchema {
     pub y: f64,
     /// 정류장 ID (버스 도착 예정 조회용)
     pub station_id: Option<i64>,
-    /// 정류장 고유번호 (ARS ID)
-    pub ars_id: Option<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -146,7 +139,6 @@ pub struct SegmentDetailSchema {
     pub bus_id: Option<i64>,
     pub bus_local_id: Option<String>,      
     pub local_station_id: Option<String>, 
-    pub ars_id: Option<String>,
     pub map_object: Option<String>,
 }
 
@@ -202,7 +194,7 @@ pub async fn search_route(
     println!("[Route] 거리: {:.0}m → 도보 + 대중교통 동시 탐색", distance);
 
     let cache_key = format!(
-        "route:list:v4:{:.4}:{:.4}:{:.4}:{:.4}",
+        "route:list:{:.4}:{:.4}:{:.4}:{:.4}",
         query.sx, query.sy, query.ex, query.ey
     );
 
@@ -346,7 +338,7 @@ pub async fn search_route_detail(
 
     let path_index = query.path_index.unwrap_or(0);
     let cache_key = format!(
-        "route:detail:v4:{:.4}:{:.4}:{:.4}:{:.4}:{}",
+        "route:detail:{:.4}:{:.4}:{:.4}:{:.4}:{}",
         query.sx, query.sy, query.ex, query.ey, path_index
     );
 

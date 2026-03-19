@@ -75,8 +75,7 @@ pub struct SegmentDetail {
     pub station_id: Option<i64>,    // 지하철/버스 정류장 ID (실시간 조회용)
     pub bus_id: Option<i64>,
     pub bus_local_id: Option<String>,      
-    pub local_station_id: Option<String>,
-    pub ars_id: Option<String>,
+    pub local_station_id: Option<String>,  
     pub map_object: Option<String>,
 }
 
@@ -89,7 +88,6 @@ pub struct StationPoint {
     pub y: f64,
     pub station_id: Option<i64>,
     pub local_station_id: Option<String>,
-    pub ars_id: Option<String>,
 }
 
 pub struct OdsayService {
@@ -184,7 +182,6 @@ impl OdsayService {
 
         let path = response["result"]["path"].as_array()?.get(path_index)?;
         let info = &path["info"];
-        let global_map_obj = info["mapObj"].as_str();
         let sub_paths = path["subPath"].as_array()?;
 
         let segments = sub_paths.iter().map(|sp| {
@@ -212,7 +209,6 @@ impl OdsayService {
                 None
             };
 
-<<<<<<< HEAD
             let start_exit_no = if traffic_type == 1 {
                 sp["startExitNo"].as_str().map(|s| s.to_string())
             } else {
@@ -227,52 +223,36 @@ impl OdsayService {
 
             let local_station_id = sp["startLocalStationID"]
                 .as_str()
-=======
-            // 버스 정류장 번호표 ID: passStopList 첫 정류장의 localStationID가 실제 번호표 ID
-            // startLocalStationID는 ODSay 내부 ID (너무 길 수 있음)
-            let local_station_id = sp["passStopList"]["stations"]
-                .as_array()
-                .and_then(|arr| arr.first())
-                .and_then(|st| st["localStationID"].as_str())
-                .map(|s| s.to_string())
-                // 폴백: startLocalStationID
-                .or_else(|| sp["startLocalStationID"].as_str().map(|s| s.to_string()));
-
-            let ars_id = sp["passStopList"]["stations"]
-                .as_array()
-                .and_then(|arr| arr.first())
-                .and_then(|st| st["arsID"].as_str())
->>>>>>> 59a5fbdf3fcf14b09757fc57c51fdd3a977663d5
                 .map(|s| s.to_string());
 
-            let map_object = if traffic_type == 1 || traffic_type == 2 {
-                // 1. ODSay 세그먼트 레벨 mapObject/mapObj 확인
-                let segment_obj = sp["mapObject"].as_str()
-                    .or_else(|| sp["mapObj"].as_str());
-
-                if let Some(obj) = segment_obj {
-                    Some(obj.to_string())
-                } else if let Some(global) = global_map_obj {
-                    // 2. 전체 경로 레벨 mapObj (폴백)
-                    Some(global.to_string())
-                } else {
-                    // 3. 직접 합성 (User Spec: BaseX:BaseY@ID:Class:StartIdx:EndIdx)
-                    // Class: 1(Bus), 2(Subway)
-                    let class = if traffic_type == 1 { 2 } else { 1 };
-                    let id = if traffic_type == 1 {
-                        sp["lane"][0]["subwayCode"].as_i64()
+            let map_object = match traffic_type {
+                1 => {
+                    // ODSay 원본 mapObject 필드 먼저 확인
+                    if let Some(map_obj) = sp["mapObject"].as_str() {
+                        Some(map_obj.to_string())
                     } else {
-                        sp["lane"][0]["busID"].as_i64()
-                    }.unwrap_or(0);
-                    let s_idx = sp["startID"].as_i64().unwrap_or(-1);
-                    let e_idx = sp["endID"].as_i64().unwrap_or(-1);
-                    
-                    // 0:0@... 형식으로 합성 (상대 좌표계)
-                    println!("[to_route_detail] map_object 직접 합성: 0:0@{}:{}:{}:{}", id, class, s_idx, e_idx);
-                    Some(format!("0:0@{}:{}:{}:{}", id, class, s_idx, e_idx))
+                        // 없으면 직접 조합
+                        let lane_id  = sp["lane"][0]["subwayCode"].as_i64().unwrap_or(0);
+                        let start_id = sp["startID"].as_i64().unwrap_or(0);
+                        let end_id   = sp["endID"].as_i64().unwrap_or(0);
+                        let start_x  = sp["startX"].as_f64().unwrap_or(0.0);
+                        let start_y  = sp["startY"].as_f64().unwrap_or(0.0);
+                        Some(format!("{}:{}@{}:{}:{}:{}", start_x, start_y, traffic_type, lane_id, start_id, end_id))
+                    }
                 }
-            } else {
-                None
+                2 => {
+                    if let Some(map_obj) = sp["mapObject"].as_str() {
+                        Some(map_obj.to_string())
+                    } else {
+                        let lane_id  = sp["lane"][0]["busID"].as_i64().unwrap_or(0);
+                        let start_id = sp["startID"].as_i64().unwrap_or(0);
+                        let end_id   = sp["endID"].as_i64().unwrap_or(0);
+                        let start_x  = sp["startX"].as_f64().unwrap_or(0.0);
+                        let start_y  = sp["startY"].as_f64().unwrap_or(0.0);
+                        Some(format!("{}:{}@{}:{}:{}:{}", start_x, start_y, traffic_type, lane_id, start_id, end_id))
+                    }
+                }
+                _ => None,
             };
 
             // 경유 정류장/역 파싱 (AR waypoint)
@@ -283,15 +263,14 @@ impl OdsayService {
                 .map(|st| StationPoint {
                     index: st["index"].as_i64().unwrap_or(0),
                     name: st["stationName"].as_str().unwrap_or("").to_string(),
-                    x: st["x"].as_f64()
-                        .or_else(|| st["x"].as_str().and_then(|s| s.parse().ok()))
+                    x: st["x"].as_str()
+                        .and_then(|s| s.parse::<f64>().ok())
                         .unwrap_or(0.0),
-                    y: st["y"].as_f64()
-                        .or_else(|| st["y"].as_str().and_then(|s| s.parse().ok()))
+                    y: st["y"].as_str()
+                        .and_then(|s| s.parse::<f64>().ok())
                         .unwrap_or(0.0),
                     station_id: st["stationID"].as_i64(),
-                    local_station_id: st["localStationID"].as_str().map(|s| s.to_string()),
-                    ars_id: st["arsID"].as_str().map(|s| s.to_string()),
+                    local_station_id: st["localStationID"].as_str().map(|s| s.to_string()),  // ← 추가
                 })
                 .collect();
 
@@ -301,31 +280,23 @@ impl OdsayService {
                 distance: sp["distance"].as_i64().unwrap_or(0),
                 start_name: sp["startName"].as_str().map(|s| s.to_string()),
                 end_name: sp["endName"].as_str().map(|s| s.to_string()),
-                start_x: sp["startX"].as_f64().or_else(|| sp["startX"].as_str().and_then(|s| s.parse().ok())),
-                start_y: sp["startY"].as_f64().or_else(|| sp["startY"].as_str().and_then(|s| s.parse().ok())),
-                end_x: sp["endX"].as_f64().or_else(|| sp["endX"].as_str().and_then(|s| s.parse().ok())),
-                end_y: sp["endY"].as_f64().or_else(|| sp["endY"].as_str().and_then(|s| s.parse().ok())),
+                start_x: sp["startX"].as_f64(),
+                start_y: sp["startY"].as_f64(),
+                end_x: sp["endX"].as_f64(),
+                end_y: sp["endY"].as_f64(),
                 lane_name,
                 stations,
                 // 지하철 출구 좌표 (AR 진입/탈출 지점)
-<<<<<<< HEAD
                 start_exit_x: sp["startExitX"].as_f64(),
                 start_exit_y: sp["startExitY"].as_f64(),
                 end_exit_x: sp["endExitX"].as_f64(),
                 end_exit_y: sp["endExitY"].as_f64(),
                 start_exit_no,  
                 end_exit_no,    
-=======
-                start_exit_x: sp["startExitX"].as_f64().or_else(|| sp["startExitX"].as_str().and_then(|s| s.parse().ok())),
-                start_exit_y: sp["startExitY"].as_f64().or_else(|| sp["startExitY"].as_str().and_then(|s| s.parse().ok())),
-                end_exit_x: sp["endExitX"].as_f64().or_else(|| sp["endExitX"].as_str().and_then(|s| s.parse().ok())),
-                end_exit_y: sp["endExitY"].as_f64().or_else(|| sp["endExitY"].as_str().and_then(|s| s.parse().ok())),
->>>>>>> 59a5fbdf3fcf14b09757fc57c51fdd3a977663d5
                 station_id: sp["startID"].as_i64(),
                 bus_id,
                 bus_local_id,       
                 local_station_id,
-                ars_id,
                 map_object,
             }
         }).collect();
@@ -396,28 +367,35 @@ impl OdsayService {
         map_object: &str,
     ) -> Result<serde_json::Value, reqwest::Error> {
 
-        let converted = map_object.to_string();
+        // 소수점 좌표 → 정수 변환
+        // "127.036371:37.500643@1:2:221:222" → "127:37@1:2:221:222"
+        let converted = if let Some(at_pos) = map_object.find('@') {
+            let coords = &map_object[..at_pos];
+            let rest   = &map_object[at_pos..];
+            let parts: Vec<&str> = coords.split(':').collect();
+            if parts.len() == 2 {
+                let x = parts[0].parse::<f64>().unwrap_or(0.0) as i64;
+                let y = parts[1].parse::<f64>().unwrap_or(0.0) as i64;
+                format!("{}:{}{}", x, y, rest)
+            } else {
+                map_object.to_string()
+            }
+        } else {
+            map_object.to_string()
+        };
+
+        println!("[loadLane] 원본: {} → 변환: {}", map_object, converted);
 
         let encoded_key = encode(&self.api_key).to_string();
         let encoded_map = encode(&converted).to_string();
-        
-        // loadLane을 사용하고 lang=0을 고정합니다.
         let url = format!(
-            "https://api.odsay.com/v1/api/loadLane?mapObject={}&apiKey={}&lang=0",
+            "https://api.odsay.com/v1/api/loadLane?mapObject={}&apiKey={}",
             encoded_map, encoded_key
         );
 
-        let response = self.client.get(&url).send().await?;
-        let status = response.status();
-        let text = response.text().await?;
-        
-        println!("[loadLane] ODSay Status: {}, URL: {}", status, url);
-        if !status.is_success() {
-            println!("[loadLane] ODSay Error Body: {}", text);
-        }
-
+        let text = self.client.get(&url).send().await?.text().await?;
         let json: serde_json::Value = serde_json::from_str(&text)
-            .unwrap_or(serde_json::json!({"error": "파싱 실패", "status": status.as_u16(), "raw": text}));
+            .unwrap_or(serde_json::json!({"error": "파싱 실패"}));
 
         Ok(json)
     }
