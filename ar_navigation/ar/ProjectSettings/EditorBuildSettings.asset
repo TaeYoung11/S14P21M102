@@ -1,3 +1,11 @@
-version https://git-lfs.github.com/spec/v1
-oid sha256:ec5e190893ed9cdcd03929b1d46915fc135e7caf4e02d11552a2f9dfec90c51a
-size 607
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1045 &1
+EditorBuildSettings:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Scenes: []
+  m_configObjects:
+    UnityEditor.XR.ARCore.ARCoreSettings: {fileID: 11400000, guid: 1f938f979b191154fa1f1167540e3c25, type: 2}
+    UnityEditor.XR.ARKit.ARKitSettings: {fileID: 11400000, guid: 66a68897ce488c94ab258de724b63e46, type: 2}
+    com.unity.xr.arfoundation.simulation_settings: {fileID: 11400000, guid: ae648d8c4d31bf34682d49ab66b64dd3, type: 2}
