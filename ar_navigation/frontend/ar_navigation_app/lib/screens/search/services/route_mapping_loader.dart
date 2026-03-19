@@ -95,9 +95,9 @@ class RouteMappingLoader {
   }) async {
     final segment = detail.segments[index];
 
-    // 1. 지하철: ODSay Lane Graphic 시도 (버스는 ODSay가 상세 좌표를 주지 않으므로 제외)
+    // 1. 대중교통(지하철/버스): ODSay Lane Graphic 시도
     final mapObject = segment.mapObject?.trim();
-    if (segment.trafficType == 1 &&
+    if ((segment.trafficType == 1 || segment.trafficType == 2) &&
         mapObject != null &&
         mapObject.isNotEmpty) {
       try {
