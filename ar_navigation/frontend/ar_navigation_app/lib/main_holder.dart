@@ -226,6 +226,7 @@ class _MainHolderState extends State<MainHolder> {
               onAddFavoriteDestination: _addFavoriteDestination,
               externalDestinationLabel: _destinationLabel,
               externalDestinationPosition: _destinationPosition,
+              isPreview: widget.isPreview,
             ),
             FavoriteDestinationsPage(
               destinationFavorites: _favoriteDestinations,

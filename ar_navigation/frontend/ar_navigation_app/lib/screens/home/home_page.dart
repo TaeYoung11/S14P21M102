@@ -29,6 +29,7 @@ class HomePage extends StatefulWidget {
   final Future<bool> Function(String, Position)? onAddFavoriteDestination;
   final String externalDestinationLabel;
   final Position? externalDestinationPosition;
+  final bool isPreview;
 
   const HomePage({
     super.key,
@@ -37,6 +38,7 @@ class HomePage extends StatefulWidget {
     this.onAddFavoriteDestination,
     this.externalDestinationLabel = '',
     this.externalDestinationPosition,
+    this.isPreview = false,
   });
 
   @override
@@ -83,12 +85,16 @@ class _HomePageState extends State<HomePage>
       duration: const Duration(milliseconds: 220),
     )..addListener(_onHeadingAnimationTick);
     _headingNotifier.addListener(_onHeadingValueChanged);
-    _startCompassTracking();
+    if (!widget.isPreview) {
+      _startCompassTracking();
+    }
     if (_supportsKakaoMap && _kakaoApiKey.isNotEmpty) {
       _initializeWebMap();
     }
     _loadSearchAssistData();
-    _updateCurrentLocation();
+    if (!widget.isPreview) {
+      _updateCurrentLocation();
+    }
   }
 
   Future<void> _loadSearchAssistData() async {

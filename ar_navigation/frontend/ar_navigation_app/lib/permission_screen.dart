@@ -50,6 +50,8 @@ class _PermissionScreenState extends State<PermissionScreen>
     final geoPermission = await Geolocator.checkPermission();
     final locationGranted = geoPermission == LocationPermission.always ||
         geoPermission == LocationPermission.whileInUse;
+    // 알림 권한과 백그라운드 위치 권한은 권장 사항이지만, 
+    // 최소한 카메라와 일반 위치 권한이 있어야 메인으로 진입하게 한다.
     return cameraGranted && locationGranted;
   }
 
@@ -71,10 +73,11 @@ class _PermissionScreenState extends State<PermissionScreen>
     }
     _isHandlingPermission = true;
 
-    // 카메라 및 위치 권한 요청
+    // 카메라, 위치, 알림 권한 요청
     final statuses = await [
       Permission.camera,
       Permission.location,
+      Permission.notification,
     ].request();
 
     // Android 기기마다 Permission.location 결과가 다르게 보고될 수 있어
@@ -82,6 +85,12 @@ class _PermissionScreenState extends State<PermissionScreen>
     var geoPermission = await Geolocator.checkPermission();
     if (geoPermission == LocationPermission.denied) {
       geoPermission = await Geolocator.requestPermission();
+    }
+
+    // 백그라운드 위치 권한 요청 (선택 사항)
+    if (geoPermission == LocationPermission.whileInUse) {
+      await Permission.locationAlways.request();
+      geoPermission = await Geolocator.checkPermission();
     }
 
     final isCameraGranted = statuses[Permission.camera]?.isGranted ?? false;
@@ -105,7 +114,7 @@ class _PermissionScreenState extends State<PermissionScreen>
       context: context,
       builder: (context) => AlertDialog(
         title: const Text("권한 필요"),
-        content: const Text("앱 기능을 이용하려면 카메라와 위치 권한이 필요합니다. 설정에서 허용해 주세요."),
+        content: const Text("앱 기능을 이용하려면 카메라, 위치, 알림 권한이 필요합니다. 설정에서 허용해 주세요."),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
@@ -160,6 +169,18 @@ class _PermissionScreenState extends State<PermissionScreen>
                         Icons.location_on_outlined,
                         "위치",
                         "현재 위치 실시간 경로 안내",
+                      ),
+                      const SizedBox(height: 12),
+                      _buildIconTile(
+                        Icons.notifications_none_outlined,
+                        "알림",
+                        "경로 이탈 및 하차 알림 제공",
+                      ),
+                      const SizedBox(height: 12),
+                      _buildIconTile(
+                        Icons.history_toggle_off_outlined,
+                        "백그라운드",
+                        "화면이 꺼져도 위치 추적 유지",
                       ),
                       const SizedBox(height: 32),
                       SizedBox(
