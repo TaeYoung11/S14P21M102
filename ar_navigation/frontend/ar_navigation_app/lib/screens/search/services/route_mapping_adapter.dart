@@ -250,7 +250,11 @@ class RouteMappingAdapter {
   static Map<String, dynamic> extractGeoJsonFromSegments(List<RouteSegmentDetail> segments) {
     final coordinates = <List<double>>[];
     for (final segment in segments) {
-      final points = extractFromSegmentNodes(segment);
+      // 고정밀 좌표(pathPoints)가 있으면 우선적으로 사용하고, 없으면 정류장 노드 기반 직선 연결 사용
+      final points = (segment.pathPoints != null && segment.pathPoints!.isNotEmpty)
+          ? segment.pathPoints!
+          : extractFromSegmentNodes(segment);
+          
       for (final p in points) {
         coordinates.add([p.lng, p.lat]);
       }

@@ -34,6 +34,7 @@ String buildKakaoMapHtml({
       let routePolylines = [];
       let routeArrows = [];
       let transitMarkers = [];
+      window.__lastSegments = []; // Store for zoom-based refresh
       let showMarkerLabels = false;
       let lastHeading = 0;
       let mapInitRequested = false;
@@ -47,6 +48,27 @@ String buildKakaoMapHtml({
           return null;
         }
         return new kakao.maps.LatLng(lat, lng);
+      }
+
+      function darkenHexColor(hex, amount) {
+          try {
+              let color = (hex || '#1F67D8').trim();
+              if (color.startsWith('#')) color = color.slice(1);
+              if (color.length === 3) color = color.split('').map(c => c + c).join('');
+              
+              const num = parseInt(color, 16);
+              let r = (num >> 16) - amount;
+              let g = ((num >> 8) & 0x00FF) - amount;
+              let b = (num & 0x0000FF) - amount;
+              
+              r = Math.max(0, r);
+              g = Math.max(0, g);
+              b = Math.max(0, b);
+              
+              return "#" + ((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1);
+          } catch (_) {
+              return '#222222';
+          }
       }
 
       function resolveNearbyPlace(lat, lng) {
@@ -140,7 +162,7 @@ String buildKakaoMapHtml({
         }
       }
 
-      window.__searchPlace = function(keyword, target) {
+      window.__searchPlace = function(keyword, target, userLat, userLng) {
         try {
           if (!window.kakao || !kakao.maps || !kakao.maps.services) {
             return;
@@ -155,6 +177,12 @@ String buildKakaoMapHtml({
           const isStationQuery = queryNorm.endsWith('역');
 
           const places = new kakao.maps.services.Places();
+          const options = { size: 15 };
+          
+          if (userLat && userLng) {
+            options.location = new kakao.maps.LatLng(userLat, userLng);
+            options.sort = kakao.maps.services.SortBy.ACCURACY; 
+          }
 
           places.keywordSearch(
             query,
@@ -197,24 +225,14 @@ String buildKakaoMapHtml({
                   return score;
                 };
 
-                const hasStrongNameMatch = data.some(function(item) {
-                  const nameNorm = normalized(item.place_name);
-                  return nameNorm.includes(queryNorm);
-                });
-
-                const pool = hasStrongNameMatch
-                    ? data.filter(function(item) {
-                        return normalized(item.place_name).includes(queryNorm);
-                      })
-                    : data;
-
-                const ranked = pool
+                // 과도한 필터링 대신 카카오 SDK의 검색 결과를 최대한 활용
+                const ranked = data
                     .slice()
                     .sort(function(a, b) {
                       return scoreCandidate(b) - scoreCandidate(a);
                     });
 
-                const candidates = ranked.slice(0, 8).map(function(item) {
+                const candidates = ranked.slice(0, 10).map(function(item) {
                   return {
                     placeName: item.place_name || '',
                     roadAddress: item.road_address_name || '',
@@ -238,9 +256,7 @@ String buildKakaoMapHtml({
                 }
               }
             },
-            {
-              size: 15,
-            },
+            options
           );
         } catch (e) {
           if (typeof MapError !== 'undefined') {
@@ -381,6 +397,17 @@ String buildKakaoMapHtml({
           locationHeadingLayer = headingLayer;
           locationFovLayer = fan;
           locationArrowLayer = arrow;
+          
+          // Apply current heading and FOV visibility to the new content
+          if (typeof lastHeading === 'number') {
+            locationHeadingLayer.style.transform = 'translate(-50%, -50%) rotate(' + lastHeading + 'deg)';
+          }
+          if (window.__fovVisible) {
+            locationFovLayer.style.opacity = '1';
+            locationFovLayer.style.transform = 'translate(-50%, -50%) scale(1)';
+            locationArrowLayer.style.opacity = '0';
+          }
+          
           locationOverlay.setContent(marker);
           locationOverlay.setMap(map);
           locationOverlay.setPosition(position);
@@ -536,13 +563,26 @@ String buildKakaoMapHtml({
 
           clearRouteLines();
 
+          // 0. Border Polyline (Outline)
+          const borderPolyline = new kakao.maps.Polyline({
+            path: path,
+            strokeWeight: 14,
+            strokeColor: darkenHexColor('#1F67D8', 45),
+            strokeOpacity: 0.35,
+            strokeStyle: 'solid',
+            zIndex: 0,
+          });
+          borderPolyline.setMap(map);
+          routePolylines.push(borderPolyline);
+
+          // 1. Main Polyline
           routePolyline = new kakao.maps.Polyline({
             path: path,
-            strokeWeight: 6,
+            strokeWeight: 10,
             strokeColor: '#1F67D8',
-            strokeOpacity: 0.88,
+            strokeOpacity: 0.65,
             strokeStyle: 'solid',
-            endArrow: true,
+            zIndex: 1,
           });
           routePolyline.setMap(map);
 
@@ -558,8 +598,15 @@ String buildKakaoMapHtml({
           if (path.length === 1) {
             map.setCenter(path[0]);
           } else {
-            map.setBounds(bounds, 36, 36, 36, 36);
+            map.setBounds(bounds, 48, 48, 48, 48);
           }
+
+          // Delay visibility update until setBounds finishes
+          setTimeout(function() {
+            if (map && window.__updateTransitMarkersVisibility) {
+               window.__updateTransitMarkersVisibility(map.getLevel());
+            }
+          }, 150);
         } catch (e) {
           if (typeof MapError !== 'undefined') {
             MapError.postMessage(String(e));
@@ -632,13 +679,26 @@ String buildKakaoMapHtml({
 
           clearRouteLines();
 
+          // 0. Border Polyline (Outline)
+          const borderPolyline = new kakao.maps.Polyline({
+            path: path,
+            strokeWeight: 14,
+            strokeColor: darkenHexColor('#1F67D8', 45),
+            strokeOpacity: 0.3,
+            strokeStyle: 'solid',
+            zIndex: 0,
+          });
+          borderPolyline.setMap(map);
+          routePolylines.push(borderPolyline);
+
+          // 1. Main Polyline
           routePolyline = new kakao.maps.Polyline({
             path: path,
-            strokeWeight: 6,
-            strokeColor: '#1F67D8',
-            strokeOpacity: 0.9,
-            strokeStyle: 'solid',
-            endArrow: true,
+            strokeWeight: 10,
+            strokeColor: '#0315E8',
+            strokeOpacity: 0.88,
+            strokeStyle: 'shortdot',
+            zIndex: 1,
           });
           routePolyline.setMap(map);
 
@@ -717,27 +777,210 @@ String buildKakaoMapHtml({
             const color = (segment && segment.color) ? String(segment.color) : '#1F67D8';
             const trafficType = Number(segment && segment.trafficType);
 
-            // 1. Thick Polyline
+            // 0. Border Polyline (Outline)
+            const borderPolyline = new kakao.maps.Polyline({
+              path: path,
+              strokeWeight: (trafficType === 3 ? 7 : 10) + 4,
+              strokeColor: darkenHexColor(color, 45),
+              strokeOpacity: trafficType === 3 ? 0 : 0.3, // No border for walking as requested
+              strokeStyle: 'solid',
+              zIndex: 0,
+            });
+            borderPolyline.setMap(map);
+            routePolylines.push(borderPolyline);
+
+            // 1. Main Polyline
             const polyline = new kakao.maps.Polyline({
               path: path,
               strokeWeight: trafficType === 3 ? 7 : 10,
               strokeColor: color,
-              strokeOpacity: trafficType === 3 ? 0.9 : 0.88,
+              strokeOpacity: 0.68, // Primary color opacity
               strokeStyle: trafficType === 3 ? 'shortdot' : 'solid',
-              endArrow: false,
+              zIndex: 1,
             });
             polyline.setMap(map);
             routePolylines.push(polyline);
+            
+            // 2. Adaptive Arrows (to be managed by zoom_changed)
+            // No static arrows here anymore. window.__updateAdaptiveArrows will handle it.
 
-            // 2. Draw directional arrows (dots/arrows) along the path for transit
-            if (trafficType !== 3 && path.length > 2) {
-              const arrowColor = '#FFFFFF';
-              const interval = 10; // Draw every N points
-              for (let i = interval; i < path.length; i += interval) {
+            // 3. Add transit marker (icon + text) at the boarding point
+            if (trafficType === 1 || trafficType === 2) {
+              const boardingPos = path[0];
+              const laneName = segment.laneName || '';
+              const stationName = segment.startName || '';
+              
+              const iconEmoji = trafficType === 1 ? '🚇' : '🚌';
+              
+              const boardingHtml = `
+                <div style="position:relative; width:36px; height:36px;">
+                  <!-- Circle Icon -->
+                  <div style="position:absolute; left:50%; top:50%; width:24px; height:24px; background:\${color}; border-radius:50%; border:3px solid #FFFFFF; box-shadow:0 3px 8px rgba(0,0,0,0.3); transform:translate(-50%, -50%); display:flex; align-items:center; justify-content:center; z-index:2;">
+                    <span style="font-size:12px; transform:translateY(-1px);">\${iconEmoji}</span>
+                  </div>
+                  <div style="position:absolute; left:50%; top:50%; width:24px; height:24px; background:\${color}; border-radius:50%; transform:translate(-50%, -50%); animation:pulseBoarding 2s infinite; z-index:1;"></div>
+                  
+                  <!-- Top Bubble (Lane Info) -->
+                  \${laneName ? `
+                    <div style="position:absolute; left:50%; bottom:100%; margin-bottom:8px; transform:translateX(-50%); background:\${color}; color:white; padding:2px 8px; border-radius:8px; font-size:10px; font-weight:bold; white-space:nowrap; box-shadow:0 1px 4px rgba(0,0,0,0.2); border:1.5px solid #FFFFFF; z-index:3;">
+                      \${laneName}
+                    </div>
+                  ` : ''}
+
+                  <!-- Bottom Label (Station Name) -->
+                  \${stationName ? `
+                    <div style="position:absolute; left:50%; top:100%; margin-top:8px; transform:translateX(-50%); background:rgba(255,255,255,0.95); color:#333333; padding:2px 8px; border-radius:12px; font-size:11px; font-weight:bold; white-space:nowrap; box-shadow:0 2px 6px rgba(0,0,0,0.15); border:1px solid #EEEEEE; z-index:3;">
+                      \${stationName}
+                    </div>
+                  ` : ''}
+                </div>
+              `;
+              
+              const boardingMarker = new kakao.maps.CustomOverlay({
+                position: boardingPos,
+                content: boardingHtml,
+                xAnchor: 0.5,
+                yAnchor: 0.5,
+                zIndex: 6,
+              });
+              
+              // Hide initially
+              boardingMarker.setMap(null);
+              transitMarkers.push(boardingMarker);
+
+              // 3.1. Add alighting marker (End of transit segment)
+              const alightingPos = path[path.length - 1];
+              const alightingStationName = segment.endName || '';
+              
+              if (alightingStationName) {
+                const alightingHtml = `
+                  <div style="position:relative;">
+                    <div style="width:22px; height:22px; background:rgba(255,255,255,0.95); border:2.5px solid \${color}; border-radius:50%; box-shadow:0 2px 5px rgba(0,0,0,0.2); display:flex; align-items:center; justify-content:center;">
+                      <div style="width:6px; height:6px; background:\${color}; border-radius:50%;"></div>
+                    </div>
+                    <!-- Bottom Label (Station Name) -->
+                    <div style="position:absolute; left:50%; top:100%; margin-top:6px; transform:translateX(-50%); background:rgba(255,255,255,0.92); color:#444444; padding:2px 7px; border-radius:10px; font-size:10px; font-weight:bold; white-space:nowrap; box-shadow:0 1px 4px rgba(0,0,0,0.15); border:1px solid #EEEEEE; z-index:3;">
+                      \${alightingStationName} (하차)
+                    </div>
+                  </div>
+                `;
+                
+                const alightingMarker = new kakao.maps.CustomOverlay({
+                  position: alightingPos,
+                  content: alightingHtml,
+                  xAnchor: 0.5,
+                  yAnchor: 0.5,
+                  zIndex: 5,
+                });
+                
+                alightingMarker.setMap(null);
+                transitMarkers.push(alightingMarker);
+              }
+            }
+
+            // 4. Add Walking Start marker
+            if (trafficType === 3 && path.length > 0) {
+                const walkPos = path[0];
+                const walkStartName = segment.startName || '';
+                const walkHtml = `
+                  <div style="position:relative; display:flex; flex-direction:column; align-items:center;">
+                    <div style="width:26px; height:26px; background:#FFFFFF; border-radius:50%; border:2.2px solid #0315E8; display:flex; align-items:center; justify-content:center; box-shadow:0 2px 5px rgba(0,0,0,0.22);">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="#0315E8">
+                        <path d="M13.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM9.8 8.9L7 21.5l2.1.4 1.8-8.2 2.1 2V22h2v-8.3l-2.1-2 1.1-5c1.6 1.1 3.2 1.3 3.2 1.3V6c-1.6 0-3.3-1.1-4.2-2.5l-.9-1.5c-.4-.6-1-.9-1.6-.9-1 0-2.3.8-2.3 2.3 0 .7.3 1.4.7 1.9l2.2 2.1z"/>
+                      </svg>
+                    </div>
+                    \${walkStartName ? `
+                      <div style="margin-top:4px; background:rgba(255,255,255,0.92); color:#444444; padding:2px 7px; border-radius:10px; font-size:10px; font-weight:bold; white-space:nowrap; box-shadow:0 1px 4px rgba(0,0,0,0.15); border:1px solid #EEEEEE; z-index:3;">
+                        \${walkStartName}
+                      </div>
+                    ` : ''}
+                  </div>
+                `;
+                const walkMarker = new kakao.maps.CustomOverlay({
+                  position: walkPos,
+                  content: walkHtml,
+                  xAnchor: 0.5,
+                  yAnchor: 0.5,
+                  zIndex: 4,
+                });
+                
+                // Initially hide to prevent flicker before setBounds
+                walkMarker.setMap(null);
+                transitMarkers.push(walkMarker);
+            }
+          });
+
+          window.__lastSegments = segments; 
+          window.__updateAdaptiveArrows(map.getLevel());
+
+          if (!firstPoint || !lastPoint) {
+            return;
+          }
+
+          createOrMoveMarker(firstPoint.getLat(), firstPoint.getLng());
+          createOrMoveDestinationMarker(lastPoint.getLat(), lastPoint.getLng());
+
+          if (firstPoint.getLat() === lastPoint.getLat() && firstPoint.getLng() === lastPoint.getLng()) {
+            map.setCenter(firstPoint);
+          } else {
+            map.setBounds(bounds, 48, 48, 48, 48);
+          }
+
+          // Delay visibility update until setBounds finishes
+          setTimeout(function() {
+            if (map && window.__updateTransitMarkersVisibility) {
+               window.__updateTransitMarkersVisibility(map.getLevel());
+            }
+          }, 150);
+        } catch (e) {
+          if (typeof MapError !== 'undefined') {
+            MapError.postMessage(String(e));
+          }
+        }
+      };
+
+      window.__updateAdaptiveArrows = function(level) {
+        try {
+          if (!map || !Array.isArray(window.__lastSegments)) return;
+
+          // Clear existing arrows
+          if (Array.isArray(routeArrows)) {
+            routeArrows.forEach(function(arrow) {
+              if (arrow && arrow.setMap) arrow.setMap(null);
+            });
+          }
+          routeArrows = [];
+
+          // Determine arrow interval based on zoom level (level 1-14)
+          // Lower values = More arrows
+          let interval = 0;
+          if (level <= 2) interval = 2; // Twice as many
+          else if (level <= 4) interval = 4;
+          else if (level <= 6) interval = 8;
+          else if (level <= 8) interval = 16;
+          else if (level <= 10) interval = 32;
+          
+          if (interval === 0) return;
+
+          window.__lastSegments.forEach(function(segment) {
+            const trafficType = Number(segment && segment.trafficType);
+            if (trafficType === 3) return; // No arrows for walking
+
+            const rawPoints = segment && segment.points;
+            if (!Array.isArray(rawPoints) || rawPoints.length < 2) return;
+
+            const path = [];
+            rawPoints.forEach(function(item) {
+              const p = createLatLng(item.lat, item.lng);
+              if (p) path.push(p);
+            });
+
+            if (path.length < 2) return;
+
+            for (let i = interval; i < path.length; i += interval) {
                 const p1 = path[i - 1];
                 const p2 = path[i];
                 
-                // Calculate bearing for rotation
                 const lat1 = p1.getLat() * Math.PI / 180;
                 const lat2 = p2.getLat() * Math.PI / 180;
                 const lon1 = p1.getLng() * Math.PI / 180;
@@ -757,91 +1000,9 @@ String buildKakaoMapHtml({
                 });
                 arrowOverlay.setMap(map);
                 routeArrows.push(arrowOverlay);
-              }
-            }
-
-            // 3. Add transit marker (icon + text) at the boarding point
-            if (trafficType === 1 || trafficType === 2) {
-              const boardingPos = path[0];
-              const laneName = segment.laneName || '';
-              
-              const iconEmoji = trafficType === 1 ? '🚇' : '🚌';
-              
-              const boardingHtml = `
-                <div style="position:relative; width:36px; height:36px;">
-                  <div style="position:absolute; left:50%; top:50%; width:24px; height:24px; background:\${color}; border-radius:50%; border:3px solid #FFFFFF; box-shadow:0 3px 8px rgba(0,0,0,0.3); transform:translate(-50%, -50%); display:flex; align-items:center; justify-content:center; z-index:2;">
-                    <span style="font-size:12px; transform:translateY(-1px);">\${iconEmoji}</span>
-                  </div>
-                  <div style="position:absolute; left:50%; top:50%; width:24px; height:24px; background:\${color}; border-radius:50%; transform:translate(-50%, -50%); animation:pulseBoarding 2s infinite; z-index:1;"></div>
-                  
-                  \${laneName ? `
-                    <div style="position:absolute; left:50%; top:-12px; transform:translateX(-50%); background:\${color}; color:white; padding:2px 8px; border-radius:8px; font-size:10px; font-weight:bold; white-space:nowrap; box-shadow:0 1px 4px rgba(0,0,0,0.2); border:1.5px solid #FFFFFF; z-index:3;">
-                      \${laneName}
-                    </div>
-                  ` : ''}
-                </div>
-              `;
-              
-              const boardingMarker = new kakao.maps.CustomOverlay({
-                position: boardingPos,
-                content: boardingHtml,
-                xAnchor: 0.5,
-                yAnchor: 0.5,
-                zIndex: 6,
-              });
-              
-              const currentZoom = map.getLevel();
-              if (currentZoom > 5) {
-                 boardingMarker.setMap(null);
-              } else {
-                 boardingMarker.setMap(map);
-              }
-              transitMarkers.push(boardingMarker);
-            }
-
-            // 4. Add Walking Start marker
-            if (trafficType === 3 && path.length > 0) {
-                const walkPos = path[0];
-                const walkHtml = `
-                  <div style="width:28px; height:28px; background:#4A90E2; border-radius:50%; border:3px solid #FFFFFF; box-shadow:0 3px 8px rgba(0,0,0,0.2); display:flex; align-items:center; justify-content:center;">
-                    <span style="font-size:14px;">🚶</span>
-                  </div>
-                `;
-                const walkMarker = new kakao.maps.CustomOverlay({
-                  position: walkPos,
-                  content: walkHtml,
-                  xAnchor: 0.5,
-                  yAnchor: 0.5,
-                  zIndex: 4,
-                });
-                
-                const currentZoom = map.getLevel();
-                if (currentZoom > 5) {
-                   walkMarker.setMap(null);
-                } else {
-                   walkMarker.setMap(map);
-                }
-                transitMarkers.push(walkMarker);
             }
           });
-
-          if (!firstPoint || !lastPoint) {
-            return;
-          }
-
-          createOrMoveMarker(firstPoint.getLat(), firstPoint.getLng());
-          createOrMoveDestinationMarker(lastPoint.getLat(), lastPoint.getLng());
-
-          if (firstPoint.getLat() === lastPoint.getLat() && firstPoint.getLng() === lastPoint.getLng()) {
-            map.setCenter(firstPoint);
-          } else {
-            map.setBounds(bounds, 36, 36, 36, 36);
-          }
-        } catch (e) {
-          if (typeof MapError !== 'undefined') {
-            MapError.postMessage(String(e));
-          }
-        }
+        } catch (_) {}
       };
 
       function initMap() {
@@ -865,20 +1026,30 @@ String buildKakaoMapHtml({
             }
           });
 
+          function updateTransitMarkersVisibility(level) {
+            if (!Array.isArray(transitMarkers)) return;
+            // icons visible up to level 9
+            // boarding/alighting labels visible up to level 6
+            transitMarkers.forEach(function(mk) {
+              if (!mk || typeof mk.setMap !== 'function') return;
+              
+              // We don't have a clean way to distinguish icon-only overlays from label ones here,
+              // so we use a common threshold of 8-9 for everything for now, or distinguish by content if possible.
+              // Most markers we add are transit icons or labels.
+              if (level <= 8) {
+                mk.setMap(map);
+              } else {
+                mk.setMap(null);
+              }
+            });
+          }
+
           kakao.maps.event.addListener(map, 'zoom_changed', function() {
             const level = map.getLevel();
-            // level 4 or lower (more zoomed in) -> show transit markers
-            const isZoomedIn = level <= 4; 
-            if (Array.isArray(transitMarkers)) {
-              transitMarkers.forEach(function(mk) {
-                if (isZoomedIn) {
-                  mk.setMap(map);
-                } else {
-                  mk.setMap(null);
-                }
-              });
-            }
+            updateTransitMarkersVisibility(level);
+            window.__updateAdaptiveArrows(level);
           });
+          window.__updateTransitMarkersVisibility = updateTransitMarkersVisibility;
           createOrMoveMarker(initialLat, initialLng);
           resolveNearbyPlace(initialLat, initialLng);
           window.__mapReady = true;
@@ -892,16 +1063,24 @@ String buildKakaoMapHtml({
         }
       }
 
-      window.__moveTo = function(lat, lng) {
+      window.__updateMyLocation = function(lat, lng) {
+        try {
+          if (!map) return;
+          createOrMoveMarker(lat, lng);
+        } catch (_) {}
+      };
+
+      window.__moveTo = function(lat, lng, zoom) {
         try {
           if (!map) return;
           const position = createLatLng(lat, lng);
           if (!position) {
             return;
           }
-          map.setCenter(position);
-          createOrMoveMarker(lat, lng);
-          resolveNearbyPlace(lat, lng);
+          if (typeof zoom === 'number') {
+            map.setLevel(zoom);
+          }
+          map.panTo(position);
         } catch (e) {
           if (typeof MapError !== 'undefined') {
             MapError.postMessage(String(e));
@@ -909,15 +1088,17 @@ String buildKakaoMapHtml({
         }
       };
 
-      window.__showDestination = function(lat, lng) {
+      window.__showDestination = function(lat, lng, zoom) {
         try {
           if (!map) return;
           const position = createLatLng(lat, lng);
           if (!position) {
             return;
           }
-          map.setCenter(position);
-          createOrMoveDestinationMarker(lat, lng);
+          if (typeof zoom === 'number') {
+            map.setLevel(zoom);
+          }
+          map.panTo(position);
         } catch (e) {
           if (typeof MapError !== 'undefined') {
             MapError.postMessage(String(e));

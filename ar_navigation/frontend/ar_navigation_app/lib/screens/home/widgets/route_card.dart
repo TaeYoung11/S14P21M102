@@ -5,13 +5,11 @@ class RouteCard extends StatelessWidget {
     super.key,
     required this.destinationLabel,
     required this.onSearchDestination,
-    required this.onAddFavoriteDestination,
     required this.onOpenRouteSelection,
   });
 
   final String destinationLabel;
   final VoidCallback onSearchDestination;
-  final VoidCallback onAddFavoriteDestination;
   final VoidCallback onOpenRouteSelection;
 
   @override
@@ -29,37 +27,8 @@ class RouteCard extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 10),
-        _FavoriteButton(onPressed: onAddFavoriteDestination),
-        const SizedBox(width: 8),
         _DirectionButton(onPressed: onOpenRouteSelection),
       ],
-    );
-  }
-}
-
-class _FavoriteButton extends StatelessWidget {
-  const _FavoriteButton({required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 39,
-      height: 39,
-      child: ElevatedButton(
-        onPressed: onPressed,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: const Color(0xFFFFF2CF),
-          foregroundColor: const Color(0xFFE1A900),
-          elevation: 0,
-          minimumSize: Size.zero,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
-          padding: const EdgeInsets.all(0),
-        ),
-        child: const Icon(Icons.star_rounded, size: 20),
-      ),
     );
   }
 }
