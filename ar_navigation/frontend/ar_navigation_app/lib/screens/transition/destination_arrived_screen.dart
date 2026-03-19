@@ -148,13 +148,13 @@ class _DestinationArrivedScreenState extends State<DestinationArrivedScreen> {
                       Container(
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
-                          color: AppColors.primary.withOpacity(0.12),
+                          color: AppColors.primary.withValues(alpha: 0.12)
+,
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(
                           Icons.check_circle_rounded,
                           color: AppColors.primary,
-                          size: 64,
                         ),
                       ),
                       const SizedBox(height: 18),
@@ -203,7 +203,8 @@ class _DestinationArrivedScreenState extends State<DestinationArrivedScreen> {
                       borderRadius: BorderRadius.circular(16),
                     ),
                     side: BorderSide(
-                      color: AppColors.primary.withOpacity(0.3),
+                      color: AppColors.primary.withValues(alpha: 0.3)
+,
                       width: 2,
                     ),
                   ),

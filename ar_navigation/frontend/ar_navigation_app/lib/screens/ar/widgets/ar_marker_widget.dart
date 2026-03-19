@@ -62,12 +62,12 @@ class _ArMarkerWidgetState extends State<ArMarkerWidget>
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.95),
+                    color: Colors.white.withValues(alpha: 0.95),
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: widget.color.withOpacity(0.5), width: 1.5),
+                    border: Border.all(color: widget.color.withValues(alpha: 0.5), width: 1.5),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withOpacity(0.2),
+                        color: Colors.black.withValues(alpha: 0.2),
                         blurRadius: 8,
                         offset: const Offset(0, 4),
                       ),
@@ -93,7 +93,7 @@ class _ArMarkerWidgetState extends State<ArMarkerWidget>
                       Text(
                         '${widget.distance.toInt()}m',
                         style: TextStyle(
-                          color: widget.color.withOpacity(0.7),
+                          color: widget.color.withValues(alpha: 0.7),
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                         ),
@@ -128,7 +128,7 @@ class PinPainter extends CustomPainter {
     
     // 1. 그림자
     final shadowPaint = Paint()
-      ..color = Colors.black.withOpacity(0.2)
+      ..color = Colors.black.withValues(alpha: 0.2)
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
     canvas.drawOval(
       Rect.fromCenter(
@@ -172,11 +172,11 @@ class PinPainter extends CustomPainter {
     
     // 3. 내부 원 (핀 머리 부분 강조)
     final innerCirclePaint = Paint()
-      ..color = Colors.white.withOpacity(0.5);
+      ..color = Colors.white.withValues(alpha: 0.5);
     canvas.drawCircle(Offset(centerX, radius), radius * 0.35, innerCirclePaint);
     
     final shinePaint = Paint()
-      ..color = Colors.white.withOpacity(0.8);
+      ..color = Colors.white.withValues(alpha: 0.8);
     canvas.drawCircle(Offset(centerX - radius * 0.3, radius - radius * 0.3), radius * 0.15, shinePaint);
   }
 

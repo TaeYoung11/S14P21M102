@@ -34,31 +34,31 @@ class _ArFlowTestScreenState extends State<ArFlowTestScreen> {
   static const _walkLat = 37.4983;
   static const _walkLng = 127.0280;
 
-  TransportType _selectedType = TransportType.WALK;
+  TransportType _selectedType = TransportType.walk;
 
   /// 선택된 이동 수단에 해당하는 `RouteStep` 생성.
   ///
   /// - 실외 AR 공통 화면은 `RouteStep`만으로도 UI/바인딩이 가능하도록 설계.
   RouteStep _stepFor(TransportType type) {
     switch (type) {
-      case TransportType.BUS:
+      case TransportType.bus:
         return RouteStep(
-          type: TransportType.BUS,
-          stepType: StepType.AR_OUTDOOR,
+          type: TransportType.bus,
+          stepType: StepType.arOutdoor,
           title: _busName,
           position: const LatLng(_busLat, _busLng),
         );
-      case TransportType.SUBWAY:
+      case TransportType.subway:
         return RouteStep(
-          type: TransportType.SUBWAY,
-          stepType: StepType.AR_OUTDOOR,
+          type: TransportType.subway,
+          stepType: StepType.arOutdoor,
           title: _subwayName,
           position: const LatLng(_subwayLat, _subwayLng),
         );
-      case TransportType.WALK:
+      case TransportType.walk:
         return RouteStep(
-          type: TransportType.WALK,
-          stepType: StepType.AR_OUTDOOR,
+          type: TransportType.walk,
+          stepType: StepType.arOutdoor,
           title: _walkName,
           position: const LatLng(_walkLat, _walkLng),
         );
@@ -67,22 +67,22 @@ class _ArFlowTestScreenState extends State<ArFlowTestScreen> {
 
   IconData _iconFor(TransportType type) {
     switch (type) {
-      case TransportType.BUS:
+      case TransportType.bus:
         return Icons.directions_bus_filled_rounded;
-      case TransportType.SUBWAY:
+      case TransportType.subway:
         return Icons.subway_rounded;
-      case TransportType.WALK:
+      case TransportType.walk:
         return Icons.directions_walk_rounded;
     }
   }
 
   String _labelFor(TransportType type) {
     switch (type) {
-      case TransportType.BUS:
+      case TransportType.bus:
         return "버스";
-      case TransportType.SUBWAY:
+      case TransportType.subway:
         return "지하철";
-      case TransportType.WALK:
+      case TransportType.walk:
         return "도보";
     }
   }
@@ -226,7 +226,7 @@ class _ArFlowTestScreenState extends State<ArFlowTestScreen> {
                     borderRadius: BorderRadius.circular(16),
                   ),
                   side: BorderSide(
-                    color: AppColors.primary.withOpacity(0.3),
+                    color: AppColors.primary.withValues(alpha: 0.3),
                     width: 2,
                   ),
                 ),

@@ -368,7 +368,7 @@ class RouteSegmentDetail {
       busId: busId,
       busLocalId: busLocalId,
       localStationId: localStationId,
-      arsId: arsId ?? this.arsId,
+      arsId: arsId,
       mapObject: mapObject,
       pathPoints: pathPoints ?? this.pathPoints,
     );

@@ -7,4 +7,11 @@
 /// - `RIDING`: 이동(차량 탑승 중)
 /// - `ALIGHT`: 하차 알림/확인
 /// - `DESTINATION`: 목적지 도착 화면
-enum StepType { AR_OUTDOOR, AR_INDOOR, BOARDING, RIDING, ALIGHT, DESTINATION }
+enum StepType {
+  arOutdoor,
+  arIndoor,
+  boarding,
+  riding,
+  alight,
+  destination,
+}

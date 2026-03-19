@@ -647,7 +647,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
                     ),
                   ),
                   if (_showRouteList && _routes.isNotEmpty) ...[
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                     _buildSortBar(),
                   ],
                   const SizedBox(height: 8),
@@ -1664,14 +1664,14 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
                   if (dest.lat != null && dest.lng != null) {
                     routeManager.startRoute([
                       RouteStep(
-                        type: TransportType.WALK,
-                        stepType: StepType.AR_OUTDOOR,
+                        type: TransportType.walk,
+                        stepType: StepType.arOutdoor,
                         title: dest.name,
                         position: LatLng(dest.lat!, dest.lng!),
                       ),
                       RouteStep(
-                        type: TransportType.WALK,
-                        stepType: StepType.DESTINATION,
+                        type: TransportType.walk,
+                        stepType: StepType.destination,
                         title: dest.name,
                         position: LatLng(dest.lat!, dest.lng!),
                       ),
@@ -1679,11 +1679,13 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
                     return;
                   }
 
-                  Navigator.pushNamed(
-                    context,
-                    Routes.outdoorAr,
-                    arguments: widget.destinationLocation.name,
-                  );
+                  if (context.mounted) {
+                    Navigator.pushNamed(
+                      context,
+                      Routes.outdoorAr,
+                      arguments: widget.destinationLocation.name,
+                    );
+                  }
                 },
                 icon: const Icon(Icons.directions_bus, size: 20),
                 label: const Text('바로 안내시작'),
@@ -1708,7 +1710,7 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
     List<RouteSegmentDetail> segments,
     int totalTime,
   ) {
-    return Container(
+    return SizedBox(
       height: 36, // Increased height for circles and text
       width: double.infinity,
       child: LayoutBuilder(
