@@ -16,7 +16,7 @@ pub struct FareQuery {
     pub ex: f64,
     /// 목적지 위도
     pub ey: f64,
-    /// 경로 인덱스 (기본값: 0). /api/route 응답의 path_index 값 사용
+    /// 경로 인덱스 (기본값: 0). /route 응답의 path_index 값 사용
     pub path_index: Option<usize>,
 }
 
@@ -39,7 +39,7 @@ pub struct FareResponse {
 /// 경로 요금 조회
 #[utoipa::path(
     get,
-    path = "/api/fare",
+    path = "/fare",
     tag = "요금",
     params(
         ("sx" = f64, Query, description = "출발지 경도"),
