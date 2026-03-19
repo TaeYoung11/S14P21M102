@@ -105,11 +105,17 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
       return const SizedBox.shrink();
     }
     if (_isRealtimeLoading) {
-      return Text('\uC2E4\uC2DC\uAC04 \uB3C4\uCC29 \uC815\uBCF4\uB97C \uBD88\uB7EC\uC624\uB294 \uC911...', style: AppTextStyles.muted13);
+      return Text(
+        '\uC2E4\uC2DC\uAC04 \uB3C4\uCC29 \uC815\uBCF4\uB97C \uBD88\uB7EC\uC624\uB294 \uC911...',
+        style: AppTextStyles.muted13,
+      );
     }
     if (realtime == null ||
         (realtime.headline.isEmpty && realtime.message == null)) {
-      return Text('\uC2E4\uC2DC\uAC04 \uC815\uBCF4\uAC00 \uC544\uC9C1 \uC5C6\uC2B5\uB2C8\uB2E4.', style: AppTextStyles.muted13);
+      return Text(
+        '\uC2E4\uC2DC\uAC04 \uC815\uBCF4\uAC00 \uC544\uC9C1 \uC5C6\uC2B5\uB2C8\uB2E4.',
+        style: AppTextStyles.muted13,
+      );
     }
 
     return Row(
@@ -158,7 +164,7 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
                 ),
               ),
             if (realtime.extraInfo != null && realtime.extraInfo!.isNotEmpty)
-              TextSpan(text: ' ? ${realtime.extraInfo}'),
+              TextSpan(text: ' · ${realtime.extraInfo}'),
           ],
         ),
       );
@@ -177,9 +183,7 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
 
     return Text(
       realtime.headline,
-      style: AppTextStyles.body13Bold.copyWith(
-        color: const Color(0xFFD64545),
-      ),
+      style: AppTextStyles.body13Bold.copyWith(color: const Color(0xFFD64545)),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     );
@@ -243,7 +247,7 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
                       // ── 탑승 수단 + 번호 표시 ──
                       // "버스 탑승\n241" / "지하철 탑승\n2호선" / "버스 탑승"
                       Text(
-                        _buildVehicleTitle(),                 
+                        _buildVehicleTitle(),
                         style: AppTextStyles.title20Bold,
                         textAlign: TextAlign.center,
                       ),
@@ -266,16 +270,25 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
                         decoration: BoxDecoration(
                           color: Colors.orange.withValues(alpha: 0.05),
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Colors.orange.withValues(alpha: 0.2)),
+                          border: Border.all(
+                            color: Colors.orange.withValues(alpha: 0.2),
+                          ),
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.info_outline, color: Colors.orange, size: 20),
+                            const Icon(
+                              Icons.info_outline,
+                              color: Colors.orange,
+                              size: 20,
+                            ),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
                                 "현재 '$_displayTitle' 입구 근처에 계신가요?",
-                                style: const TextStyle(fontSize: 13, color: Colors.black87),
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: Colors.black87,
+                                ),
                               ),
                             ),
                           ],
@@ -346,12 +359,13 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
       ),
     );
   }
+
   void _showWrongPlaceDialog(BuildContext context) {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('위치 오류'),
+        title: const Text('위치 재확인'),
         content: const Text('현재 위치가 안내된 경로와 다른가요?\n새로운 경로를 계산합니다.'),
         actions: [
           TextButton(
