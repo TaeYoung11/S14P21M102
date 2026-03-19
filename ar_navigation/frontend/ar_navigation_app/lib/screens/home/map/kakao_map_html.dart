@@ -13,18 +13,10 @@ String buildKakaoMapHtml({
     <style>
       html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; }
 
-      @keyframes mapRipple {
-        0% {
-          transform: translate(-50%, -50%) scale(0.85);
-          opacity: 0.52;
-        }
-        70% {
-          opacity: 0.16;
-        }
-        100% {
-          transform: translate(-50%, -50%) scale(2.35);
-          opacity: 0;
-        }
+      @keyframes pulseBoarding {
+        0% { transform: translate(-50%, -50%) scale(1); opacity: 0.8; }
+        50% { transform: translate(-50%, -50%) scale(1.5); opacity: 0.3; }
+        100% { transform: translate(-50%, -50%) scale(2); opacity: 0; }
       }
     </style>
   </head>
@@ -40,6 +32,10 @@ String buildKakaoMapHtml({
       let destinationOverlay = null;
       let routePolyline = null;
       let routePolylines = [];
+      let routeArrows = [];
+      let transitMarkers = [];
+      let showMarkerLabels = false;
+      let lastHeading = 0;
       let mapInitRequested = false;
       window.__mapReady = false;
       window.__fovVisible = false;
@@ -253,6 +249,113 @@ String buildKakaoMapHtml({
         }
       };
 
+      function createLocationMarkerContent() {
+        const marker = document.createElement('div');
+        marker.style.position = 'relative';
+        marker.style.width = '72px';
+        marker.style.height = '72px';
+        marker.style.pointerEvents = 'none';
+
+        if (showMarkerLabels) {
+          const startLabel = document.createElement('div');
+          startLabel.className = 'start-label';
+          startLabel.style.position = 'absolute';
+          startLabel.style.left = '50%';
+          startLabel.style.top = '10%';
+          startLabel.style.transform = 'translate(-50%, -100%)';
+          startLabel.style.background = '#22A06B';
+          startLabel.style.color = '#FFFFFF';
+          startLabel.style.padding = '4px 10px';
+          startLabel.style.borderRadius = '20px';
+          startLabel.style.fontSize = '12px';
+          startLabel.style.fontWeight = 'bold';
+          startLabel.style.boxShadow = '0 2px 6px rgba(0,0,0,0.2)';
+          startLabel.style.whiteSpace = 'nowrap';
+          startLabel.innerText = '출발';
+          marker.appendChild(startLabel);
+        }
+
+        const headingLayer = document.createElement('div');
+        headingLayer.style.position = 'absolute';
+        headingLayer.style.left = '50%';
+        headingLayer.style.top = '50%';
+        headingLayer.style.width = '72px';
+        headingLayer.style.height = '72px';
+        headingLayer.style.transform = 'translate(-50%, -50%) rotate(' + lastHeading + 'deg)';
+        headingLayer.style.transformOrigin = '50% 50%';
+
+        const rippleA = document.createElement('div');
+        rippleA.style.position = 'absolute';
+        rippleA.style.left = '50%';
+        rippleA.style.top = '50%';
+        rippleA.style.width = '14px';
+        rippleA.style.height = '14px';
+        rippleA.style.borderRadius = '50%';
+        rippleA.style.border = '2px solid rgba(26,115,232,0.45)';
+        rippleA.style.transform = 'translate(-50%, -50%)';
+        rippleA.style.animation = 'mapRipple 2200ms ease-out infinite';
+        marker.appendChild(rippleA);
+
+        const rippleB = document.createElement('div');
+        rippleB.style.position = 'absolute';
+        rippleB.style.left = '50%';
+        rippleB.style.top = '50%';
+        rippleB.style.width = '14px';
+        rippleB.style.height = '14px';
+        rippleB.style.borderRadius = '50%';
+        rippleB.style.border = '2px solid rgba(26,115,232,0.34)';
+        rippleB.style.transform = 'translate(-50%, -50%)';
+        rippleB.style.animation = 'mapRipple 2200ms ease-out infinite';
+        rippleB.style.animationDelay = '1100ms';
+        marker.appendChild(rippleB);
+
+        const fan = document.createElement('div');
+        fan.style.id = 'fov-fan';
+        fan.style.position = 'absolute';
+        fan.style.left = '50%';
+        fan.style.top = '50%';
+        fan.style.width = '56px';
+        fan.style.height = '56px';
+        fan.style.borderRadius = '50%';
+        fan.style.background = 'conic-gradient(from -32deg, rgba(26,115,232,0.42) 0deg, rgba(26,115,232,0.42) 64deg, rgba(26,115,232,0) 64deg, rgba(26,115,232,0) 360deg)';
+        fan.style.transform = 'translate(-50%, -50%)';
+        fan.style.opacity = window.__fovVisible ? '1' : '0';
+        fan.style.transition = 'opacity 160ms ease, transform 180ms ease';
+        headingLayer.appendChild(fan);
+
+        const arrow = document.createElement('div');
+        arrow.style.id = 'fov-arrow';
+        arrow.style.position = 'absolute';
+        arrow.style.left = '50%';
+        arrow.style.top = '50%';
+        arrow.style.width = '0';
+        arrow.style.height = '0';
+        arrow.style.borderLeft = '7px solid transparent';
+        arrow.style.borderRight = '7px solid transparent';
+        arrow.style.borderBottom = '20px solid #0A66E8';
+        arrow.style.transform = 'translate(-50%, -116%)';
+        arrow.style.filter = 'drop-shadow(0 2px 3px rgba(10,102,232,0.35))';
+        arrow.style.opacity = window.__fovVisible ? '0' : '1';
+        arrow.style.transition = 'opacity 160ms ease';
+        headingLayer.appendChild(arrow);
+        marker.appendChild(headingLayer);
+
+        const dot = document.createElement('div');
+        dot.style.position = 'absolute';
+        dot.style.left = '50%';
+        dot.style.top = '50%';
+        dot.style.width = '14px';
+        dot.style.height = '14px';
+        dot.style.borderRadius = '50%';
+        dot.style.background = '#1A73E8';
+        dot.style.border = '2px solid #FFFFFF';
+        dot.style.boxShadow = '0 0 0 3px rgba(26,115,232,0.25)';
+        dot.style.transform = 'translate(-50%, -50%)';
+        marker.appendChild(dot);
+
+        return { marker, headingLayer, fan, arrow };
+      }
+
       function createOrMoveMarker(lat, lng) {
         const position = createLatLng(lat, lng);
         if (!position || !map) {
@@ -260,90 +363,7 @@ String buildKakaoMapHtml({
         }
 
         if (!locationOverlay) {
-          // 마커는 "중심 점" + "회전 레이어(화살표/부채꼴)"로 구성한다.
-          const marker = document.createElement('div');
-          marker.style.position = 'relative';
-          marker.style.width = '72px';
-          marker.style.height = '72px';
-          marker.style.pointerEvents = 'none';
-
-          const headingLayer = document.createElement('div');
-          headingLayer.style.position = 'absolute';
-          headingLayer.style.left = '50%';
-          headingLayer.style.top = '50%';
-          headingLayer.style.width = '72px';
-          headingLayer.style.height = '72px';
-          headingLayer.style.transform = 'translate(-50%, -50%) rotate(0deg)';
-          headingLayer.style.transformOrigin = '50% 50%';
-
-          const rippleA = document.createElement('div');
-          rippleA.style.position = 'absolute';
-          rippleA.style.left = '50%';
-          rippleA.style.top = '50%';
-          rippleA.style.width = '14px';
-          rippleA.style.height = '14px';
-          rippleA.style.borderRadius = '50%';
-          rippleA.style.border = '2px solid rgba(26,115,232,0.45)';
-          rippleA.style.transform = 'translate(-50%, -50%)';
-          rippleA.style.animation = 'mapRipple 2200ms ease-out infinite';
-          marker.appendChild(rippleA);
-
-          const rippleB = document.createElement('div');
-          rippleB.style.position = 'absolute';
-          rippleB.style.left = '50%';
-          rippleB.style.top = '50%';
-          rippleB.style.width = '14px';
-          rippleB.style.height = '14px';
-          rippleB.style.borderRadius = '50%';
-          rippleB.style.border = '2px solid rgba(26,115,232,0.34)';
-          rippleB.style.transform = 'translate(-50%, -50%)';
-          rippleB.style.animation = 'mapRipple 2200ms ease-out infinite';
-          rippleB.style.animationDelay = '1100ms';
-          marker.appendChild(rippleB);
-
-          // FOV는 회전 레이어 내부에 두어 heading 변화 시 함께 회전한다.
-          const fan = document.createElement('div');
-          fan.style.position = 'absolute';
-          fan.style.left = '50%';
-          fan.style.top = '50%';
-          fan.style.width = '56px';
-          fan.style.height = '56px';
-          fan.style.borderRadius = '50%';
-          fan.style.background = 'conic-gradient(from -32deg, rgba(26,115,232,0.42) 0deg, rgba(26,115,232,0.42) 64deg, rgba(26,115,232,0) 64deg, rgba(26,115,232,0) 360deg)';
-          fan.style.transform = 'translate(-50%, -50%)';
-          fan.style.opacity = '0';
-          fan.style.transition = 'opacity 160ms ease, transform 180ms ease';
-          headingLayer.appendChild(fan);
-
-          const arrow = document.createElement('div');
-          arrow.style.position = 'absolute';
-          arrow.style.left = '50%';
-          arrow.style.top = '50%';
-          arrow.style.width = '0';
-          arrow.style.height = '0';
-          arrow.style.borderLeft = '7px solid transparent';
-          arrow.style.borderRight = '7px solid transparent';
-          arrow.style.borderBottom = '20px solid #0A66E8';
-          arrow.style.transform = 'translate(-50%, -116%)';
-          arrow.style.filter = 'drop-shadow(0 2px 3px rgba(10,102,232,0.35))';
-          arrow.style.opacity = '1';
-          arrow.style.transition = 'opacity 160ms ease';
-          headingLayer.appendChild(arrow);
-          marker.appendChild(headingLayer);
-
-          const dot = document.createElement('div');
-          dot.style.position = 'absolute';
-          dot.style.left = '50%';
-          dot.style.top = '50%';
-          dot.style.width = '14px';
-          dot.style.height = '14px';
-          dot.style.borderRadius = '50%';
-          dot.style.background = '#1A73E8';
-          dot.style.border = '2px solid #FFFFFF';
-          dot.style.boxShadow = '0 0 0 3px rgba(26,115,232,0.25)';
-          dot.style.transform = 'translate(-50%, -50%)';
-          marker.appendChild(dot);
-
+          const { marker, headingLayer, fan, arrow } = createLocationMarkerContent();
           locationHeadingLayer = headingLayer;
           locationFovLayer = fan;
           locationArrowLayer = arrow;
@@ -352,10 +372,16 @@ String buildKakaoMapHtml({
             content: marker,
             xAnchor: 0.5,
             yAnchor: 0.5,
-            zIndex: 3,
+            zIndex: 10,
           });
           locationOverlay.setMap(map);
         } else {
+          // 라벨 상태가 바뀔 수 있으므로 content를 새로 생성해 갱신 (지연 로직 필요시 추가)
+          const { marker, headingLayer, fan, arrow } = createLocationMarkerContent();
+          locationHeadingLayer = headingLayer;
+          locationFovLayer = fan;
+          locationArrowLayer = arrow;
+          locationOverlay.setContent(marker);
           locationOverlay.setMap(map);
           locationOverlay.setPosition(position);
         }
@@ -372,6 +398,7 @@ String buildKakaoMapHtml({
           }
           // 지도는 회전하지 않고 마커 레이어만 회전시켜 시선 방향을 표시한다.
           const normalized = ((value % 360) + 360) % 360;
+          lastHeading = normalized;
           locationHeadingLayer.style.transform = 'translate(-50%, -50%) rotate(' + normalized + 'deg)';
         } catch (e) {
           if (typeof MapError !== 'undefined') {
@@ -409,22 +436,31 @@ String buildKakaoMapHtml({
           return;
         }
 
-        const pin = '<div style="display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50% 50% 50% 0;background:#E53935;transform:rotate(-45deg);box-shadow:0 4px 12px rgba(229,57,53,0.28);"><div style="width:9px;height:9px;border-radius:50%;background:#FFFFFF;transform:rotate(45deg);"></div></div>';
+        const labelHtml = showMarkerLabels 
+          ? '<div style="background:#E04F5F;color:#FFFFFF;padding:4px 10px;border-radius:20px;font-size:12px;font-weight:bold;box-shadow:0 2px 6px rgba(0,0,0,0.2);white-space:nowrap;">도착</div>'
+          : '<div style="display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50% 50% 50% 0;background:#E53935;transform:rotate(-45deg);box-shadow:0 4px 12px rgba(229,57,53,0.28);"><div style="width:9px;height:9px;border-radius:50%;background:#FFFFFF;transform:rotate(45deg);"></div></div>';
 
         if (!destinationOverlay) {
           destinationOverlay = new kakao.maps.CustomOverlay({
             position: position,
-            content: pin,
-            xAnchor: 0.32,
-            yAnchor: 1,
-            zIndex: 4,
+            content: labelHtml,
+            xAnchor: 0.5,
+            yAnchor: showMarkerLabels ? 1.5 : 1,
+            zIndex: 10,
           });
           destinationOverlay.setMap(map);
         } else {
+          destinationOverlay.setContent(labelHtml);
           destinationOverlay.setMap(map);
           destinationOverlay.setPosition(position);
         }
       }
+
+      window.__setMarkerLabelsVisible = function(visible) {
+        showMarkerLabels = !!visible;
+        // 마커가 이미 있으면 갱신을 위해 재생성 유도하거나 스타일 수정 (단, 여기서는 마커 위치만 다시 찍는걸 추천)
+        // 실제로는 다시 draw(setMap) 하도록 RouteDetailScreen 등에서 제어
+      };
 
       function clearRouteLines() {
         try {
@@ -440,6 +476,24 @@ String buildKakaoMapHtml({
             });
           }
           routePolylines = [];
+
+          if (Array.isArray(routeArrows)) {
+            routeArrows.forEach(function(arrow) {
+              if (arrow && typeof arrow.setMap === 'function') {
+                arrow.setMap(null);
+              }
+            });
+          }
+          routeArrows = [];
+
+          if (Array.isArray(transitMarkers)) {
+            transitMarkers.forEach(function(mk) {
+              if (mk && typeof mk.setMap === 'function') {
+                mk.setMap(null);
+              }
+            });
+          }
+          transitMarkers = [];
         } catch (_) {
         }
       }
@@ -663,16 +717,112 @@ String buildKakaoMapHtml({
             const color = (segment && segment.color) ? String(segment.color) : '#1F67D8';
             const trafficType = Number(segment && segment.trafficType);
 
+            // 1. Thick Polyline
             const polyline = new kakao.maps.Polyline({
               path: path,
-              strokeWeight: trafficType === 3 ? 5 : 6,
+              strokeWeight: trafficType === 3 ? 7 : 10,
               strokeColor: color,
-              strokeOpacity: trafficType === 3 ? 0.92 : 0.88,
+              strokeOpacity: trafficType === 3 ? 0.9 : 0.88,
               strokeStyle: trafficType === 3 ? 'shortdot' : 'solid',
               endArrow: false,
             });
             polyline.setMap(map);
             routePolylines.push(polyline);
+
+            // 2. Draw directional arrows (dots/arrows) along the path for transit
+            if (trafficType !== 3 && path.length > 2) {
+              const arrowColor = '#FFFFFF';
+              const interval = 10; // Draw every N points
+              for (let i = interval; i < path.length; i += interval) {
+                const p1 = path[i - 1];
+                const p2 = path[i];
+                
+                // Calculate bearing for rotation
+                const lat1 = p1.getLat() * Math.PI / 180;
+                const lat2 = p2.getLat() * Math.PI / 180;
+                const lon1 = p1.getLng() * Math.PI / 180;
+                const lon2 = p2.getLng() * Math.PI / 180;
+                const y = Math.sin(lon2 - lon1) * Math.cos(lat2);
+                const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(lon2 - lon1);
+                const bearing = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+
+                const arrowHtml = '<div style="width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-bottom:7px solid rgba(255,255,255,0.9);transform:rotate(' + bearing + 'deg);filter:drop-shadow(0 1px 1px rgba(0,0,0,0.2));"></div>';
+                
+                const arrowOverlay = new kakao.maps.CustomOverlay({
+                  position: p2,
+                  content: arrowHtml,
+                  xAnchor: 0.5,
+                  yAnchor: 0.5,
+                  zIndex: 2,
+                });
+                arrowOverlay.setMap(map);
+                routeArrows.push(arrowOverlay);
+              }
+            }
+
+            // 3. Add transit marker (icon + text) at the boarding point
+            if (trafficType === 1 || trafficType === 2) {
+              const boardingPos = path[0];
+              const laneName = segment.laneName || '';
+              
+              const iconEmoji = trafficType === 1 ? '🚇' : '🚌';
+              
+              const boardingHtml = `
+                <div style="position:relative; width:36px; height:36px;">
+                  <div style="position:absolute; left:50%; top:50%; width:24px; height:24px; background:\${color}; border-radius:50%; border:3px solid #FFFFFF; box-shadow:0 3px 8px rgba(0,0,0,0.3); transform:translate(-50%, -50%); display:flex; align-items:center; justify-content:center; z-index:2;">
+                    <span style="font-size:12px; transform:translateY(-1px);">\${iconEmoji}</span>
+                  </div>
+                  <div style="position:absolute; left:50%; top:50%; width:24px; height:24px; background:\${color}; border-radius:50%; transform:translate(-50%, -50%); animation:pulseBoarding 2s infinite; z-index:1;"></div>
+                  
+                  \${laneName ? `
+                    <div style="position:absolute; left:50%; top:-12px; transform:translateX(-50%); background:\${color}; color:white; padding:2px 8px; border-radius:8px; font-size:10px; font-weight:bold; white-space:nowrap; box-shadow:0 1px 4px rgba(0,0,0,0.2); border:1.5px solid #FFFFFF; z-index:3;">
+                      \${laneName}
+                    </div>
+                  ` : ''}
+                </div>
+              `;
+              
+              const boardingMarker = new kakao.maps.CustomOverlay({
+                position: boardingPos,
+                content: boardingHtml,
+                xAnchor: 0.5,
+                yAnchor: 0.5,
+                zIndex: 6,
+              });
+              
+              const currentZoom = map.getLevel();
+              if (currentZoom > 5) {
+                 boardingMarker.setMap(null);
+              } else {
+                 boardingMarker.setMap(map);
+              }
+              transitMarkers.push(boardingMarker);
+            }
+
+            // 4. Add Walking Start marker
+            if (trafficType === 3 && path.length > 0) {
+                const walkPos = path[0];
+                const walkHtml = `
+                  <div style="width:28px; height:28px; background:#4A90E2; border-radius:50%; border:3px solid #FFFFFF; box-shadow:0 3px 8px rgba(0,0,0,0.2); display:flex; align-items:center; justify-content:center;">
+                    <span style="font-size:14px;">🚶</span>
+                  </div>
+                `;
+                const walkMarker = new kakao.maps.CustomOverlay({
+                  position: walkPos,
+                  content: walkHtml,
+                  xAnchor: 0.5,
+                  yAnchor: 0.5,
+                  zIndex: 4,
+                });
+                
+                const currentZoom = map.getLevel();
+                if (currentZoom > 5) {
+                   walkMarker.setMap(null);
+                } else {
+                   walkMarker.setMap(map);
+                }
+                transitMarkers.push(walkMarker);
+            }
           });
 
           if (!firstPoint || !lastPoint) {
@@ -703,6 +853,31 @@ String buildKakaoMapHtml({
           map = new kakao.maps.Map(document.getElementById('map'), {
             center: center,
             level: 4,
+          });
+
+          kakao.maps.event.addListener(map, 'center_changed', function() {
+            const center = map.getCenter();
+            if (typeof MapMoved !== 'undefined') {
+              MapMoved.postMessage(JSON.stringify({
+                lat: center.getLat(),
+                lng: center.getLng()
+              }));
+            }
+          });
+
+          kakao.maps.event.addListener(map, 'zoom_changed', function() {
+            const level = map.getLevel();
+            // level 4 or lower (more zoomed in) -> show transit markers
+            const isZoomedIn = level <= 4; 
+            if (Array.isArray(transitMarkers)) {
+              transitMarkers.forEach(function(mk) {
+                if (isZoomedIn) {
+                  mk.setMap(map);
+                } else {
+                  mk.setMap(null);
+                }
+              });
+            }
           });
           createOrMoveMarker(initialLat, initialLng);
           resolveNearbyPlace(initialLat, initialLng);

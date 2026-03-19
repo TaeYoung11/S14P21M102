@@ -280,12 +280,17 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     final segmented = _buildSegmentedMapPaths();
     if (segmented.isNotEmpty) {
       try {
+        // 경로 상세 화면에서는 '출발/도착' 라벨을 표시하도록 설정
+        await _routeMapController!.runJavaScript('window.__setMarkerLabelsVisible(true);');
+
         final encodedSegments = jsonEncode(
           segmented
               .map(
                 (segment) => <String, dynamic>{
                   'trafficType': segment.trafficType,
                   'color': segment.color,
+                  'laneName': segment.laneName,
+                  'startName': segment.startName,
                   'points': segment.points
                       .map((point) => <String, double>{'lat': point.lat, 'lng': point.lng})
                       .toList(),
@@ -360,7 +365,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
       if (points.isEmpty) continue;
 
       final walkPaletteIndex = segment.trafficType == 3 ? walkingSegmentIndex++ : -1;
-      final segmentColor = _segmentStrokeColor(segment.trafficType, walkPaletteIndex);
+      final segmentColor = _segmentStrokeColor(segment, walkPaletteIndex);
       
       final splitPaths = _splitSegmentPointsByGap(
         points,
@@ -373,6 +378,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
           _MapLineSegment(
             trafficType: segment.trafficType,
             color: segmentColor,
+            laneName: segment.laneName,
+            startName: segment.startName,
             points: split.map((p) => _MapPoint(lat: p.lat, lng: p.lng)).toList(),
           ),
         );
@@ -381,7 +388,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
 
     return result;
   }
-
 
   List<List<MapPoint>> _splitSegmentPointsByGap(
     List<MapPoint> points, {
@@ -427,21 +433,18 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     return chunks.isEmpty ? <List<MapPoint>>[points] : chunks;
   }
 
-  String _segmentStrokeColor(int trafficType, int walkIndex) {
-    if (trafficType == 3) {
+  String _segmentStrokeColor(RouteSegmentDetail segment, int walkIndex) {
+    if (segment.trafficType == 3) {
       if (walkIndex < 0) {
         return _walkingStrokePalette.first;
       }
       return _walkingStrokePalette[walkIndex % _walkingStrokePalette.length];
     }
-    if (trafficType == 1) {
-      return '#18A44A';
-    }
-    if (trafficType == 2) {
-      return '#E04F5F';
-    }
-    return '#1F67D8';
-  }
+    
+    // RouteColors를 통해 노선/버스 타입별 색상을 가져온다.
+    final color = RouteColors.getColor(segment.trafficType, segment.laneName);
+    return '#${color.toARGB32().toRadixString(16).padLeft(8, '0').substring(2)}';
+}
 
   List<_MapPoint> _buildRouteMapPoints() {
     final points = <_MapPoint>[];
@@ -1832,9 +1835,13 @@ class _MapLineSegment {
     required this.trafficType,
     required this.color,
     required this.points,
+    this.laneName,
+    this.startName,
   });
 
   final int trafficType;
   final String color;
   final List<_MapPoint> points;
+  final String? laneName;
+  final String? startName;
 }

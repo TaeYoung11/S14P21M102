@@ -95,11 +95,48 @@ class RouteMappingLoader {
   }) async {
     final segment = detail.segments[index];
 
-    // 1. 지하철: ODSay Lane Graphic 시도 (버스는 ODSay가 상세 좌표를 주지 않으므로 제외)
-    final mapObject = segment.mapObject?.trim();
-    if (segment.trafficType == 1 &&
-        mapObject != null &&
-        mapObject.isNotEmpty) {
+    // 1. 대중교통(지하철/버스): ODSay Lane Graphic 시도
+    final String? rawMapObject = segment.mapObject?.trim();
+    if ((segment.trafficType == 1 || segment.trafficType == 2) &&
+        rawMapObject != null &&
+        rawMapObject.isNotEmpty) {
+      
+      String mapObject = rawMapObject;
+      // mapObject가 여러 이동수단 구간이 합쳐진 형태(@구분)인 경우, 현재 세그먼트에 해당하는 부분만 추출
+      if (rawMapObject.contains('@')) {
+        final parts = rawMapObject.split('@');
+        final isBaseXPresent = parts[0].split(':').length <= 2;
+        final String baseX = isBaseXPresent ? parts[0] : '0:0';
+        final int startPartIdx = isBaseXPresent ? 1 : 0;
+
+        for (int i = startPartIdx; i < parts.length; i++) {
+          final part = parts[i];
+          final fields = part.split(':');
+          if (fields.length >= 2) {
+            final id = int.tryParse(fields[0]);
+            final cls = fields[1]; // '1':버스, '2':지하철
+
+            bool isMatched = false;
+            if (segment.trafficType == 1 && cls == '2') {
+              // 지하철: 호선 번호 매칭 시도 혹은 유일한 지하철 구간인 경우 매칭
+              if (id != null && (segment.laneName?.contains(id.toString()) ?? true)) {
+                isMatched = true;
+              }
+            } else if (segment.trafficType == 2 && cls == '1') {
+              // 버스: busId 매칭
+              if (id != null && id == segment.busId) {
+                isMatched = true;
+              }
+            }
+
+            if (isMatched) {
+              mapObject = '$baseX@$part';
+              break;
+            }
+          }
+        }
+      }
+
       try {
         if (kDebugMode) {
           debugPrint('[RouteMapping] 구간($index): ODSay Lane Graphic 호출 시작 (mapObject: $mapObject)');

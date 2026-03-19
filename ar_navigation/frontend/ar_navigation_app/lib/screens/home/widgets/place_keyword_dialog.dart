@@ -2,10 +2,20 @@ import 'package:flutter/material.dart';
 
 import '../../../app_settings.dart';
 
-class PlaceSearchDialogResult {
-  final String keyword;
+enum PlaceSearchDialogResultType { keyword, myLocation, selectOnMap }
 
-  const PlaceSearchDialogResult.keyword(this.keyword);
+class PlaceSearchDialogResult {
+  final String? keyword;
+  final PlaceSearchDialogResultType type;
+
+  const PlaceSearchDialogResult.keyword(this.keyword)
+    : type = PlaceSearchDialogResultType.keyword;
+  const PlaceSearchDialogResult.myLocation()
+    : keyword = null,
+      type = PlaceSearchDialogResultType.myLocation;
+  const PlaceSearchDialogResult.selectOnMap()
+    : keyword = null,
+      type = PlaceSearchDialogResultType.selectOnMap;
 }
 
 Future<PlaceSearchDialogResult?> showPlaceKeywordDialog({
@@ -95,7 +105,34 @@ class _PlaceKeywordSearchPageState extends State<_PlaceKeywordSearchPage> {
                 ),
                 onSubmitted: _submit,
               ),
-              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => Navigator.of(context).pop(const PlaceSearchDialogResult.myLocation()),
+                      icon: const Icon(Icons.my_location_rounded, size: 18),
+                      label: const Text('내 위치'),
+                      style: OutlinedButton.styleFrom(
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => Navigator.of(context).pop(const PlaceSearchDialogResult.selectOnMap()),
+                      icon: const Icon(Icons.map_outlined, size: 18),
+                      label: const Text('지도에서 선택'),
+                      style: OutlinedButton.styleFrom(
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
               Row(
                 children: const [
                   Icon(Icons.history_rounded, size: 18),

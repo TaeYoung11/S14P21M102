@@ -69,7 +69,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
 
   double? _filteredHeadingSin;
   double? _filteredHeadingCos;
-  static const double _headingLowPassAlpha = 0.18;
+  static const double _headingLowPassAlpha = 0.35;
   static const double _snapDistanceMeters = 20.0; // 오차 최소화를 위해 30->20 변경
   Position? _currentPosition; // 실시간 현재 위치
   Position? _arAnchorPosition;
