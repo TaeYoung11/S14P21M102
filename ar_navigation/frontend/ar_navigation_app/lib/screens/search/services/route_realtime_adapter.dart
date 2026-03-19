@@ -92,7 +92,7 @@ class RouteRealtimeAdapter {
         final displayMsg = (stMsg.contains('도착') || stMsg.isNotEmpty) ? stMsg : '도착 중';
         return '$displayMsg$dirText';
       }
-      return '${displayMinutes}분 / ${stops}정거장 전$dirText';
+      return '$displayMinutes분 / $stops정거장 전$dirText';
     }).toList();
 
     // 헤드라인 재계산 (상세 로직과 맞춤)
@@ -100,7 +100,7 @@ class RouteRealtimeAdapter {
     final isArrivingActual = message != null || (topMinutes <= 0 && topStops <= 0);
     final finalHeadline = isArrivingActual 
         ? (message ?? '도착 중') + formatDirectionText
-        : '${topMinutes}분 / ${topStops}정거장 전$formatDirectionText';
+        : '$topMinutes분 / $topStops정거장 전$formatDirectionText';
 
     return RealtimePanelData(
       headline: finalHeadline.trim(),
@@ -333,7 +333,7 @@ class RouteRealtimeAdapter {
       if (normalized.isNotEmpty) {
         candidates.add(normalized);
         if (!normalized.endsWith('역')) {
-          candidates.add('${normalized}역');
+          candidates.add('$normalized역');
         }
       }
     }
@@ -582,12 +582,12 @@ class RouteRealtimeAdapter {
       return '곧 도착';
     }
     if (stopsAway > 0 && minutes > 0) {
-      return '${stopsAway}정거장 ${minutes}분전';
+      return '$stopsAway정거장 $minutes분전';
     }
     if (stopsAway > 0) {
-      return '${stopsAway}정거장 전';
+      return '$stopsAway정거장 전';
     }
-    return '${minutes}분전';
+    return '$minutes분전';
   }
 
   static int _estimateSubwayStopsAway(Map<String, dynamic> source, int minutes) {

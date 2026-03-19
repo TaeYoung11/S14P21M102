@@ -54,7 +54,7 @@ class GpsCorrectionFilter {
   }
 
   GpsCorrectionResult filter(Position raw) {
-    final timestamp = raw.timestamp ?? DateTime.now();
+    final timestamp = raw.timestamp;
     final dtSec = _lastTimestamp == null
         ? 1.0
         : (timestamp.difference(_lastTimestamp!).inMilliseconds / 1000.0)

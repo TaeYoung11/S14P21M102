@@ -500,16 +500,16 @@ class _IndoorArScreenState extends State<IndoorArScreen>
             child: Container(
               padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
               decoration: AppDecorations.notice.copyWith(
-                color: Colors.black.withOpacity(0.7),
+                color: Colors.black.withValues(alpha: 0.7),
                 border: Border.all(
-                    color: AppColors.primary.withOpacity(0.5), width: 1.5),
+                    color: AppColors.primary.withValues(alpha: 0.5), width: 1.5),
               ),
               child: Row(
                 children: [
                   Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: AppColors.primary.withOpacity(0.2),
+                      color: AppColors.primary.withValues(alpha: 0.2),
                       shape: BoxShape.circle,
                     ),
                     child: Icon(_currentSubStep.icon,
@@ -535,7 +535,7 @@ class _IndoorArScreenState extends State<IndoorArScreen>
                         Text(
                           _currentSubStep.instruction,
                           style: AppTextStyles.white12SemiBold.copyWith(
-                            color: Colors.white.withOpacity(0.9),
+                            color: Colors.white.withValues(alpha: 0.9),
                             fontSize: 11,
                           ),
                         ),
@@ -556,7 +556,7 @@ class _IndoorArScreenState extends State<IndoorArScreen>
     child: Icon(
       Icons.navigation_rounded,
       size: 120,
-      color: AppColors.primary.withOpacity(0.9),
+      color: AppColors.primary.withValues(alpha: 0.9),
       shadows: const [Shadow(color: Colors.black45, blurRadius: 15)],
     ),
   );
@@ -570,7 +570,7 @@ class _IndoorArScreenState extends State<IndoorArScreen>
         FloatingActionButton.small(
           heroTag: "refresh_cam_indoor",
           onPressed: _refreshCamera,
-          backgroundColor: Colors.black.withOpacity(0.5),
+          backgroundColor: Colors.black.withValues(alpha: 0.5),
           child: const Icon(
             Icons.refresh_rounded,
             color: Colors.white,
@@ -900,8 +900,8 @@ class _IndoorArScreenState extends State<IndoorArScreen>
               color: isDone
                   ? AppColors.primary
                   : (isCurrent
-                      ? AppColors.primary.withOpacity(0.4)
-                      : Colors.grey.withOpacity(0.2)),
+                      ? AppColors.primary.withValues(alpha: 0.4)
+                      : Colors.grey.withValues(alpha: 0.2)),
               borderRadius: BorderRadius.circular(2),
             ),
           ),
@@ -922,7 +922,9 @@ class _IndoorArScreenState extends State<IndoorArScreen>
           Navigator.pop(context);
           await _stopCamera();
           if (!mounted) return;
-          Navigator.pushReplacementNamed(context, '/subway_status');
+          if (this.context.mounted) {
+            Navigator.pushReplacementNamed(this.context, '/subway_status');
+          }
         },
         onCancel: () => Navigator.pop(context),
       ),
@@ -959,7 +961,7 @@ class _QuickGuideItem extends StatelessWidget {
         child: Column(
           children: [
             CircleAvatar(
-              backgroundColor: AppColors.primary.withOpacity(0.1),
+              backgroundColor: AppColors.primary.withValues(alpha: 0.1),
               child: Icon(icon, color: AppColors.primary, size: 20),
             ),
             const SizedBox(height: 6),

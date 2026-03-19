@@ -193,7 +193,7 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
               elevation: 2,
               shadowColor: Colors.black12,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              side: BorderSide(color: AppColors.primary.withOpacity(0.3)),
+              side: BorderSide(color: AppColors.primary.withValues(alpha: 0.3)),
             ),
           ),
           const SizedBox(height: 12),
@@ -213,7 +213,7 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
               elevation: 2,
               shadowColor: Colors.black12,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              side: BorderSide(color: Colors.redAccent.withOpacity(0.3)),
+              side: BorderSide(color: Colors.redAccent.withValues(alpha: 0.3)),
             ),
           ),
         ],
@@ -266,7 +266,7 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
                 width: 24,
                 height: 24,
                 decoration: BoxDecoration(
-                  color: isCurrent ? AppColors.primary : (isPassed ? AppColors.primary.withOpacity(0.2) : Colors.grey[200]),
+                  color: isCurrent ? AppColors.primary : (isPassed ? AppColors.primary.withValues(alpha: 0.2) : Colors.grey[200]),
                   shape: BoxShape.circle,
                   border: isCurrent ? Border.all(color: AppColors.seed, width: 3) : null,
                 ),
@@ -276,7 +276,7 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
                 Expanded(
                   child: Container(
                     width: 2, 
-                    color: isPassed ? AppColors.primary.withOpacity(0.2) : Colors.grey[200],
+                    color: isPassed ? AppColors.primary.withValues(alpha: 0.2) : Colors.grey[200],
                   )
                 ),
             ],
@@ -312,7 +312,7 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(22),
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 15, offset: const Offset(0, 5))],
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 15, offset: const Offset(0, 5))],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -321,7 +321,7 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
             children: [
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(color: AppColors.primary.withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
+                decoration: BoxDecoration(color: AppColors.primary.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(8)),
                 child: Text(
                   _tips[_tipIndex]['category']!, 
                   style: const TextStyle(color: AppColors.primary, fontSize: 11, fontWeight: FontWeight.bold),

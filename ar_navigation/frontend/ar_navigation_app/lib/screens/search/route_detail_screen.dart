@@ -749,12 +749,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
         _realtimePanels[index] = const RealtimePanelData.empty();
       });
     } finally {
-      if (!mounted) {
-        return;
+      if (mounted) {
+        setState(() {
+          _loadingRealtimeSegments.remove(index);
+        });
       }
-      setState(() {
-        _loadingRealtimeSegments.remove(index);
-      });
     }
   }
 
@@ -894,6 +893,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                             var routeDetail = _routeDetail;
                             if (routeDetail == null || routeDetail.segments.any((s) => s.pathPoints == null || s.pathPoints!.isEmpty)) {
                                await _loadRouteDetail();
+                               if (!mounted) return;
                                routeDetail = _routeDetail;
                             }
 
@@ -905,11 +905,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                               routeManager.startJourney(steps, routeDetail.segments, replace: false);
                             } else {
                               // 폴백
-                              Navigator.pushNamed(
-                                context,
-                                Routes.outdoorAr,
-                                arguments: destination.name,
-                              );
+                                Navigator.pushNamed(
+                                  this.context,
+                                  Routes.outdoorAr,
+                                  arguments: destination.name,
+                                );
                             }
                           } finally {
                             if (mounted) {
@@ -988,7 +988,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
         borderRadius: BorderRadius.circular(18),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.06),
+            color: Colors.black.withValues(alpha: 0.06),
             blurRadius: 12,
             offset: const Offset(0, 4),
           ),
@@ -1256,7 +1256,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                   padding: const EdgeInsets.only(top: 2),
                   child: Text(
                     id,
-                    style: AppTextStyles.muted13.copyWith(fontSize: 14, color: AppColors.primaryBlue.withOpacity(0.8)),
+                    style: AppTextStyles.muted13.copyWith(fontSize: 14, color: AppColors.primaryBlue.withValues(alpha: 0.8)),
                   ),
                 ),
             ],
@@ -1266,7 +1266,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: Colors.black.withOpacity(0.05),
+              color: Colors.black.withValues(alpha: 0.05),
               shape: BoxShape.circle,
             ),
             child: const Icon(Icons.location_on_outlined, size: 20, color: Colors.black54),
@@ -1316,7 +1316,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
         child: Row(
           children: [
             Text(
-              '$stopCount개 정류장 이동 · ${time}분',
+              '$stopCount개 정류장 이동 · $time분',
               style: AppTextStyles.muted13.copyWith(fontSize: 14),
             ),
             const SizedBox(width: 4),
@@ -1337,7 +1337,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
       padding: const EdgeInsets.only(left: 12, top: 4, bottom: 4),
       decoration: BoxDecoration(
         border: Border(
-          left: BorderSide(color: segmentColor.withOpacity(0.3), width: 2),
+          left: BorderSide(color: segmentColor.withValues(alpha: 0.3), width: 2),
         ),
       ),
       child: Column(
@@ -1355,7 +1355,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                   const SizedBox(width: 6),
                   Text(
                     station.arsId!,
-                    style: AppTextStyles.muted13.copyWith(fontSize: 11, color: AppColors.primaryBlue.withOpacity(0.6)),
+                    style: AppTextStyles.muted13.copyWith(fontSize: 11, color: AppColors.primaryBlue.withValues(alpha: 0.6)),
                   ),
                 ],
               ],
@@ -1531,7 +1531,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
         border: Border.all(color: const Color(0xFFE8EAF0)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.04),
+            color: Colors.black.withValues(alpha: 0.04),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -1607,7 +1607,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                   ],
                 ),
               );
-            }).toList(),
+            }),
             // 더보기 버튼
             const Divider(height: 1, color: Color(0xFFF0F2F5)),
             const SizedBox(height: 10),

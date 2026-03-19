@@ -18,7 +18,7 @@ class AlightingNotificationScreen extends StatefulWidget {
   const AlightingNotificationScreen({
     super.key,
     this.destination = "잠실역",
-    this.transportType = TransportType.SUBWAY,
+    this.transportType = TransportType.subway,
     this.routeStep,
   });
 
@@ -74,15 +74,15 @@ class _AlightingNotificationScreenState
     final routeManager = RouteManager.instance;
 
     final iconData = switch (widget.transportType) {
-      TransportType.BUS => Icons.directions_bus_filled_rounded,
-      TransportType.SUBWAY => Icons.directions_subway_filled_rounded,
-      TransportType.WALK => Icons.directions_walk_rounded,
+      TransportType.bus => Icons.directions_bus_filled_rounded,
+      TransportType.subway => Icons.directions_subway_filled_rounded,
+      TransportType.walk => Icons.directions_walk_rounded,
     };
 
     final vehicleLabel = switch (widget.transportType) {
-      TransportType.BUS => "버스",
-      TransportType.SUBWAY => "지하철",
-      TransportType.WALK => "이동",
+      TransportType.bus => "버스",
+      TransportType.subway => "지하철",
+      TransportType.walk => "이동",
     };
 
     return PopScope(
@@ -107,7 +107,7 @@ class _AlightingNotificationScreenState
                     child: Container(
                       padding: const EdgeInsets.all(24),
                       decoration: BoxDecoration(
-                        color: AppColors.primary.withOpacity(0.2),
+                        color: AppColors.primary.withValues(alpha: 0.2),
                         shape: BoxShape.circle,
                       ),
                       child: Icon(iconData, color: AppColors.primary, size: 70),

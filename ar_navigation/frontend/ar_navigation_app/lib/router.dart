@@ -141,7 +141,7 @@ class AppRouter {
             builder: (_) => OutdoorArScreen(
               transportType: transportTypeArg is TransportType
                   ? transportTypeArg
-                  : TransportType.SUBWAY,
+                  : TransportType.subway,
               destination: args['destination'] as String?,
               destinationPosition: destinationPosition,
               routeStep: args['routeStep'] as RouteStep?,
@@ -200,7 +200,7 @@ class AppRouter {
             builder: (_) => BoardingConfirmScreen(
               transportType: transportTypeArg is TransportType
                   ? transportTypeArg
-                  : TransportType.SUBWAY,
+                  : TransportType.subway,
               title: args['title'] as String? ?? '',
               routeStep: args['routeStep'] as RouteStep?,
             ),
@@ -216,7 +216,7 @@ class AppRouter {
             builder: (_) => RidingScreen(
               transportType: transportTypeArg is TransportType
                   ? transportTypeArg
-                  : TransportType.SUBWAY,
+                  : TransportType.subway,
               title: args['title'] as String? ?? '',
               routeStep: args['routeStep'] as RouteStep?,
             ),
@@ -232,7 +232,7 @@ class AppRouter {
             builder: (_) => AlightingNotificationScreen(
               transportType: transportTypeArg is TransportType
                   ? transportTypeArg
-                  : TransportType.SUBWAY,
+                  : TransportType.subway,
               destination: args['destination'] as String? ?? '목적지',
               routeStep: args['routeStep'] as RouteStep?,
             ),

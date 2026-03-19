@@ -41,7 +41,7 @@ class OutdoorArScreen extends StatefulWidget {
     this.destination,
     this.destinationPosition,
     this.isActive = true,
-    this.transportType = TransportType.SUBWAY,
+    this.transportType = TransportType.subway,
     this.routeStep,
   });
 
@@ -72,7 +72,6 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
   static const double _snapDistanceMeters = 20.0; // 오차 최소화를 위해 30->20 변경
   Position? _currentPosition; // 실시간 현재 위치
   Position? _arAnchorPosition;
-  DateTime? _arAnchorUpdatedAt;
   Offset? _arTargetOffsetMeters;
   double? _arTargetDistanceMeters;
   static const double _arReanchorDistanceMeters = 1.5; // 좀 더 자주 밀착
@@ -109,7 +108,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     _kakaoApiKey = dotenv.env['KAKAO_JS_KEY'] ?? '';
     _routeStep = widget.routeStep;
     if (_routeStep?.segment != null && 
-        (_routeStep!.type == TransportType.BUS || _routeStep!.type == TransportType.SUBWAY)) {
+        (_routeStep!.type == TransportType.bus || _routeStep!.type == TransportType.subway)) {
       _loadRealtimePanel();
       _startRealtimePolling();
     }
@@ -256,9 +255,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
         _headingDegrees = filtered;
         if (arState.anchor != null) {
           _arAnchorPosition = arState.anchor;
-          if (arState.anchorUpdated) {
-            _arAnchorUpdatedAt = DateTime.now();
-          }
+          // anchorUpdated 시점에 수행할 작업이 현재는 없으므로 할당 제거
         }
         if (arState.offset != null) {
           _arTargetOffsetMeters = arState.offset;
@@ -372,7 +369,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
 
   Future<void> _notifyVibration({required bool isArrival}) async {
     final hasVibrator = await Vibration.hasVibrator();
-    if (hasVibrator ?? false) {
+    if (hasVibrator) {
       if (isArrival) {
         Vibration.vibrate(pattern: [0, 500, 200, 500]);
         if (mounted) {
@@ -413,14 +410,14 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
             segments: rm.segments,
           );
           
-          if (_transportType == TransportType.BUS) {
+          if (_transportType == TransportType.bus) {
              debugPrint("🚌 Fetching detailed BUS path...");
              points = await _routeMappingLoader.loadSegmentPoints(
                 detail, segmentIndex,
                 startLocation: RouteLocation(name: '현재', lat: current.latitude, lng: current.longitude),
                 destLocation: RouteLocation(name: _targetEntrance, lat: destLat, lng: destLng),
              );
-          } else if (_transportType == TransportType.SUBWAY) {
+          } else if (_transportType == TransportType.subway) {
              debugPrint("🚇 Fetching detailed SUBWAY path...");
              points = await _routeMappingLoader.loadSegmentPoints(
                 detail, segmentIndex,
@@ -528,7 +525,8 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
                   _notifiedArrived = true;
                   _notifyVibration(isArrival: true);
                 }
-                if (_routeStep?.stepType == StepType.DESTINATION) {
+                // 최종 목적지 또는 중간 도보 목적지(정류장/역 등) 도착 자동 전환 처리
+                if (_routeStep?.stepType == StepType.destination || _routeStep?.stepType == StepType.arOutdoor) {
                   if (RouteManager.instance.isActive) {
                     RouteManager.instance.nextStep();
                   }
@@ -562,9 +560,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
 
             if (arState.anchor != null) {
               _arAnchorPosition = arState.anchor;
-              if (arState.anchorUpdated) {
-                _arAnchorUpdatedAt = DateTime.now();
-              }
+              // anchorUpdated 시점에 수행할 작업이 현재는 없으므로 할당 제거
             }
             _arTargetOffsetMeters = arState.offset;
             _arTargetDistanceMeters = arState.distance;
@@ -668,7 +664,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
       if (dist <= _snapDistanceMeters) {
         final accuracy = raw.accuracy.isFinite ? raw.accuracy : 50.0;
         final snapAlpha =
-            ((1 - (accuracy / 60)).clamp(0.6, 0.9)) as double; // 더 강하게 일치시킴
+            (1 - (accuracy / 60)).clamp(0.6, 0.9); // 더 강하게 일치시킴
         lat = lat + snapAlpha * (snapped['lat']! - lat);
         lng = lng + snapAlpha * (snapped['lng']! - lng);
       }
@@ -904,7 +900,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
             constraints: const BoxConstraints(maxWidth: 220),
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
             decoration: BoxDecoration(
-              color: Colors.black.withOpacity(0.55),
+              color: Colors.black.withValues(alpha: 0.55),
               borderRadius: BorderRadius.circular(22),
               border: Border.all(color: Colors.white24),
               boxShadow: const [
@@ -931,9 +927,9 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
-                        color: Colors.red.withOpacity(0.2),
+                        color: Colors.red.withValues(alpha: 0.2),
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.red.withOpacity(0.4)),
+                        border: Border.all(color: Colors.red.withValues(alpha: 0.4)),
                       ),
                       child: Text(
                         _realtimePanel!.headline,
@@ -999,11 +995,11 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
 
   String get _transportModeLabel {
     switch (_transportType) {
-      case TransportType.BUS:
+      case TransportType.bus:
         return 'BUS';
-      case TransportType.SUBWAY:
+      case TransportType.subway:
         return 'SUBWAY';
-      case TransportType.WALK:
+      case TransportType.walk:
         return 'WALK';
     }
   }
@@ -1116,8 +1112,8 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
                       strokeColor: RouteColors.getColor(
                         _routeStep?.segment?.trafficType ?? 3,
                         _routeStep?.segment?.laneName,
-                      ).withOpacity(
-                        0.8 * distanceScale.clamp(0.5, 1.0),
+                      ).withValues(
+                        alpha: 0.8 * distanceScale.clamp(0.5, 1.0),
                       ),
                       baseWidth: 40.0, // 더 두꺼운 경로 너비
                     ),
@@ -1216,43 +1212,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     return (1.0 - normalized * 0.6).clamp(0.35, 1.0);
   }
 
-  double _computeArrowRotationRadians() {
-    final heading = _headingDegrees;
-    final current = _currentPosition;
-    final destLat = _destinationLatitude;
-    final destLng = _destinationLongitude;
 
-    if (heading == null ||
-        current == null ||
-        destLat == null ||
-        destLng == null) {
-      return 0;
-    }
-
-    final bearing = _bearingBetween(
-      current.latitude,
-      current.longitude,
-      destLat,
-      destLng,
-    );
-
-    final relative = heading - bearing;
-    return relative * math.pi / 180;
-  }
-
-  double _bearingBetween(double lat1, double lon1, double lat2, double lon2) {
-    final phi1 = lat1 * math.pi / 180;
-    final phi2 = lat2 * math.pi / 180;
-    final deltaLambda = (lon2 - lon1) * math.pi / 180;
-
-    final y = math.sin(deltaLambda) * math.cos(phi2);
-    final x =
-        math.cos(phi1) * math.sin(phi2) -
-        math.sin(phi1) * math.cos(phi2) * math.cos(deltaLambda);
-
-    final theta = math.atan2(y, x);
-    return (theta * 180 / math.pi + 360) % 360;
-  }
 
   void _applyInitialTarget() {
     _gpsCorrectionFilter.reset();
@@ -1327,7 +1287,7 @@ class _ArPathPainter extends CustomPainter {
     // 1. 도로 형태의 리본 그리기 (바닥에 밀착된 느낌)
     // 그림자 효과를 위해 살짝 더 넓고 흐릿한 배경 먼저 그리기
     final shadowPaint = Paint()
-      ..color = Colors.black.withOpacity(0.15)
+      ..color = Colors.black.withValues(alpha: 0.15)
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8.0)
       ..style = PaintingStyle.fill;
 
@@ -1346,7 +1306,7 @@ class _ArPathPainter extends CustomPainter {
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [strokeColor.withOpacity(0.2), strokeColor.withOpacity(0.5)],
+        colors: [strokeColor.withValues(alpha: 0.2), strokeColor.withValues(alpha: 0.5)],
       ).createShader(Offset.zero & size)
       ..style = PaintingStyle.fill;
 
@@ -1356,7 +1316,7 @@ class _ArPathPainter extends CustomPainter {
 
     // 2. 중앙 점선/실선 그리기 (안내선 느낌)
     final linePaint = Paint()
-      ..color = Colors.white.withOpacity(0.4)
+      ..color = Colors.white.withValues(alpha: 0.4)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.5
       ..strokeCap = StrokeCap.round;
@@ -1419,11 +1379,11 @@ class _ArPathPainter extends CustomPainter {
     if (distance < 40) return;
 
     final arrowPaint = Paint()
-      ..color = Colors.white.withOpacity(0.9)
+      ..color = Colors.white.withValues(alpha: 0.9)
       ..style = PaintingStyle.fill;
 
     final arrowBorderPaint = Paint()
-      ..color = strokeColor.withOpacity(1.0)
+      ..color = strokeColor.withValues(alpha: 1.0)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.0;
 
