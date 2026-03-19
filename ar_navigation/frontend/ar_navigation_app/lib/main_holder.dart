@@ -49,6 +49,35 @@ class _MainHolderState extends State<MainHolder> {
   }
 
   Future<void> _toggleVibration() async {
+    if (_isVibrationEnabled) {
+      // 진동을 끌 때만 경고 다이얼로그를 보여줍니다.
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('진동 알림 끄기'),
+          content: const Text(
+            '진동이 꺼질 시 하차 진동 알림이 울리지 않습니다.\n(팝업 알림은 나옵니다)',
+            style: TextStyle(height: 1.5),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('취소'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text(
+                '알림 끄기',
+                style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+      );
+
+      if (confirmed != true) return;
+    }
+
     final nextValue = !_isVibrationEnabled;
     setState(() => _isVibrationEnabled = nextValue);
     await AppSettingsStorage.setVibrationEnabled(nextValue);
@@ -63,8 +92,6 @@ class _MainHolderState extends State<MainHolder> {
         // 미지원 기기: 무시
       }
     }
-
-    if (!mounted) return;
   }
 
 
