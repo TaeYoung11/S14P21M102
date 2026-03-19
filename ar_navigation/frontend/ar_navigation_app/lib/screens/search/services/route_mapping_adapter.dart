@@ -156,8 +156,8 @@ class RouteMappingAdapter {
         }
         
         steps.add(RouteStep(
-          type: TransportType.WALK,
-          stepType: StepType.AR_OUTDOOR,
+          type: TransportType.walk,
+          stepType: StepType.arOutdoor,
           title: title,
           position: endPos,
           segment: segment,
@@ -166,21 +166,21 @@ class RouteMappingAdapter {
         // 대중교통 구간: 탑승 -> 이동 -> 하차
         steps.add(RouteStep(
           type: transportType,
-          stepType: StepType.BOARDING,
+          stepType: StepType.boarding,
           title: segment.startName ?? '탑승지',
           position: startPos,
           segment: segment,
         ));
         steps.add(RouteStep(
           type: transportType,
-          stepType: StepType.RIDING,
+          stepType: StepType.riding,
           title: '${segment.laneName ?? "대중교통"} 이동',
           position: endPos, // 하차지 근처
           segment: segment,
         ));
         steps.add(RouteStep(
           type: transportType,
-          stepType: StepType.ALIGHT,
+          stepType: StepType.alight,
           title: segment.endName ?? '하차지',
           position: endPos,
           segment: segment,
@@ -192,8 +192,8 @@ class RouteMappingAdapter {
     if (steps.isNotEmpty) {
       final lastStep = steps.last;
       steps.add(RouteStep(
-        type: TransportType.WALK,
-        stepType: StepType.DESTINATION,
+        type: TransportType.walk,
+        stepType: StepType.destination,
         title: destinationName ?? lastStep.title,
         position: lastStep.position,
         segment: lastStep.segment,
@@ -206,11 +206,11 @@ class RouteMappingAdapter {
   static TransportType _mapTrafficToTransport(int trafficType) {
     switch (trafficType) {
       case 1:
-        return TransportType.SUBWAY;
+        return TransportType.subway;
       case 2:
-        return TransportType.BUS;
+        return TransportType.bus;
       default:
-        return TransportType.WALK;
+        return TransportType.walk;
     }
   }
 

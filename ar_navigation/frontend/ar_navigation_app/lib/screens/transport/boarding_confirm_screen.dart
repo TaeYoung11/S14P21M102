@@ -18,7 +18,7 @@ class BoardingConfirmScreen extends StatefulWidget {
 
   const BoardingConfirmScreen({
     super.key,
-    this.transportType = TransportType.SUBWAY,
+    this.transportType = TransportType.subway,
     this.title = '',
     this.routeStep,
   });
@@ -36,15 +36,15 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
   RealtimePanelData? _realtimePanel;
 
   IconData get _icon => switch (widget.transportType) {
-    TransportType.BUS => Icons.directions_bus_filled_rounded,
-    TransportType.SUBWAY => Icons.directions_subway_filled_rounded,
-    TransportType.WALK => Icons.directions_walk_rounded,
+    TransportType.bus => Icons.directions_bus_filled_rounded,
+    TransportType.subway => Icons.directions_subway_filled_rounded,
+    TransportType.walk => Icons.directions_walk_rounded,
   };
 
   String get _vehicleLabel => switch (widget.transportType) {
-    TransportType.BUS => '\uBC84\uC2A4',
-    TransportType.SUBWAY => '\uC9C0\uD558\uCCA0',
-    TransportType.WALK => '\uB3C4\uBCF4',
+    TransportType.bus => '\uBC84\uC2A4',
+    TransportType.subway => '\uC9C0\uD558\uCCA0',
+    TransportType.walk => '\uB3C4\uBCF4',
   };
 
   String get _displayTitle =>
@@ -230,7 +230,7 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
                       Container(
                         padding: const EdgeInsets.all(18),
                         decoration: BoxDecoration(
-                          color: AppColors.primary.withOpacity(0.12),
+                          color: AppColors.primary.withValues(alpha: 0.12),
                           shape: BoxShape.circle,
                         ),
                         child: Icon(_icon, color: AppColors.primary, size: 54),
@@ -256,9 +256,9 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
                       Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: Colors.orange.withOpacity(0.05),
+                          color: Colors.orange.withValues(alpha: 0.05),
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Colors.orange.withOpacity(0.2)),
+                          border: Border.all(color: Colors.orange.withValues(alpha: 0.2)),
                         ),
                         child: Row(
                           children: [
@@ -266,7 +266,7 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                "현재 '${_displayTitle}' 입구 근처에 계신가요?",
+                                "현재 '$_displayTitle' 입구 근처에 계신가요?",
                                 style: const TextStyle(fontSize: 13, color: Colors.black87),
                               ),
                             ),

@@ -23,7 +23,7 @@ class RidingScreen extends StatefulWidget {
 
   const RidingScreen({
     super.key,
-    this.transportType = TransportType.SUBWAY,
+    this.transportType = TransportType.subway,
     this.title = '',
     this.routeStep,
   });
@@ -45,29 +45,29 @@ class _RidingScreenState extends State<RidingScreen> {
   bool _approachingNotified = false;
 
   List<String> get _tips => switch (widget.transportType) {
-    TransportType.BUS => const [
+    TransportType.bus => const [
       "버스에서는 하차벨을 미리 눌러 주세요.",
       "문이 완전히 열린 뒤 천천히 승/하차하세요.",
       "안전을 위해 이동 중 통로 이동을 자제해 주세요.",
     ],
-    TransportType.SUBWAY => const [
+    TransportType.subway => const [
       "승강장 안전선 안쪽에서 대기하세요.",
       "문이 닫힐 때 무리하게 탑승하지 마세요.",
       "비상 상황 시 비상통화장치로 승무원에게 알려 주세요.",
     ],
-    TransportType.WALK => const ["안전을 위해 횡단보도에서 주위를 살펴 주세요."],
+    TransportType.walk => const ["안전을 위해 횡단보도에서 주위를 살펴 주세요."],
   };
 
   IconData get _icon => switch (widget.transportType) {
-    TransportType.BUS => Icons.directions_bus_filled_rounded,
-    TransportType.SUBWAY => Icons.train_rounded,
-    TransportType.WALK => Icons.directions_walk_rounded,
+    TransportType.bus => Icons.directions_bus_filled_rounded,
+    TransportType.subway => Icons.train_rounded,
+    TransportType.walk => Icons.directions_walk_rounded,
   };
 
   String get _label => switch (widget.transportType) {
-    TransportType.BUS => "버스 이동",
-    TransportType.SUBWAY => "지하철 이동",
-    TransportType.WALK => "이동",
+    TransportType.bus => "버스 이동",
+    TransportType.subway => "지하철 이동",
+    TransportType.walk => "이동",
   };
 
   @override
@@ -122,7 +122,7 @@ class _RidingScreenState extends State<RidingScreen> {
           // 도착 (0정거장 전 또는 곧 도착)
           // 하차 알림 화면으로 자동 전환
           if (RouteManager.instance.isActive &&
-              RouteManager.instance.currentStep?.stepType == StepType.RIDING) {
+              RouteManager.instance.currentStep?.stepType == StepType.riding) {
             RouteManager.instance.nextStep();
           }
         } else {

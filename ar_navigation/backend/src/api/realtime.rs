@@ -61,7 +61,7 @@ struct RealtimeResponse<T: Serialize> {
 /// 실시간 열차 위치 조회
 #[utoipa::path(
     get,
-    path = "/realtime/subway/location",
+    path = "/api/realtime/subway/location",
     tag = "실시간",
     params(
         ("line" = String, Query, description = "호선명 (예: 2호선). 한글은 URL 인코딩 필요"),
@@ -109,7 +109,7 @@ pub async fn get_train_location(
 /// 실시간 지하철 도착정보 조회
 #[utoipa::path(
     get,
-    path = "/realtime/subway/arrival",
+    path = "/api/realtime/subway/arrival",
     tag = "실시간",
     params(
         ("station" = String, Query, description = "역명 (예: 강남). 한글은 URL 인코딩 필요"),
@@ -157,7 +157,7 @@ pub async fn get_arrival_info(
 //  버스 핸들러 
 #[utoipa::path(
     get,
-    path = "/realtime/bus/arrival",
+    path = "/api/realtime/bus/arrival",
     tag = "실시간",
     params(
         ("station_id" = String, Query, description = "버스 정류장 ID. /api/route/detail 응답의 station_id 값 사용"),
@@ -269,7 +269,7 @@ pub async fn get_bus_arrival(
 /// 버스 노선 실시간 위치 조회 (탑승 후)
 #[utoipa::path(
     get,
-    path = "/realtime/bus/location",
+    path = "/api/realtime/bus/location",
     tag = "실시간",
     params(
         ("bus_id" = String, Query, description = "버스 노선 ID. /api/route/detail 응답의 bus_id 값 사용"),

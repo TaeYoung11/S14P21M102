@@ -178,29 +178,29 @@ class RouteManager extends ChangeNotifier {
 
   (String, Object?) _routeForStep(RouteStep step) {
     switch (step.stepType) {
-      case StepType.AR_OUTDOOR:
+      case StepType.arOutdoor:
         return (Routes.loadingOutdoor, step);
 
-      case StepType.AR_INDOOR:
+      case StepType.arIndoor:
         return (
           Routes.loadingIndoor,
           {'entranceName': step.title, 'mode': null, 'routeStep': step},
         );
 
-      case StepType.BOARDING:
+      case StepType.boarding:
         return (
           Routes.boardingConfirm,
           {'transportType': step.type, 'title': step.title, 'routeStep': step},
         );
 
-      case StepType.RIDING:
+      case StepType.riding:
         // 여기서 실시간 데이터 기반 텍스트 변경 로직이 작동하는 RidingScreen으로 연결됨
         return (
           Routes.riding,
           {'transportType': step.type, 'title': step.title, 'routeStep': step},
         );
 
-      case StepType.ALIGHT:
+      case StepType.alight:
         return (
           Routes.alighting,
           {
@@ -210,7 +210,7 @@ class RouteManager extends ChangeNotifier {
           },
         );
 
-      case StepType.DESTINATION:
+      case StepType.destination:
         return (
           Routes.destinationArrived,
           {

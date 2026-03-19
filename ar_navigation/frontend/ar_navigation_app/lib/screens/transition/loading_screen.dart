@@ -78,7 +78,7 @@ class _ModeLoadingScreenState extends State<ModeLoadingScreen> {
             end: Alignment.bottomCenter,
             colors: [
               Colors.black,
-              AppColors.primary.withOpacity(0.1),
+              AppColors.primary.withValues(alpha: 0.1),
               Colors.black,
             ],
           ),
@@ -95,7 +95,7 @@ class _ModeLoadingScreenState extends State<ModeLoadingScreen> {
                     width: 80,
                     height: 80,
                     child: CircularProgressIndicator(
-                      valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary.withOpacity(0.3)),
+                      valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary.withValues(alpha: 0.3)),
                       strokeWidth: 2,
                     ),
                   ),

@@ -517,10 +517,22 @@ class RouteApiService {
     final base = _apiBaseUrl;
     const endpointPath = '/route/lane';
 
-    // 정확한 엔드포인트 하나만 사용하도록 간소화합니다.
-    // 기반 URL이 이미 /api로 끝나면 추가 /api를 붙이지 않습니다.
+    // ODSay mapObject format must be BaseX:BaseY@ID:Class:StartIdx:EndIdx...
+    // If prefix is missing, prepend '0:0@' as a default.
+    String formattedMapObject = mapObject.trim();
+    if (!formattedMapObject.contains('@')) {
+      formattedMapObject = '0:0@$formattedMapObject';
+    } else {
+      final firstPart = formattedMapObject.split('@').first;
+      // If the part before @ has more than 1 colon, it's likely segment details, missing BaseX:BaseY
+      if (firstPart.split(':').length > 2) {
+        formattedMapObject = '0:0@$formattedMapObject';
+      }
+    }
+
     final List<Uri> result = [
-      Uri.parse('$base$endpointPath').replace(queryParameters: {'map_object': mapObject})
+      Uri.parse('$base$endpointPath')
+          .replace(queryParameters: {'map_object': formattedMapObject})
     ];
 
     return result;
