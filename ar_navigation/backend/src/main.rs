@@ -153,7 +153,7 @@ async fn main() -> std::io::Result<()> {
                 SwaggerUi::new("/swagger-ui/{_:.*}")
                     .url("/api-docs/openapi.json", openapi.clone())
             )
-            .route("/api/health", web::get().to(|| async {
+            .route("/health", web::get().to(|| async {
                 HttpResponse::Ok().body("Backend OK")
             }))
             .route("/route",         web::get().to(api::route::search_route))
