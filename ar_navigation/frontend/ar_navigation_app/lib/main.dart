@@ -1,0 +1,91 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:kakao_map_plugin/kakao_map_plugin.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'app_settings.dart';
+import 'background_navigation_service.dart';
+import 'css_style.dart';
+import 'route_flow/route_manager.dart';
+import 'router.dart';
+import 'main_holder.dart';
+import 'permission_screen.dart';
+
+const String kPermissionApprovedKey = 'permission_approved_once';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  const bool useHardcodedKakaoJsKeyForDebug = true;
+  const String hardcodedKakaoJsKey = '545a941948da1f771f0750a8d262b52b';
+
+  String kakaoApiKey = '';
+  String kakaoBaseUrl = 'https://localhost:8080/q';
+
+  try {
+    await dotenv.load(fileName: '.env');
+    kakaoApiKey = (dotenv.env['KAKAO_JS_KEY'] ?? '').trim();
+    kakaoBaseUrl = (dotenv.env['KAKAO_BASE_URL'] ?? kakaoBaseUrl).trim();
+    if (kakaoBaseUrl.startsWith('http://')) {
+      kakaoBaseUrl = kakaoBaseUrl.replaceFirst('http://', 'https://');
+    }
+    if (kakaoBaseUrl.isNotEmpty && !kakaoBaseUrl.endsWith('/')) {
+      kakaoBaseUrl = '$kakaoBaseUrl/';
+    }
+  } catch (_) {
+    // Keep app startup alive even if .env is missing/misconfigured.
+    kakaoApiKey = '';
+  }
+
+  if (useHardcodedKakaoJsKeyForDebug) {
+    kakaoApiKey = hardcodedKakaoJsKey;
+  }
+
+  AuthRepository.initialize(appKey: kakaoApiKey, baseUrl: kakaoBaseUrl);
+  try {
+    await BackgroundNavigationService.configure();
+
+    final backgroundEnabled =
+        await AppSettingsStorage.getBackgroundPlaybackEnabled();
+    if (backgroundEnabled) {
+      await BackgroundNavigationService.start();
+    }
+  } catch (e) {
+    // Never block app launch because of optional notification feature.
+    debugPrint('Notification init skipped: $e');
+  }
+
+  final prefs = await SharedPreferences.getInstance();
+  final isPermissionApproved = prefs.getBool(kPermissionApprovedKey) ?? false;
+
+  runApp(MyApp(isPermissionApproved: isPermissionApproved));
+}
+
+class MyApp extends StatelessWidget {
+  const MyApp({super.key, required this.isPermissionApproved});
+
+  final bool isPermissionApproved;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'AR Navigation',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.light,
+      navigatorKey: RouteManager.instance.navigatorKey,
+      builder: (context, child) {
+        // MediaQuery를 사용하여 앱 전체의 텍스트 크기를 일괄 조절합니다.
+        // 0.85를 더 작게 하려면 0.8, 더 크게 하려면 0.9 등으로 조절하세요. (기본값 1.0)
+        return MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: const TextScaler.linear(0.9)),
+          child: child!,
+        );
+      },
+      onGenerateRoute: AppRouter.generateRoute,
+      home: isPermissionApproved
+          ? const MainHolder()
+          : const PermissionScreen(),
+    );
+  }
+  
+}
