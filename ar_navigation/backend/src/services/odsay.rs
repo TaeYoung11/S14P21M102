@@ -70,6 +70,8 @@ pub struct SegmentDetail {
     pub start_exit_y: Option<f64>,
     pub end_exit_x: Option<f64>,    // 지하철 도착 출구 좌표
     pub end_exit_y: Option<f64>,
+    pub start_exit_no: Option<String>, 
+    pub end_exit_no: Option<String>,    
     pub station_id: Option<i64>,    // 지하철/버스 정류장 ID (실시간 조회용)
     pub bus_id: Option<i64>,
     pub bus_local_id: Option<String>,      
@@ -192,7 +194,7 @@ impl OdsayService {
                 2 => sp["lane"][0]["busNo"].as_str().map(|s| s.to_string()),
                 _ => None,
             };
-
+            
             let bus_id = if traffic_type == 2 {
                 sp["lane"][0]["busID"].as_i64()
             } 
@@ -225,6 +227,18 @@ impl OdsayService {
                 .and_then(|arr| arr.first())
                 .and_then(|st| st["arsID"].as_str())
                 .map(|s| s.to_string());
+
+            let start_exit_no = if traffic_type == 1 {
+                sp["startExitNo"].as_str().map(|s| s.to_string())
+            } else {
+                None
+            };
+
+            let end_exit_no = if traffic_type == 1 {
+                sp["endExitNo"].as_str().map(|s| s.to_string())
+            } else {
+                None
+            };
 
             let map_object = if traffic_type == 1 || traffic_type == 2 {
                 // 1. ODSay 세그먼트 레벨 mapObject/mapObj 확인
@@ -293,6 +307,8 @@ impl OdsayService {
                 start_exit_y: sp["startExitY"].as_f64().or_else(|| sp["startExitY"].as_str().and_then(|s| s.parse().ok())),
                 end_exit_x: sp["endExitX"].as_f64().or_else(|| sp["endExitX"].as_str().and_then(|s| s.parse().ok())),
                 end_exit_y: sp["endExitY"].as_f64().or_else(|| sp["endExitY"].as_str().and_then(|s| s.parse().ok())),
+                start_exit_no,  
+                end_exit_no,  
                 station_id: sp["startID"].as_i64(),
                 bus_id,
                 bus_local_id,       
