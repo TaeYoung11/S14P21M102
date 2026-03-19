@@ -360,7 +360,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
       if (points.isEmpty) continue;
 
       final walkPaletteIndex = segment.trafficType == 3 ? walkingSegmentIndex++ : -1;
-      final segmentColor = _segmentStrokeColor(segment.trafficType, walkPaletteIndex);
+      final segmentColor = _segmentStrokeColor(segment, walkPaletteIndex);
       
       final splitPaths = _splitSegmentPointsByGap(
         points,
@@ -381,7 +381,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
 
     return result;
   }
-
 
   List<List<MapPoint>> _splitSegmentPointsByGap(
     List<MapPoint> points, {
@@ -427,20 +426,17 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     return chunks.isEmpty ? <List<MapPoint>>[points] : chunks;
   }
 
-  String _segmentStrokeColor(int trafficType, int walkIndex) {
-    if (trafficType == 3) {
+  String _segmentStrokeColor(RouteSegmentDetail segment, int walkIndex) {
+    if (segment.trafficType == 3) {
       if (walkIndex < 0) {
         return _walkingStrokePalette.first;
       }
       return _walkingStrokePalette[walkIndex % _walkingStrokePalette.length];
     }
-    if (trafficType == 1) {
-      return '#18A44A';
-    }
-    if (trafficType == 2) {
-      return '#E04F5F';
-    }
-    return '#1F67D8';
+    
+    // RouteColors를 통해 노선/버스 타입별 색상을 가져온다.
+    final color = RouteColors.getColor(segment.trafficType, segment.laneName);
+    return '#${color.value.toRadixString(16).padLeft(8, '0').substring(2)}';
   }
 
   List<_MapPoint> _buildRouteMapPoints() {
