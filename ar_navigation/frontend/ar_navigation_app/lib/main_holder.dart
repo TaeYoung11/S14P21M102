@@ -32,7 +32,6 @@ class _MainHolderState extends State<MainHolder> {
   String _destinationLabel = '';
   Position? _destinationPosition;
   // 목적지 즐겨찾기 목록(SharedPreferences와 동기화).
-  List<FavoriteDestination> _favoriteDestinations = const [];
   List<RouteBookmark> _recentRoutes = const [];
   List<RouteBookmark> _favoriteRoutes = const [];
 
@@ -40,7 +39,6 @@ class _MainHolderState extends State<MainHolder> {
   void initState() {
     super.initState();
     _loadVibrationSetting();
-    _loadFavoriteDestinations();
     _loadRouteBookmarks();
   }
 
@@ -69,12 +67,6 @@ class _MainHolderState extends State<MainHolder> {
     if (!mounted) return;
   }
 
-  Future<void> _loadFavoriteDestinations() async {
-    // 앱 시작 시 로컬 저장소에 있던 즐겨찾기를 메모리로 불러온다.
-    final loaded = await AppSettingsStorage.getFavoriteDestinations();
-    if (!mounted) return;
-    setState(() => _favoriteDestinations = loaded);
-  }
 
   Future<void> _loadRouteBookmarks() async {
     final recentRoutes = await AppSettingsStorage.getRecentRoutes();
@@ -86,61 +78,6 @@ class _MainHolderState extends State<MainHolder> {
     });
   }
 
-  Future<bool> _addFavoriteDestination(String label, Position position) async {
-    final candidate = FavoriteDestination(
-      label: label.trim(),
-      latitude: position.latitude,
-      longitude: position.longitude,
-    );
-
-    final exists = _favoriteDestinations.any(candidate.isSamePlace);
-    if (exists) {
-      // 동일 좌표+라벨 중복 저장 방지
-      return false;
-    }
-
-    final next = List<FavoriteDestination>.from(_favoriteDestinations)
-      ..add(candidate);
-    await AppSettingsStorage.setFavoriteDestinations(next);
-
-    if (!mounted) return true;
-    setState(() => _favoriteDestinations = next);
-    return true;
-  }
-
-  Future<void> _removeFavoriteDestination(FavoriteDestination target) async {
-    final next = _favoriteDestinations
-        .where((item) => !item.isSamePlace(target))
-        .toList(growable: false);
-
-    await AppSettingsStorage.setFavoriteDestinations(next);
-
-    if (!mounted) return;
-    setState(() => _favoriteDestinations = next);
-  }
-
-  void _applyFavoriteDestination(FavoriteDestination favorite) {
-    // 즐겨찾기 탭에서 선택한 목적지를 Home 탭에 즉시 반영한다.
-    final position = Position(
-      latitude: favorite.latitude,
-      longitude: favorite.longitude,
-      timestamp: DateTime.now(),
-      accuracy: 0,
-      altitude: 0,
-      altitudeAccuracy: 0,
-      heading: 0,
-      headingAccuracy: 0,
-      speed: 0,
-      speedAccuracy: 0,
-    );
-
-    setState(() {
-      _destinationLabel = favorite.label;
-      _destinationPosition = position;
-      // 적용 후 바로 Home으로 이동해 경로 탐색을 이어갈 수 있게 한다.
-      _selectedIndex = 1;
-    });
-  }
 
   Future<bool> _addFavoriteRoute(RouteBookmark route) async {
     final exists = _favoriteRoutes.any(route.isSameRoute);
@@ -167,6 +104,21 @@ class _MainHolderState extends State<MainHolder> {
     await AppSettingsStorage.setFavoriteRoutes(next);
     if (!mounted) return;
     setState(() => _favoriteRoutes = next);
+  }
+
+  Future<void> _removeRecentRoute(RouteBookmark route) async {
+    final next = _recentRoutes
+        .where((item) => !item.isSameRoute(route))
+        .toList(growable: false);
+    await AppSettingsStorage.setRecentRoutes(next);
+    if (!mounted) return;
+    setState(() => _recentRoutes = next);
+  }
+
+  Future<void> _clearRecentRoutes() async {
+    await AppSettingsStorage.clearRecentRoutes();
+    if (!mounted) return;
+    setState(() => _recentRoutes = const []);
   }
 
   void _applyFavoriteRoute(RouteBookmark route) {
@@ -223,20 +175,18 @@ class _MainHolderState extends State<MainHolder> {
             HomePage(
               onDestinationChanged: _updateDestination,
               onShowBottomNav: _setShowBottomNav,
-              onAddFavoriteDestination: _addFavoriteDestination,
               externalDestinationLabel: _destinationLabel,
               externalDestinationPosition: _destinationPosition,
               isPreview: widget.isPreview,
             ),
             FavoriteDestinationsPage(
-              destinationFavorites: _favoriteDestinations,
               routeFavorites: _favoriteRoutes,
               recentRoutes: _recentRoutes,
-              onSelectDestination: _applyFavoriteDestination,
-              onRemoveDestination: _removeFavoriteDestination,
               onSelectRoute: _applyFavoriteRoute,
               onRemoveRoute: _removeFavoriteRoute,
               onAddRouteFavorite: _addFavoriteRoute,
+              onRemoveRecentRoute: _removeRecentRoute,
+              onClearRecentRoutes: _clearRecentRoutes,
             ),
           ],
         ),
