@@ -5,7 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app_settings.dart';
 import 'background_navigation_service.dart';
 import 'css_style.dart';
-import 'router.dart'; 
+import 'route_flow/route_manager.dart';
+import 'router.dart';
 import 'main_holder.dart';
 import 'permission_screen.dart';
 
@@ -17,7 +18,7 @@ Future<void> main() async {
   const String hardcodedKakaoJsKey = '545a941948da1f771f0750a8d262b52b';
 
   String kakaoApiKey = '';
-  String kakaoBaseUrl = 'https://localhost:8080/';
+  String kakaoBaseUrl = 'https://localhost:8080/q';
 
   try {
     await dotenv.load(fileName: '.env');
@@ -53,8 +54,7 @@ Future<void> main() async {
   }
 
   final prefs = await SharedPreferences.getInstance();
-  final isPermissionApproved =
-      prefs.getBool(kPermissionApprovedKey) ?? false;
+  final isPermissionApproved = prefs.getBool(kPermissionApprovedKey) ?? false;
 
   runApp(MyApp(isPermissionApproved: isPermissionApproved));
 }
@@ -70,8 +70,22 @@ class MyApp extends StatelessWidget {
       title: 'AR Navigation',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
-      onGenerateRoute: AppRouter.generateRoute, 
-      home: isPermissionApproved ? const MainHolder() : const PermissionScreen(),
+      navigatorKey: RouteManager.instance.navigatorKey,
+      builder: (context, child) {
+        // MediaQuery를 사용하여 앱 전체의 텍스트 크기를 일괄 조절합니다.
+        // 0.85를 더 작게 하려면 0.8, 더 크게 하려면 0.9 등으로 조절하세요. (기본값 1.0)
+        return MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: const TextScaler.linear(0.9)),
+          child: child!,
+        );
+      },
+      onGenerateRoute: AppRouter.generateRoute,
+      home: isPermissionApproved
+          ? const MainHolder()
+          : const PermissionScreen(),
     );
   }
+  
 }

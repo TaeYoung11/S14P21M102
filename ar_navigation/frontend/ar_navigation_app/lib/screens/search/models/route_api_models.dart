@@ -1,3 +1,24 @@
+/// 지도상에 표시할 위경도 점 모델.
+class MapPoint {
+  const MapPoint({required this.lat, required this.lng});
+
+  final double lat;
+  final double lng;
+
+  Map<String, double> toJson() => {'lat': lat, 'lng': lng};
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MapPoint &&
+          runtimeType == other.runtimeType &&
+          (lat - other.lat).abs() < 1e-7 &&
+          (lng - other.lng).abs() < 1e-7;
+
+  @override
+  int get hashCode => lat.hashCode ^ lng.hashCode;
+}
+
 /// 출발지/도착지 텍스트와 좌표를 함께 보관하는 공통 모델.
 class RouteLocation {
   const RouteLocation({required this.name, this.detail, this.lat, this.lng});
@@ -145,19 +166,96 @@ class RouteListResponse {
   final List<RoutePathSummary> paths;
 
   factory RouteListResponse.fromJson(Map<String, dynamic> json) {
-    final pathsRaw = json['paths'];
+    // 백엔드 응답이 {paths:[...]} 또는 {transit:{paths:[...]}} 둘 다 올 수 있어 호환 처리한다.
+    dynamic pathsRaw = json['paths'];
+    if (pathsRaw is! List) {
+      final transit = json['transit'];
+      if (transit is Map) {
+        pathsRaw = transit['paths'];
+      }
+    }
+
+    final parsedPaths = pathsRaw is List
+        ? pathsRaw
+              .whereType<Map>()
+              .map(
+                (item) => RoutePathSummary.fromJson(item.cast<String, dynamic>()),
+              )
+              .toList()
+        : <RoutePathSummary>[];
+
+    if (parsedPaths.isNotEmpty) {
+      return RouteListResponse(paths: parsedPaths);
+    }
+
+    final walkingOnly = _buildWalkingOnlyPath(json['walking']);
+    if (walkingOnly != null) {
+      return RouteListResponse(paths: [walkingOnly]);
+    }
+
     return RouteListResponse(
-      paths: pathsRaw is List
-          ? pathsRaw
-                .whereType<Map>()
-                .map(
-                  (item) =>
-                      RoutePathSummary.fromJson(item.cast<String, dynamic>()),
-                )
-                .toList()
-          : const [],
+      paths: const [],
     );
   }
+}
+
+RoutePathSummary? _buildWalkingOnlyPath(dynamic walking) {
+  if (walking is! Map) {
+    return null;
+  }
+
+  final features = walking['features'];
+  if (features is! List || features.isEmpty) {
+    return null;
+  }
+
+  Map<String, dynamic>? summaryProps;
+  for (final feature in features) {
+    if (feature is! Map) {
+      continue;
+    }
+    final props = feature['properties'];
+    if (props is! Map) {
+      continue;
+    }
+
+    final propsMap = props.cast<String, dynamic>();
+    if (propsMap.containsKey('totalTime') || propsMap.containsKey('totalDistance')) {
+      summaryProps = propsMap;
+      break;
+    }
+  }
+
+  if (summaryProps == null) {
+    return null;
+  }
+
+  final totalDistance = _readInt(summaryProps['totalDistance']);
+  final totalTimeSec = _readInt(summaryProps['totalTime']);
+  final totalMinutes = totalTimeSec > 0 ? (totalTimeSec + 59) ~/ 60 : 0;
+
+  return RoutePathSummary(
+    pathIndex: -1,
+    pathType: 3,
+    totalTime: totalMinutes,
+    totalDistance: totalDistance.toDouble(),
+    totalFare: 0,
+    totalWalk: totalDistance,
+    busCount: 0,
+    subwayCount: 0,
+    firstStart: '출발지',
+    lastEnd: '목적지',
+    segments: [
+      RouteSegmentSummary(
+        trafficType: 3,
+        sectionTime: totalMinutes,
+        distance: totalDistance,
+        startName: '출발지',
+        endName: '목적지',
+        laneName: null,
+      ),
+    ],
+  );
 }
 
 /// 상세 API에서 제공하는 정류장/역 waypoint 정보.
@@ -168,6 +266,8 @@ class RouteStation {
     required this.x,
     required this.y,
     this.stationId,
+    this.localStationId,
+    this.arsId,
   });
 
   final int index;
@@ -175,6 +275,8 @@ class RouteStation {
   final double x;
   final double y;
   final int? stationId;
+  final String? localStationId;
+  final String? arsId;
 
   factory RouteStation.fromJson(Map<String, dynamic> json) {
     return RouteStation(
@@ -183,6 +285,8 @@ class RouteStation {
       x: _readDouble(json['x']),
       y: _readDouble(json['y']),
       stationId: _tryReadInt(json['station_id']),
+      localStationId: _readString(json['local_station_id']),
+      arsId: _readString(json['ars_id']),
     );
   }
 }
@@ -207,6 +311,11 @@ class RouteSegmentDetail {
     this.endExitY,
     this.stationId,
     this.busId,
+    this.busLocalId,
+    this.localStationId,
+    this.arsId,
+    this.mapObject,
+    this.pathPoints,
   });
 
   final int trafficType;
@@ -226,6 +335,44 @@ class RouteSegmentDetail {
   final double? endExitY;
   final int? stationId;
   final int? busId;
+  final String? busLocalId;
+  final String? localStationId;
+  final String? arsId;
+  final String? mapObject;
+  final List<MapPoint>? pathPoints;
+
+  RouteSegmentDetail copyWith({
+    List<MapPoint>? pathPoints,
+    double? startX,
+    double? startY,
+    double? endX,
+    double? endY,
+  }) {
+    return RouteSegmentDetail(
+      trafficType: trafficType,
+      sectionTime: sectionTime,
+      distance: distance,
+      stations: stations,
+      startName: startName,
+      endName: endName,
+      laneName: laneName,
+      startX: startX ?? this.startX,
+      startY: startY ?? this.startY,
+      endX: endX ?? this.endX,
+      endY: endY ?? this.endY,
+      startExitX: startExitX,
+      startExitY: startExitY,
+      endExitX: endExitX,
+      endExitY: endExitY,
+      stationId: stationId,
+      busId: busId,
+      busLocalId: busLocalId,
+      localStationId: localStationId,
+      arsId: arsId ?? this.arsId,
+      mapObject: mapObject,
+      pathPoints: pathPoints ?? this.pathPoints,
+    );
+  }
 
   factory RouteSegmentDetail.fromJson(Map<String, dynamic> json) {
     final stationsRaw = json['stations'];
@@ -254,6 +401,10 @@ class RouteSegmentDetail {
       endExitY: _tryReadDouble(json['end_exit_y']),
       stationId: _tryReadInt(json['station_id']),
       busId: _tryReadInt(json['bus_id']),
+      busLocalId: _readString(json['bus_local_id']),
+      localStationId: _readString(json['local_station_id']),
+      arsId: _readString(json['ars_id']),
+      mapObject: _readString(json['map_object']),
     );
   }
 }
@@ -275,6 +426,19 @@ class RouteDetailResponse {
   final int totalFare;
   final int totalWalk;
   final List<RouteSegmentDetail> segments;
+  
+  RouteDetailResponse copyWith({
+    List<RouteSegmentDetail>? segments,
+  }) {
+    return RouteDetailResponse(
+      pathIndex: pathIndex,
+      pathType: pathType,
+      totalTime: totalTime,
+      totalFare: totalFare,
+      totalWalk: totalWalk,
+      segments: segments ?? this.segments,
+    );
+  }
 
   factory RouteDetailResponse.fromJson(Map<String, dynamic> json) {
     final segmentsRaw = json['segments'];

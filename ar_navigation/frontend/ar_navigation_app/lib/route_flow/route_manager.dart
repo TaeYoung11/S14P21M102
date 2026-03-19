@@ -1,0 +1,231 @@
+import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+
+import '../router.dart';
+import '../screens/ar/models/route_step.dart';
+import '../screens/ar/models/step_type.dart';
+import '../screens/search/models/route_api_models.dart';
+
+/// [통합본] RouteStep 기반 화면 전환 + 실시간 여정 상태 관리 매니저
+class RouteManager extends ChangeNotifier {
+  RouteManager._();
+  static final RouteManager instance = RouteManager._();
+
+  final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+
+  List<RouteStep> _steps = const [];
+  int _currentIndex = 0;
+  Position? _lastPosition; // 마지막으로 알려진 유저 위치
+  // RouteDetailScreen에서 받아온 상세 경로(segments)를 저장하여 AR과 공유합니다.
+  List<RouteSegmentDetail> _segments = []; 
+  
+  List<RouteStep> get steps => _steps;
+  int get currentIndex => _currentIndex;
+  List<RouteSegmentDetail> get segments => _segments;
+  Position? get lastPosition => _lastPosition;
+  bool get isActive => _steps.isNotEmpty;
+
+  void updateLastPosition(Position pos) {
+    _lastPosition = pos;
+  }
+  
+  /// 전체 경로 총 거리 (m) - 중복 세그먼트 제외
+  int get totalDistance {
+    final seen = <RouteSegmentDetail>{};
+    int sum = 0;
+    for (final step in _steps) {
+      final seg = step.segment;
+      if (seg != null && seen.add(seg)) {
+        sum += seg.distance;
+      }
+    }
+    return sum;
+  }
+
+  /// 현재 단계부터 끝까지 남은 총 거리 (m) - 중복 세그먼트 제외
+  int get remainingTotalDistance {
+    if (_steps.isEmpty || _currentIndex >= _steps.length) return 0;
+    
+    final seen = <RouteSegmentDetail>{};
+    int sum = 0;
+    for (var i = _currentIndex; i < _steps.length; i++) {
+      final seg = _steps[i].segment;
+      if (seg != null && seen.add(seg)) {
+        sum += seg.distance;
+      }
+    }
+    return sum;
+  }
+  
+  bool _isRecalculating = false;
+  bool get isRecalculating => _isRecalculating;
+
+  /// 현재 수행 중인 상세 경로 데이터 (AR 화면에서 텍스트/경로를 그릴 때 참조)
+  RouteSegmentDetail? get currentSegment {
+    final step = currentStep;
+    if (step != null && step.segment != null) {
+      return step.segment;
+    }
+    return _segments.isNotEmpty ? _segments[0] : null;
+  }
+
+  RouteStep? get currentStep {
+    if (_steps.isEmpty) return null;
+    return _steps[_currentIndex];
+  }
+
+  /// 1. 여정 시작 시 호출 (RouteDetailScreen 등에서 호출)
+  void startJourney(List<RouteStep> steps, List<RouteSegmentDetail> segments, {bool replace = false}) {
+    _steps = steps;
+    _segments = segments;
+    _currentIndex = 0;
+    notifyListeners();
+    _navigate(replace: replace);
+  }
+
+  /// 기존 코드 호환성용 메서드
+  void startRoute(List<RouteStep> steps, {bool replace = false}) {
+    _steps = steps;
+    _segments = [];
+    _currentIndex = 0;
+    notifyListeners();
+    _navigate(replace: replace);
+  }
+
+  void endRoute() {
+    _steps = [];
+    _segments = [];
+    _currentIndex = 0;
+    notifyListeners();
+  }
+
+  void searchAgain() {
+    endRoute();
+    navigatorKey.currentState?.popUntil((route) => route.isFirst);
+  }
+
+  static List<RouteStep> buildSampleRoute() => [];
+
+  /// 2. 다음 단계로 이동 (체크 버튼 클릭 시 호출)
+  /// 단순히 화면만 넘기는 게 아니라, 필요시 실시간 데이터를 다시 갱신하도록 설계합니다.
+  Future<void> nextStep() async {
+    if (_currentIndex < _steps.length - 1) {
+      _currentIndex++;
+      notifyListeners();
+      _navigate();
+    }
+  }
+
+  /// 3. 이전 단계로 이동 (뒤로가기 대응)
+  Future<void> previousStep() async {
+    if (_currentIndex > 0) {
+      _currentIndex--;
+      notifyListeners();
+      _navigate(replace: true);
+    } else {
+      // 첫 단계에서 뒤로가기 시 경로 안내 종료 및 이전 화면으로 복귀
+      endRoute();
+      navigatorKey.currentState?.pop();
+    }
+  }
+  
+  /// 4. 경로 재보정 (잘못된 입력/예외 상황 발생 시)
+  Future<void> recalculateRoute() async {
+    if (_isRecalculating) return;
+    
+    _isRecalculating = true;
+    notifyListeners();
+    
+    // 로딩 화면으로 전환하여 사용자에게 상태 알림
+    navigatorKey.currentState?.pushNamed(
+      Routes.loadingOutdoor,
+      arguments: "경로를 재계산하고 있습니다...",
+    );
+    
+    // 시뮬레이션: 서버로부터 새로운 경로를 받아오는 척 함
+    await Future.delayed(const Duration(seconds: 3));
+    
+    if (_steps.isNotEmpty) {
+      // 실제로는 API 호출을 통해 새로운 steps를 받아와야 하지만, 
+      // 여기서는 현재 위치 이후의 단계를 유지하거나 새로운 테스트용 단계를 생성함
+      // 예시로 현재 인덱스 이후의 단계만 남기는 식으로 처리 (사용자의 실수 가정)
+      _currentIndex = 0; 
+      // 만약 실제 위치가 바뀌었다면 여기서 _steps 자체를 교체해야 함
+    }
+    
+    _isRecalculating = false;
+    notifyListeners();
+    
+    // 새로 계산된 경로의 첫 번째 단계로 이동
+    _navigate(replace: true);
+  }
+
+  // --- 내부 화면 전환 로직 (기존 유지) ---
+  void _navigate({bool replace = false}) {
+    final nav = navigatorKey.currentState;
+    if (nav == null) return;
+
+    final step = _steps[_currentIndex];
+    final (routeName, arguments) = _routeForStep(step);
+
+    if (replace) {
+      nav.pushReplacementNamed(routeName, arguments: arguments);
+    } else {
+      nav.pushNamed(routeName, arguments: arguments);
+    }
+  }
+
+  (String, Object?) _routeForStep(RouteStep step) {
+    switch (step.stepType) {
+      case StepType.AR_OUTDOOR:
+        return (Routes.loadingOutdoor, step);
+
+      case StepType.AR_INDOOR:
+        return (
+          Routes.loadingIndoor,
+          {'entranceName': step.title, 'mode': null, 'routeStep': step},
+        );
+
+      case StepType.BOARDING:
+        return (
+          Routes.boardingConfirm,
+          {'transportType': step.type, 'title': step.title, 'routeStep': step},
+        );
+
+      case StepType.RIDING:
+        // 여기서 실시간 데이터 기반 텍스트 변경 로직이 작동하는 RidingScreen으로 연결됨
+        return (
+          Routes.riding,
+          {'transportType': step.type, 'title': step.title, 'routeStep': step},
+        );
+
+      case StepType.ALIGHT:
+        return (
+          Routes.alighting,
+          {
+            'transportType': step.type,
+            'destination': step.title,
+            'routeStep': step,
+          },
+        );
+
+      case StepType.DESTINATION:
+        return (
+          Routes.destinationArrived,
+          {
+            'destination': step.title,
+            'destinationPosition': _toPosition(step.position),
+          },
+        );
+    }
+  }
+
+  static Position _toPosition(LatLng latLng) => Position(
+    latitude: latLng.latitude,
+    longitude: latLng.longitude,
+    timestamp: DateTime.now(),
+    accuracy: 0.0, altitude: 0.0, heading: 0.0, speed: 0.0, speedAccuracy: 0.0,
+    altitudeAccuracy: 0.0, headingAccuracy: 0.0,
+  );
+}
