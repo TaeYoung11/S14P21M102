@@ -231,6 +231,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   }
 
   RouteDetailResponse _buildWalkingOnlyDetail(RoutePathSummary route) {
+    final args = _args;
     final segments = route.segments
         .map(
           (segment) => RouteSegmentDetail(
@@ -241,6 +242,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
             startName: segment.startName,
             endName: segment.endName,
             laneName: segment.laneName,
+            // X: 경도(lng), Y: 위도(lat)
+            startX: args?.start.lng,
+            startY: args?.start.lat,
+            endX: args?.destination.lng,
+            endY: args?.destination.lat,
           ),
         )
         .toList();
@@ -261,21 +267,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
       return;
     }
 
-    final args = _args;
-    if (args != null && _isWalkingOnlyRoute(args.selectedRoute)) {
-      if (_routeDetail != null && _routeDetail!.segments.isNotEmpty) {
-        try {
-          final encodedGeoJson = jsonEncode(
-            RouteMappingAdapter.extractGeoJsonFromSegments(_routeDetail!.segments),
-          );
-          await _routeMapController!.runJavaScript(
-            'window.__drawWalkingGeoJson($encodedGeoJson);',
-          );
-          return;
-        } catch (_) {
-        }
-      }
-    }
+    // (삭제) _isWalkingOnlyRoute 특별 처리 제거: __drawSegmentedRoute에서 도보 구간도 스타일(점선 등) 통일해서 그림
+    // if (args != null && _isWalkingOnlyRoute(args.selectedRoute)) { ... }
 
     final segmented = _buildSegmentedMapPaths();
     if (segmented.isNotEmpty) {

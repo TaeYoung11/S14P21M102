@@ -284,6 +284,17 @@ class _HomePageState extends State<HomePage>
     final baseUrl = configuredBaseUrl.startsWith('http://')
         ? configuredBaseUrl.replaceFirst('http://', 'https://')
         : configuredBaseUrl;
+
+    // 초기 로딩 시 지연을 줄이기 위해 마지막으로 알려진 위치를 먼저 확인하여 초기 좌표로 사용
+    if (_currentPosition == null) {
+      try {
+        final lastPos = await Geolocator.getLastKnownPosition();
+        if (lastPos != null) {
+          _currentPosition = lastPos;
+        }
+      } catch (_) {}
+    }
+
     final initialLat = _currentPosition?.latitude ?? _fallbackLat;
     final initialLng = _currentPosition?.longitude ?? _fallbackLng;
 

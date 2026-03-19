@@ -899,7 +899,7 @@ String buildKakaoMapHtml({
           if (!position) {
             return;
           }
-          map.setCenter(position);
+          map.panTo(position);
           createOrMoveMarker(lat, lng);
           resolveNearbyPlace(lat, lng);
         } catch (e) {
@@ -916,7 +916,7 @@ String buildKakaoMapHtml({
           if (!position) {
             return;
           }
-          map.setCenter(position);
+          map.panTo(position);
           createOrMoveDestinationMarker(lat, lng);
         } catch (e) {
           if (typeof MapError !== 'undefined') {
