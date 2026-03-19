@@ -61,12 +61,6 @@ class _RidingScreenState extends State<RidingScreen> {
     TransportType.walk => const ["안전을 위해 횡단보도에서 주위를 살펴 주세요."],
   };
 
-  IconData get _icon => switch (widget.transportType) {
-    TransportType.bus => Icons.directions_bus_filled_rounded,
-    TransportType.subway => Icons.train_rounded,
-    TransportType.walk => Icons.directions_walk_rounded,
-  };
-
   String get _label => switch (widget.transportType) {
     TransportType.bus => "버스 이동",
     TransportType.subway => "지하철 이동",
@@ -120,7 +114,8 @@ class _RidingScreenState extends State<RidingScreen> {
 
     setState(() => _isRealtimeLoading = true);
     try {
-      final data = await _realtimeLoader.load(segment);
+      // isRiding: true -> 목적지 정류장 기준으로 남은 정거장 수를 조회함
+      final data = await _realtimeLoader.load(segment, isRiding: true);
       if (!mounted) return;
       setState(() {
         _realtimePanel = data;
@@ -630,7 +625,7 @@ class _RealtimeShimmerState extends State<_RealtimeShimmer>
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: _anim,
-      builder: (_, __) => Container(
+      builder: (context, child) => Container(
         height: 36,
         decoration: BoxDecoration(
           color: Colors.grey.withValues(alpha: _anim.value * 0.15),

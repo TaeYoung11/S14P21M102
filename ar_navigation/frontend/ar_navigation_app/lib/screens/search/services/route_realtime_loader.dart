@@ -9,19 +9,20 @@ class RouteRealtimeLoader {
 
   final RouteApiService _api;
 
-  Future<RealtimePanelData> load(RouteSegmentDetail segment) async {
+  Future<RealtimePanelData> load(RouteSegmentDetail segment, {bool isRiding = false}) async {
     if (segment.trafficType == 1) {
-      return _loadSubway(segment);
+      return _loadSubway(segment, isRiding: isRiding);
     }
     if (segment.trafficType == 2) {
-      return _loadBus(segment);
+      return _loadBus(segment, isRiding: isRiding);
     }
     return const RealtimePanelData.empty();
   }
 
-  Future<RealtimePanelData> _loadSubway(RouteSegmentDetail segment) async {
-    final stationCandidates =
-        RouteRealtimeAdapter.buildSubwayStationCandidates(segment);
+  Future<RealtimePanelData> _loadSubway(RouteSegmentDetail segment, {bool isRiding = false}) async {
+    final stationCandidates = isRiding 
+        ? _buildSubwayEndStationCandidates(segment)
+        : RouteRealtimeAdapter.buildSubwayStationCandidates(segment);
     if (stationCandidates.isEmpty) {
       return const RealtimePanelData.empty();
     }
@@ -58,8 +59,10 @@ class RouteRealtimeLoader {
     return const RealtimePanelData.empty();
   }
 
-  Future<RealtimePanelData> _loadBus(RouteSegmentDetail segment) async {
-    final stationCandidates = _buildBusStationCandidates(segment);
+  Future<RealtimePanelData> _loadBus(RouteSegmentDetail segment, {bool isRiding = false}) async {
+    final stationCandidates = isRiding 
+        ? _buildBusEndStationCandidates(segment) 
+        : _buildBusStationCandidates(segment);
     final fallbackLocalStationId = _resolveLocalStationId(segment);
     final localRouteId = _resolveLocalRouteId(segment);
     if (stationCandidates.isEmpty) {
@@ -84,6 +87,26 @@ class RouteRealtimeLoader {
     }
 
     return const RealtimePanelData.empty();
+  }
+
+  List<MapEntry<String, String?>> _buildBusEndStationCandidates(
+    RouteSegmentDetail segment,
+  ) {
+    final candidates = <MapEntry<String, String?>>[];
+    if (segment.stations.isNotEmpty) {
+      final last = segment.stations.last;
+      if (last.stationId != null) {
+        candidates.add(MapEntry(last.stationId.toString(), last.localStationId));
+      }
+    }
+    return candidates;
+  }
+
+  List<String> _buildSubwayEndStationCandidates(RouteSegmentDetail segment) {
+    if (segment.stations.isNotEmpty) {
+      return [segment.stations.last.name];
+    }
+    return segment.endName != null ? [segment.endName!] : const [];
   }
 
   List<MapEntry<String, String?>> _buildBusStationCandidates(
