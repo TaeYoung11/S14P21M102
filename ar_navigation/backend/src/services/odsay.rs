@@ -285,7 +285,7 @@ impl OdsayService {
                 start_x: sp["startX"].as_f64().or_else(|| sp["startX"].as_str().and_then(|s| s.parse().ok())),
                 start_y: sp["startY"].as_f64().or_else(|| sp["startY"].as_str().and_then(|s| s.parse().ok())),
                 end_x: sp["endX"].as_f64().or_else(|| sp["endX"].as_str().and_then(|s| s.parse().ok())),
-                end_y: sp["endY"].as_f64().or_else(|| sp["end
+                end_y: sp["endY"].as_f64().or_else(|| sp["endY"].as_str().and_then(|s| s.parse().ok())),
                 lane_name,
                 stations,
                 // 지하철 출구 좌표 (AR 진입/탈출 지점)
@@ -308,7 +308,7 @@ impl OdsayService {
             total_fare: info["payment"].as_i64().unwrap_or(0),
             segments,
         })
-Y"].as_str().and_then(|s| s.parse().ok())),
+
     }
 
     pub fn extract_fare(response: &serde_json::Value, path_index: usize) -> Option<FareInfo> {
