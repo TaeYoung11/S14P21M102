@@ -130,6 +130,9 @@ pub struct SegmentDetailSchema {
     pub end_exit_x: Option<f64>,
     /// 지하철 도착 출구 위도
     pub end_exit_y: Option<f64>,
+    /// 지하철 출입구 번호
+    pub start_exit_no: Option<String>, 
+    pub end_exit_no: Option<String>,    
     /// 버스 정류장 ID (탑승 전 도착 예정 조회용)
     pub station_id: Option<i64>,
     /// 버스 노선 ID (탑승 후 위치 추적용)
