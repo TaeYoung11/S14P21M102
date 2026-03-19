@@ -528,7 +528,8 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
                   _notifiedArrived = true;
                   _notifyVibration(isArrival: true);
                 }
-                if (_routeStep?.stepType == StepType.DESTINATION) {
+                // 최종 목적지 또는 중간 도보 목적지(정류장/역 등) 도착 자동 전환 처리
+                if (_routeStep?.stepType == StepType.DESTINATION || _routeStep?.stepType == StepType.AR_OUTDOOR) {
                   if (RouteManager.instance.isActive) {
                     RouteManager.instance.nextStep();
                   }
