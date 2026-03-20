@@ -21,12 +21,7 @@ impl CacheService {
     // 경로 캐시 조회
     pub async fn get_route(&self, key: &str) -> redis::RedisResult<Option<String>> {
         let mut con: Connection = self.client.get_async_connection().await?;
-        println!("[Cache] get_route 키: {}", key); // ← 추가
         let result: Option<String> = con.get(key).await?;
-        println!(
-            "[Cache] get_route 결과: {:?}",
-            result.as_deref().map(|v| &v[..50.min(v.len())])
-        ); // ← 추가
         Ok(result)
     }
 
