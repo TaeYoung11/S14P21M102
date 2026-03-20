@@ -7,7 +7,7 @@ import '../../route_flow/route_manager.dart';
 import '../ar/models/route_step.dart';
 import '../ar/models/transport_type.dart';
 import '../search/models/route_api_models.dart';
-import '../search/services/route_realtime_adapter.dart';
+import '../search/models/route_ui_models.dart';
 import '../search/services/route_realtime_loader.dart';
 
 /// 탑승 확인 화면 (bus/subway).
@@ -424,11 +424,7 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
       final p = snapshot.plateNo!;
       chassId = p.length >= 4 ? p.substring(p.length - 4) : p;
     }
-
-    final busIdFull = (snapshot.vehId != null && snapshot.vehId!.isNotEmpty)
-        ? snapshot.vehId
-        : '알 수 없음';
-
+    
     return Container(
       margin: const EdgeInsets.only(top: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -457,7 +453,6 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
     if (panel == null || panel.snapshots.isEmpty) return null;
 
     final targetLane = _routeSegment?.laneName?.trim() ?? '';
-    final targetArsId = _routeSegment?.arsId?.replaceAll('-', '') ?? '';
 
     // 1순위: 현재 노선명(예: 360, 241 등)이 포함된 실시간 정보 찾기
     if (targetLane.isNotEmpty) {

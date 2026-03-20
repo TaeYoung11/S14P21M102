@@ -1,38 +1,6 @@
 import 'package:flutter/foundation.dart';
 import '../models/route_api_models.dart';
-
-/// 상세 카드에 붙일 실시간 요약 패널 데이터 모델.
-class RealtimePanelData {
-  const RealtimePanelData({
-    required this.headline,
-    required this.details,
-    required this.expandLabel,
-    this.minutes,
-    this.stops,
-    this.message,
-    this.extraInfo,
-    this.snapshots = const [],
-  });
-
-  const RealtimePanelData.empty()
-      : headline = '',
-        details = const [],
-        expandLabel = '상세 정보 더보기',
-        minutes = null,
-        stops = null,
-        message = null,
-        extraInfo = null,
-        snapshots = const [];
-
-  final String headline;
-  final List<String> details;
-  final String expandLabel;
-  final int? minutes;
-  final int? stops;
-  final String? message;
-  final String? extraInfo;
-  final List<BusArrivalSnapshot> snapshots;
-}
+import '../models/route_ui_models.dart';
 
 class RouteRealtimeAdapter {
   /// 지하철 도착 API 응답을 화면용 문구(헤드라인/상세 목록)로 변환한다.
@@ -487,8 +455,8 @@ class RouteRealtimeAdapter {
             stationsLeft: stations,
             congestion: _parseCongestionFromValue(congestion, source: raw),
             isArrivingSoon: isArrivingSoon,
-            plateNo: _toString(raw['plate_no$idx'] ?? raw['plateNo$idx'] ?? raw['busPlateNo$idx'] ?? raw['bus_plate_no$idx']),
-            vehId: _toString(raw['veh_id$idx'] ?? raw['vehId$idx'] ?? raw['busId$idx']),
+            plateNo: _toString(raw['plate_no$idx'] ?? raw['plateNo$idx'] ?? raw['busPlateNo$idx'] ?? raw['bus_plate_no$idx'] ?? raw['plainNo$idx']),
+            vehId: _toString(raw['veh_id$idx'] ?? raw['vehId$idx'] ?? raw['busId$idx'] ?? raw['veh_Id$idx']),
             timeToSlot: _toString(raw['time_to_slot$idx'] ?? raw['time_to_slot']),
           ));
         }
@@ -512,8 +480,8 @@ class RouteRealtimeAdapter {
             remainMinutes: minutes,
             stationsLeft: stations,
             congestion: _parseCongestion(raw),
-            plateNo: _toString(raw['plainNo'] ?? raw['plateNo'] ?? raw['busPlateNo'] ?? raw['bus_plate_no']),
-            vehId: _toString(raw['vehId'] ?? raw['veh_id'] ?? raw['busId']),
+            plateNo: _toString(raw['plainNo'] ?? raw['plateNo'] ?? raw['busPlateNo'] ?? raw['bus_plate_no'] ?? raw['plain_no']),
+            vehId: _toString(raw['vehId'] ?? raw['veh_id'] ?? raw['busId'] ?? raw['veh_Id']),
             timeToSlot: _toString(raw['timeToSlot'] ?? raw['time_to_slot']),
           ),
         );
@@ -769,27 +737,6 @@ class RouteRealtimeAdapter {
   }
 }
 
-class BusArrivalSnapshot {
-  const BusArrivalSnapshot({
-    required this.routeNo,
-    required this.remainMinutes,
-    required this.stationsLeft,
-    this.congestion,
-    this.isArrivingSoon = false,
-    this.plateNo,
-    this.vehId,
-    this.timeToSlot,
-  });
-
-  final String routeNo;
-  final int remainMinutes;
-  final int stationsLeft;
-  final String? congestion;
-  final bool isArrivingSoon;
-  final String? plateNo;
-  final String? vehId;
-  final String? timeToSlot;
-}
 
 class _SubwayLocationSnapshot {
   const _SubwayLocationSnapshot({

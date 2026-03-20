@@ -8,7 +8,7 @@ import '../../utils/vibration_util.dart';
 import '../ar/models/route_step.dart';
 import '../ar/models/step_type.dart';
 import '../search/models/route_api_models.dart';
-import '../search/services/route_realtime_adapter.dart';
+import '../search/models/route_ui_models.dart';
 import '../search/services/route_realtime_loader.dart';
 import '../ar/models/transport_type.dart';
 import 'widgets/transit_route_timeline.dart';
@@ -487,7 +487,7 @@ class _RidingScreenState extends State<RidingScreen> {
 
     if (stations.isNotEmpty && remainingStops != null) {
       final currentIdx = (stations.length - 1 - remainingStops)
-          .clamp(0, stations.length - 1);
+          .clamp(0, stations.length - 1).toInt();
       final nextIdx = currentIdx + 1;
       currentStation = stations[currentIdx].name;
       nextStation = nextIdx < stations.length
