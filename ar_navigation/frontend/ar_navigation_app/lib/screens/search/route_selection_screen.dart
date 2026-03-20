@@ -1457,6 +1457,10 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
   final Map<int, RealtimePanelData> _segmentRealtime = {};
   Timer? _realtimeRefreshTimer;
 
+  // 실시간 정보 검증 상태 추가
+  bool _isRealtimeCheckingDone = false;
+  bool _hasMissingRealtime = false;
+
   @override
   void initState() {
     super.initState();
@@ -1568,14 +1572,15 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
 
   Future<void> _fetchSegmentRealtime() async {
     if (_routeDetail == null) return;
-    
+
     final segments = _routeDetail!.segments;
+    final Map<int, RealtimePanelData> fetchedResults = {};
     final fetchFutures = <Future<void>>[];
 
     for (var i = 0; i < segments.length; i++) {
       final s = segments[i];
       if (s.trafficType != 1 && s.trafficType != 2) continue;
-      
+
       final index = i;
       fetchFutures.add(() async {
         try {
@@ -1583,38 +1588,37 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
           if (s.trafficType == 1) {
             // 지하철
             final stationCandidates = RouteRealtimeAdapter.buildSubwayStationCandidates(s);
-            if (stationCandidates.isEmpty) return;
-            
-            for (final station in stationCandidates) {
-              final fetched = await _routeApiService.searchSubwayArrival(station: station);
-              if (fetched.isNotEmpty) {
-                rt = RouteRealtimeAdapter.buildSubwayFromArrival(
-                  fetched,
-                  targetStationNames: RouteRealtimeAdapter.buildFutureStationNames(s, station),
-                );
-                break;
+            if (stationCandidates.isNotEmpty) {
+              for (final station in stationCandidates) {
+                final fetched = await _routeApiService.searchSubwayArrival(station: station);
+                if (fetched.isNotEmpty) {
+                  rt = RouteRealtimeAdapter.buildSubwayFromArrival(
+                    fetched,
+                    targetStationNames: RouteRealtimeAdapter.buildFutureStationNames(s, station),
+                  );
+                  break;
+                }
               }
             }
           } else if (s.trafficType == 2) {
             // 버스
             final stationId = s.stationId?.toString();
-            if (stationId == null || stationId.isEmpty) return;
-            
-            final arrivals = await _routeApiService.searchBusArrival(
-              stationId: stationId,
-              localStationId: s.localStationId,
-              localRouteId: s.busLocalId,
-            );
-            rt = RouteRealtimeAdapter.buildBus(arrivals, laneName: s.laneName);
+            if (stationId != null && stationId.isNotEmpty) {
+              final arrivals = await _routeApiService.searchBusArrival(
+                stationId: stationId,
+                localStationId: s.localStationId,
+                localRouteId: s.busLocalId,
+              );
+              rt = RouteRealtimeAdapter.buildBus(arrivals, laneName: s.laneName);
+            }
           }
 
-          final currentRt = rt;
-          if (currentRt != null && mounted) {
-            setState(() {
-              _segmentRealtime[index] = currentRt;
-            });
+          if (rt != null) {
+            fetchedResults[index] = rt;
           }
-        } catch (_) {}
+        } catch (_) {
+          // 에러 발생 시 rt는 null로 남음
+        }
       }());
     }
 
@@ -1622,7 +1626,28 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
       await Future.wait(fetchFutures);
     }
 
-    // 30초마다 갱신 타이머 시작 (아직 시작되지 않았을 때만)
+    if (!mounted) return;
+
+    // 모든 대중교통 구간에 대해 실시간 정보가 있는지 엄격하게 확인
+    bool anyMissing = false;
+    for (var i = 0; i < segments.length; i++) {
+      final s = segments[i];
+      if (s.trafficType == 1 || s.trafficType == 2) {
+        final rt = fetchedResults[i];
+        if (rt == null || rt.details.isEmpty) {
+          anyMissing = true;
+          break;
+        }
+      }
+    }
+
+    setState(() {
+      _segmentRealtime.addAll(fetchedResults);
+      _hasMissingRealtime = anyMissing;
+      _isRealtimeCheckingDone = true;
+    });
+
+    // 30초마다 갱신 타이머 시작
     if (_realtimeRefreshTimer == null && mounted) {
       _realtimeRefreshTimer = Timer.periodic(const Duration(seconds: 30), (timer) {
         _fetchSegmentRealtime();
@@ -1708,6 +1733,14 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
             )
             .toList();
 
+    if (_isLoadingDetail || !_isRealtimeCheckingDone) {
+      return const SizedBox.shrink();
+    }
+
+    if (_hasMissingRealtime) {
+      return const SizedBox.shrink();
+    }
+
     return GestureDetector(
       onTap: () {
         Navigator.pushNamed(
@@ -1775,12 +1808,14 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
                   Row(
                     children: [
                       Text(
-                        '$totalTime분',
-                        style: AppTextStyles.title20Bold.copyWith(fontSize: 42),
+                        totalTime >= 60 
+                          ? '${totalTime ~/ 60}시간 ${totalTime % 60}분' 
+                          : '$totalTime분',
+                        style: AppTextStyles.title20Bold.copyWith(fontSize: 32),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 12),
 
                   // Horizontal Timeline Bar
                   if (segments.isNotEmpty && totalTime > 0)
@@ -1806,7 +1841,7 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
               )
             else
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -2053,19 +2088,31 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
           // Right: Content Area
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.only(bottom: 24),
+              padding: const EdgeInsets.only(bottom: 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Station A => Station B Direction
+                  // Station A => Station B Direction (Split into 2 lines)
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
-                        child: Text(
-                          '${segment.startName ?? "?"} ⇨ ${segment.endName ?? "?"}',
-                          style: AppTextStyles.title16Bold.copyWith(fontSize: 18),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${segment.startName ?? "?"} ⇨',
+                              style: AppTextStyles.title16Bold.copyWith(fontSize: 16),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              segment.endName ?? "?",
+                              style: AppTextStyles.title16Bold.copyWith(fontSize: 16),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -2080,21 +2127,11 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
                   ),
                   const SizedBox(height: 6),
                   
-                  // Bus Lane Name (if bus and no RT data)
-                  if (segment.trafficType == 2 && segment.laneName != null && (rt == null || rt.details.isEmpty)) ...[
-                    Text(
-                      segment.laneName!,
-                      style: AppTextStyles.muted13.copyWith(fontSize: 14),
-                    ),
-                    const SizedBox(height: 4),
-                  ],
 
                   // Real-time Arrival Information
                   if (rt != null && rt.details.isNotEmpty) ...[
                     for (var detailStr in rt.details.take(2))
                       _buildRealtimeText(segment.trafficType, detailStr, color),
-                  ] else if (rt != null && rt.message != null) ...[
-                    _buildRealtimeText(segment.trafficType, rt.message!, color),
                   ] else if (_isLoadingDetail) ...[
                     const SizedBox(
                       width: 12,
