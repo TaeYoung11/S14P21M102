@@ -161,7 +161,7 @@ async fn main() -> std::io::Result<()> {
             .route("/route/walking", web::get().to(api::route::search_walking))
             .route("/realtime/subway/location", web::get().to(api::realtime::get_train_location))
             .route("/realtime/subway/arrival",  web::get().to(api::realtime::get_arrival_info))
-            .route("realtime/bus/arrival",     web::get().to(api::realtime::get_bus_arrival))
+            .route("/realtime/bus/arrival",     web::get().to(api::realtime::get_bus_arrival))
             .route("/realtime/bus/location",    web::get().to(api::realtime::get_bus_location))
             .route("/fare",               web::get().to(api::fare::get_fare))
             .route("/navigation/start",   web::post().to(navigation_start)) 
