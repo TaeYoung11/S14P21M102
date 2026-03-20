@@ -392,21 +392,12 @@ fn build_map_object(
         return None;
     }
 
-    let start_x = sp["startX"]
-        .as_f64()
-        .or_else(|| sp["startX"].as_str().and_then(|s| s.parse().ok()))
-        .unwrap_or(0.0);
-    let start_y = sp["startY"]
-        .as_f64()
-        .or_else(|| sp["startY"].as_str().and_then(|s| s.parse().ok()))
-        .unwrap_or(0.0);
-
     let segment_obj = sp["mapObject"].as_str().or_else(|| sp["mapObj"].as_str());
 
     if let Some(obj) = segment_obj {
-        Some(format!("{}:{}@{}", start_x, start_y, obj))
+        Some(obj.to_string())
     } else if let Some(global) = global_map_obj {
-        Some(format!("{}:{}@{}", start_x, start_y, global))
+        Some(global.to_string())
     } else {
         let class = if traffic_type == 1 { 2 } else { 1 };
         let id = if traffic_type == 1 {
