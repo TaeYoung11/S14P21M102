@@ -698,6 +698,7 @@ class _HomePageState extends State<HomePage>
       hint: isStart ? '예: 강남역, 삼성역' : '예: 멀티캠퍼스, 코엑스',
       target: isStart ? 'start' : 'destination',
       initialKeyword: isStart ? _startLabel : _destinationLabel,
+      showMyLocation: false, // 메인 페이지에서는 내 위치 버튼 비표시
       recentSearches: _recentPlaceSearches,
     );
 
@@ -711,18 +712,31 @@ class _HomePageState extends State<HomePage>
     }
 
     if (result.type == PlaceSearchDialogResultType.myLocation) {
-      // 우선 UI를 즉시 "현재 위치"로 변경하여 반응성을 높임
-      setState(() {
-        if (isStart) {
-          _startLabel = '현재 위치';
-          _isStartCustomized = false;
-        } else {
-          _destinationLabel = '현재 위치';
-        }
-      });
+      // 주소를 가져올 때까지 로딩 표시
+      if (mounted) {
+        showDialog(
+          context: context,
+          barrierDismissible: false,
+          builder: (context) => const Center(
+            child: Card(
+              shape: CircleBorder(),
+              child: Padding(
+                padding: EdgeInsets.all(12),
+                child: CircularProgressIndicator(),
+              ),
+            ),
+          ),
+        );
+      }
 
-      // 백그라운드에서 정확한 위치 정보를 가져와 업데이트 (내부에서 setState 호출)
-      _updateCurrentLocation();
+      try {
+        // 백그라운드에서 정확한 위치 정보를 가져와 업데이트
+        await _updateCurrentLocation();
+      } finally {
+        if (mounted) {
+          Navigator.of(context, rootNavigator: true).pop(); // 로딩 팝업 닫기
+        }
+      }
 
       if (mounted) {
         setState(() {

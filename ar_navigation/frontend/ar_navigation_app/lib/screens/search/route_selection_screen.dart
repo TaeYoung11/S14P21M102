@@ -696,64 +696,60 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
     if (result.type == PlaceSearchDialogResultType.myLocation) {
       // "내 위치" 선택 시 반응성을 위해 마지막 위치를 먼저 시도
       try {
-        final lastPos = await Geolocator.getLastKnownPosition();
-        if (lastPos != null) {
-          final location = RouteLocation(
-            name: '현재 위치',
-            lat: lastPos.latitude,
-            lng: lastPos.longitude,
+        // 로딩 표시 시작
+        if (mounted) {
+          showDialog(
+            context: context,
+            barrierDismissible: false,
+            builder: (context) => const Center(
+              child: Card(
+                shape: CircleBorder(),
+                child: Padding(
+                  padding: EdgeInsets.all(12),
+                  child: CircularProgressIndicator(),
+                ),
+              ),
+            ),
           );
-          if (mounted) {
-            setState(() {
-              if (isStart) {
-                _startController.text = location.name;
-                _startLocation = location;
-              } else {
-                _destinationController.text = location.name;
-                _destinationLocation = location;
-              }
-            });
-          }
-        } else {
-          // 마지막 위치가 없으면 텍스트라도 먼저 바꿈
-          if (mounted) {
-            setState(() {
-              if (isStart) {
-                _startController.text = '현재 위치';
-              } else {
-                _destinationController.text = '현재 위치';
-              }
-            });
-          }
         }
 
-        // 백그라운드에서 정확한 최신 위치 정보를 가져와 갱신
-        Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
-        ).then((pos) async {
-          if (!mounted) return;
-          
-          final address = await _reverseGeocode(pos.latitude, pos.longitude) ?? '현재 위치';
-          if (!mounted) return;
-
-          final updatedLocation = RouteLocation(
-            name: address,
-            lat: pos.latitude,
-            lng: pos.longitude,
+        try {
+          // 1. 정확한 최신 위치 정보 가져오기
+          final pos = await Geolocator.getCurrentPosition(
+            locationSettings:
+                const LocationSettings(accuracy: LocationAccuracy.high),
           );
-          setState(() {
-            if (isStart) {
-              _startController.text = updatedLocation.name;
-              _startLocation = updatedLocation;
-            } else {
-              _destinationController.text = updatedLocation.name;
-              _destinationLocation = updatedLocation;
-            }
-            _showRouteList = false;
-          });
-        }).catchError((_) {
-          if (mounted) _showSnackBar('현재 위치를 가져올 수 없습니다.');
-        });
+
+          // 2. 주소로 변환 (역지오코딩)
+          final address =
+              await _reverseGeocode(pos.latitude, pos.longitude) ?? '현재 위치';
+
+          if (mounted) {
+            final updatedLocation = RouteLocation(
+              name: address,
+              lat: pos.latitude,
+              lng: pos.longitude,
+            );
+            setState(() {
+              if (isStart) {
+                _startController.text = updatedLocation.name;
+                _startLocation = updatedLocation;
+              } else {
+                _destinationController.text = updatedLocation.name;
+                _destinationLocation = updatedLocation;
+              }
+              // 위치가 바뀌었으므로 이전 경로 목록은 초기화
+              _showRouteList = false;
+              _routes = const [];
+            });
+          }
+        } catch (_) {
+          if (mounted) _showSnackBar('현재 위치 정보를 가져올 수 없습니다.');
+        } finally {
+          if (mounted) {
+            Navigator.of(context, rootNavigator: true).pop(); // 로딩 팝업 닫기
+          }
+        }
 
       } catch (_) {
         if (mounted) _showSnackBar('위치 기능을 사용할 수 없습니다.');

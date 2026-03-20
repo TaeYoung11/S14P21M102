@@ -24,6 +24,7 @@ Future<PlaceSearchDialogResult?> showPlaceKeywordDialog({
   required String hint,
   required String target,
   String initialKeyword = '',
+  bool showMyLocation = true,
   List<RecentPlaceSearch> recentSearches = const [],
 }) async {
   return Navigator.of(context).push<PlaceSearchDialogResult>(
@@ -33,6 +34,7 @@ Future<PlaceSearchDialogResult?> showPlaceKeywordDialog({
         hint: hint,
         target: target,
         initialKeyword: initialKeyword,
+        showMyLocation: showMyLocation,
         recentSearches: recentSearches,
       ),
     ),
@@ -45,6 +47,7 @@ class _PlaceKeywordSearchPage extends StatefulWidget {
     required this.hint,
     required this.target,
     required this.initialKeyword,
+    required this.showMyLocation,
     required this.recentSearches,
   });
 
@@ -52,6 +55,7 @@ class _PlaceKeywordSearchPage extends StatefulWidget {
   final String hint;
   final String target;
   final String initialKeyword;
+  final bool showMyLocation;
   final List<RecentPlaceSearch> recentSearches;
 
   @override
@@ -119,18 +123,20 @@ class _PlaceKeywordSearchPageState extends State<_PlaceKeywordSearchPage> {
               ),
               Row(
                 children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => Navigator.of(context).pop(const PlaceSearchDialogResult.myLocation()),
-                      icon: const Icon(Icons.my_location_rounded, size: 18),
-                      label: const Text('내 위치'),
-                      style: OutlinedButton.styleFrom(
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        padding: const EdgeInsets.symmetric(vertical: 12),
+                  if (widget.showMyLocation) ...[
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => Navigator.of(context).pop(const PlaceSearchDialogResult.myLocation()),
+                        icon: const Icon(Icons.my_location_rounded, size: 18),
+                        label: const Text('내 위치'),
+                        style: OutlinedButton.styleFrom(
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
+                    const SizedBox(width: 10),
+                  ],
                   Expanded(
                     child: OutlinedButton.icon(
                       onPressed: () => Navigator.of(context).pop(const PlaceSearchDialogResult.selectOnMap()),
