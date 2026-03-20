@@ -369,6 +369,12 @@ class RouteSegmentDetail {
     double? startY,
     double? endX,
     double? endY,
+    String? startExitNo,
+    String? endExitNo,
+    double? startExitX,
+    double? startExitY,
+    double? endExitX,
+    double? endExitY,
   }) {
     return RouteSegmentDetail(
       trafficType: trafficType,
@@ -382,10 +388,12 @@ class RouteSegmentDetail {
       startY: startY ?? this.startY,
       endX: endX ?? this.endX,
       endY: endY ?? this.endY,
-      startExitX: startExitX,
-      startExitY: startExitY,
-      endExitX: endExitX,
-      endExitY: endExitY,
+      startExitNo: startExitNo ?? this.startExitNo,
+      endExitNo: endExitNo ?? this.endExitNo,
+      startExitX: startExitX ?? this.startExitX,
+      startExitY: startExitY ?? this.startExitY,
+      endExitX: endExitX ?? this.endExitX,
+      endExitY: endExitY ?? this.endExitY,
       stationId: stationId,
       busId: busId,
       busLocalId: busLocalId,
@@ -395,6 +403,7 @@ class RouteSegmentDetail {
       pathPoints: pathPoints ?? this.pathPoints,
     );
   }
+
 
   factory RouteSegmentDetail.fromJson(Map<String, dynamic> json) {
     final stationsRaw = json['stations'];

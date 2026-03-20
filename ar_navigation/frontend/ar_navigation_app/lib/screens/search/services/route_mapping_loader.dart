@@ -245,7 +245,27 @@ class RouteMappingLoader {
     double? ey = segment.endY;
     double? ex = segment.endX;
 
-    // 만약 구간에 좌표가 없으면 이전/다음 구간에서 보간
+    // [보정] 도보 구간인 경우, 인접한 지하철 구간의 출구 좌표가 있으면 이를 최우선으로 사용한다.
+    if (segment.trafficType == 3) {
+      // 1. 다음 구간이 지하철이고 진입 출구가 있는 경우 -> 목적지를 출구 좌표로 변경
+      if (index + 1 < detail.segments.length) {
+        final next = detail.segments[index + 1];
+        if (next.trafficType == 1 && next.startExitX != null && next.startExitY != null) {
+          ex = next.startExitX;
+          ey = next.startExitY;
+        }
+      }
+      // 2. 이전 구간이 지하철이고 탈출 출구가 있는 경우 -> 출발지를 출구 좌표로 변경
+      if (index > 0) {
+        final prev = detail.segments[index - 1];
+        if (prev.trafficType == 1 && prev.endExitX != null && prev.endExitY != null) {
+          sx = prev.endExitX;
+          sy = prev.endExitY;
+        }
+      }
+    }
+
+    // 만약 구간에 좌표가 여전히 없으면 이전/다음 구간에서 보간 (폴백)
     if ((sy == null || sx == null) && index > 0) {
       final prev = detail.segments[index - 1];
       sy = prev.endY ?? sy;
@@ -257,7 +277,7 @@ class RouteMappingLoader {
       ex = next.startX ?? ex;
     }
 
-    // 전체 경로의 시작/끝 활용
+    // 전체 경로의 시작/끝 활용 (최종 폴백)
     if ((sy == null || sx == null) && index == 0 && startLocation != null) {
       sy = startLocation.lat;
       sx = startLocation.lng;
@@ -272,4 +292,5 @@ class RouteMappingLoader {
     if (sy == null || sx == null || ey == null || ex == null) return null;
     return (sy, sx, ey, ex);
   }
+
 }

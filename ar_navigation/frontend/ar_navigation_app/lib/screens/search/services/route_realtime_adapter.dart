@@ -1,35 +1,6 @@
 import 'package:flutter/foundation.dart';
 import '../models/route_api_models.dart';
-
-/// 상세 카드에 붙일 실시간 요약 패널 데이터 모델.
-class RealtimePanelData {
-  const RealtimePanelData({
-    required this.headline,
-    required this.details,
-    required this.expandLabel,
-    this.minutes,
-    this.stops,
-    this.message,
-    this.extraInfo,
-  });
-
-  const RealtimePanelData.empty()
-      : headline = '',
-        details = const [],
-        expandLabel = '상세 정보 더보기',
-        minutes = null,
-        stops = null,
-        message = null,
-        extraInfo = null;
-
-  final String headline;
-  final List<String> details;
-  final String expandLabel;
-  final int? minutes;
-  final int? stops;
-  final String? message;
-  final String? extraInfo;
-}
+import '../models/route_ui_models.dart';
 
 class RouteRealtimeAdapter {
   /// 지하철 도착 API 응답을 화면용 문구(헤드라인/상세 목록)로 변환한다.

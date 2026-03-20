@@ -7,7 +7,7 @@ import 'package:permission_handler/permission_handler.dart';
 import '../../css_style.dart';
 import '../../route_flow/route_manager.dart';
 import '../search/models/route_api_models.dart';
-import '../search/services/route_realtime_adapter.dart';
+import '../search/models/route_ui_models.dart';
 import '../search/services/route_realtime_loader.dart';
 import 'models/route_step.dart';
 import '../transport/subway_check_dialogs.dart';

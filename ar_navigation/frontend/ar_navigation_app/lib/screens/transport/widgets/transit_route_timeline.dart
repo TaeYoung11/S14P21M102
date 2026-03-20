@@ -5,6 +5,7 @@ import '../../ar/models/route_step.dart';
 import '../../ar/models/step_type.dart';
 import '../../ar/models/transport_type.dart';
 import '../../search/models/route_api_models.dart';
+import '../../search/models/route_ui_models.dart';
 import '../../search/services/route_realtime_adapter.dart';
 
 /// 탑승 중 구간의 전체 정류장/역 타임라인 위젯.
@@ -38,7 +39,7 @@ class TransitRouteTimeline extends StatelessWidget {
     final remainingStops = realtimePanel?.stops;
     final int currentIdx;
     if (remainingStops != null && remainingStops >= 0) {
-      currentIdx = (totalCount - 1 - remainingStops).clamp(0, totalCount - 1);
+      currentIdx = (totalCount - 1 - remainingStops).clamp(0, totalCount - 1).toInt();
     } else {
       currentIdx = 0; // 실시간 데이터 없으면 첫 정류장 강조
     }

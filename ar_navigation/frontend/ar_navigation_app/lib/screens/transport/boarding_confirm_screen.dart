@@ -7,6 +7,7 @@ import '../../route_flow/route_manager.dart';
 import '../ar/models/route_step.dart';
 import '../ar/models/transport_type.dart';
 import '../search/models/route_api_models.dart';
+import '../search/models/route_ui_models.dart';
 import '../search/services/route_realtime_adapter.dart';
 import '../search/services/route_realtime_loader.dart';
 
