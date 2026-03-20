@@ -1,12 +1,11 @@
 use actix_web::{App, HttpResponse, HttpServer, web};
 use actix_web_prom::PrometheusMetricsBuilder;
 use dotenvy::dotenv;
-use serde::Deserialize;
 use std::collections::HashMap;
 use std::env;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::sync::atomic::AtomicUsize;
+use std::time::Instant;
 use tokio::sync::Mutex;
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
@@ -24,18 +23,6 @@ pub struct AppState {
     pub gyeonggi: services::gyeonggi::GyeonggiService,
     pub is_navigating: Arc<AtomicUsize>,
     pub nav_sessions: Arc<Mutex<HashMap<String, Instant>>>,
-}
-
-// 요청 스키마
-#[derive(Deserialize)]
-struct NavigationStartRequest {
-    pub session_id: String,
-    pub total_time: u64,
-}
-
-#[derive(Deserialize)]
-struct NavigationStopRequest {
-    pub session_id: String,
 }
 
 // OpenAPI 문서 정의
@@ -178,59 +165,17 @@ async fn main() -> std::io::Result<()> {
                 web::get().to(api::realtime::get_bus_location),
             )
             .route("/fare", web::get().to(api::fare::get_fare))
-            .route("/navigation/start", web::post().to(navigation_start))
-            .route("/navigation/stop", web::post().to(navigation_stop))
+            .route(
+                "/navigation/start",
+                web::post().to(api::navigation::navigation_start),
+            )
+            .route(
+                "/navigation/stop",
+                web::post().to(api::navigation::navigation_stop),
+            )
             .route("/route/lane", web::get().to(api::route::get_lane_graphic))
     })
     .bind("0.0.0.0:8080")?
     .run()
     .await
-}
-
-// 안내 시작
-async fn navigation_start(
-    state: web::Data<AppState>,
-    body: web::Json<NavigationStartRequest>,
-) -> HttpResponse {
-    let expire_secs = (body.total_time + 60) * 60; // total_time + 1시간
-    let expires_at = Instant::now() + Duration::from_secs(expire_secs);
-
-    let mut sessions = state.nav_sessions.lock().await;
-    sessions.insert(body.session_id.clone(), expires_at);
-    let count = sessions.len();
-    state.is_navigating.store(count, Ordering::Relaxed);
-
-    println!(
-        "[Navigation] 시작 → 세션: {} / 만료: {}분 후",
-        body.session_id,
-        body.total_time + 60
-    );
-
-    HttpResponse::Ok().json(serde_json::json!({
-        "status": "started",
-        "session_id": body.session_id,
-        "expires_in_minutes": body.total_time + 60,
-        "active_count": count
-    }))
-}
-
-// 안내 종료
-async fn navigation_stop(
-    state: web::Data<AppState>,
-    body: web::Json<NavigationStopRequest>,
-) -> HttpResponse {
-    let mut sessions = state.nav_sessions.lock().await;
-    let removed = sessions.remove(&body.session_id).is_some();
-    let count = sessions.len();
-    state.is_navigating.store(count, Ordering::Relaxed);
-
-    println!(
-        "[Navigation] 종료 → 세션: {} / 남은 세션: {}개",
-        body.session_id, count
-    );
-
-    HttpResponse::Ok().json(serde_json::json!({
-        "status": if removed { "stopped" } else { "not_found" },
-        "active_count": count
-    }))
 }

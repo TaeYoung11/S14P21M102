@@ -21,6 +21,7 @@ pub struct StationQuery {
 #[derive(Deserialize, ToSchema)]
 pub struct BusArrivalQuery {
     pub station_id: String,
+    #[allow(dead_code)]
     pub route_id: Option<String>,
     pub local_station_id: Option<String>,
     pub local_route_id: Option<String>,
