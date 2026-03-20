@@ -7,7 +7,7 @@ import '../../route_flow/route_manager.dart';
 import '../ar/models/route_step.dart';
 import '../ar/models/transport_type.dart';
 import '../search/models/route_api_models.dart';
-import '../search/services/route_realtime_adapter.dart';
+import '../search/models/route_ui_models.dart';
 import '../search/services/route_realtime_loader.dart';
 
 /// 탑승 확인 화면 (bus/subway).
@@ -244,17 +244,19 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
                         child: Icon(_icon, color: AppColors.primary, size: 54),
                       ),
                       const SizedBox(height: 18),
-                      // ── 탑승 수단 + 번호 표시 ──
-                      // "버스 탑승\n241" / "지하철 탑승\n2호선" / "버스 탑승"
                       Text(
                         _buildVehicleTitle(),
                         style: AppTextStyles.title20Bold,
                         textAlign: TextAlign.center,
                       ),
+                      const SizedBox(height: 6),
+                      // 탑승 예정 버스 상세 정보 (추가)
+                      if (widget.transportType == TransportType.bus)
+                        _buildMatchedBusInfo(),
                       const SizedBox(height: 10),
                       // ── 안내 문구 ──
                       Text(
-                        "'$_displayTitle' \uD0D1\uC2B9\uC744 \uC900\uBE44\uD558\uC138\uC694.\n\uC548\uC804 \uAC70\uB9AC\uB97C \uC720\uC9C0\uD558\uC138\uC694.",
+                        "'$_displayTitle' 탑승을 준비하세요.\n안전 거리를 유지하세요.",
                         style: AppTextStyles.muted13,
                         textAlign: TextAlign.center,
                       ),
@@ -392,6 +394,14 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
 
   void _confirmBoarding(BuildContext context) {
     if (RouteManager.instance.isActive) {
+      // 탑승 확인 시 매칭된 차량 정보를 RouteManager에 저장
+      final matched = _getBestMatchedBus();
+      if (matched != null) {
+        RouteManager.instance.setMatchedVehicle(
+          vehId: matched.vehId,
+          plateNo: matched.plateNo,
+        );
+      }
       RouteManager.instance.nextStep();
     }
   }
@@ -402,5 +412,58 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
     final laneName = _routeSegment?.laneName?.trim();
     final hasLane = laneName != null && laneName.isNotEmpty;
     return hasLane ? '$_vehicleLabel 탑승\n$laneName' : '$_vehicleLabel 탑승';
+  }
+
+  Widget _buildMatchedBusInfo() {
+    final snapshot = _getBestMatchedBus();
+    if (snapshot == null) return const SizedBox.shrink();
+
+    // 사용자 요청: plateNo의 마지막 4자리를 '차대번호'로 명명하여 표시
+    String chassId = '정보 없음';
+    if (snapshot.plateNo != null && snapshot.plateNo!.isNotEmpty) {
+      final p = snapshot.plateNo!;
+      chassId = p.length >= 4 ? p.substring(p.length - 4) : p;
+    }
+    
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.blue.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        children: [
+          Text(
+            '차대번호: $chassId',
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 13,
+              color: Colors.blue,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 사용자 요청에 따른 매칭 로직
+  BusArrivalSnapshot? _getBestMatchedBus() {
+    final panel = _realtimePanel;
+    if (panel == null || panel.snapshots.isEmpty) return null;
+
+    final targetLane = _routeSegment?.laneName?.trim() ?? '';
+
+    // 1순위: 현재 노선명(예: 360, 241 등)이 포함된 실시간 정보 찾기
+    if (targetLane.isNotEmpty) {
+      for (final snapshot in panel.snapshots) {
+        if (snapshot.routeNo.contains(targetLane)) {
+          return snapshot;
+        }
+      }
+    }
+
+    // 2순위: 노선명이 정확히 일치하지 않더라도 현재 정류장 데이터라면 첫 번째 버스 반환
+    return panel.snapshots.first;
   }
 }

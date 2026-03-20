@@ -115,25 +115,63 @@ class _RidingScreenState extends State<RidingScreen> {
 
     setState(() => _isRealtimeLoading = true);
     try {
-      // isRiding: true -> 목적지 정류장 기준으로 남은 정거장 수를 조회함
-      final data = await _realtimeLoader.load(segment, isRiding: true);
+      // 1. 기본 실시간 데이터 로드 (가장 빠른 버스 기준 정보 포함)
+      var data = await _realtimeLoader.load(segment, isRiding: true);
       if (!mounted) return;
+
+      final rm = RouteManager.instance;
+      // 2. 사용자 요청: 탑승한 특정 버스(vehId 또는 plateNo 뒷자리 등)로 필터링 시도
+      if (rm.matchedVehId != null || rm.matchedPlateNo != null) {
+        // 찾고자 하는 차량 번호의 뒷 4자리 추출
+        final targetPlateSuffix = (rm.matchedPlateNo != null && rm.matchedPlateNo!.length >= 4)
+            ? rm.matchedPlateNo!.substring(rm.matchedPlateNo!.length - 4)
+            : rm.matchedPlateNo;
+
+        final matches = data.snapshots.where((s) {
+          // 1. vehId 직접 비교
+          if (rm.matchedVehId != null && s.vehId == rm.matchedVehId) return true;
+          // 2. plateNo 뒷자리 4자리 정밀 비교
+          if (targetPlateSuffix != null && s.plateNo != null && s.plateNo!.length >= 4) {
+             final sP = s.plateNo!;
+             final sPSuffix = sP.substring(sP.length - 4);
+             if (sPSuffix == targetPlateSuffix) return true;
+          }
+          return false;
+        }).toList();
+
+        if (matches.isNotEmpty) {
+          final best = matches.first;
+          // 일치하는 차량이 있으면 해당 차량 정보로 덮어쓰기
+          data = RealtimePanelData(
+            headline: best.routeNo,
+            details: data.details,
+            expandLabel: data.expandLabel,
+            minutes: best.remainMinutes,
+            stops: best.stationsLeft,
+            message: best.isArrivingSoon ? '곧 도착' : (best.remainMinutes <= 0 && best.stationsLeft <= 0 ? '곧 도착' : null),
+            extraInfo: [best.congestion, best.plateNo].whereType<String>().where((e) => e.isNotEmpty).join(' · '),
+            snapshots: matches,
+          );
+        } else {
+          // 일치하는 특정 차량 데이터가 없을 경우:
+          // 이미 'data' 변수에 로드된 '가장 빨리 오는 버스' 정보를 그대로 사용하여 안내 중단 방지
+          debugPrint('[RidingScreen] 매칭 실패 - 타겟번호: $targetPlateSuffix, 현재목록: ${data.snapshots.map((s) => s.plateNo).toList()}');
+        }
+      }
+
       setState(() {
         _realtimePanel = data;
 
-        // 1정거장 전 → 진동
-        if (data.stops == 1) {
+        // 하차 알림 및 화면 전환 로직
+        final leftStops = data.stops ?? 999;
+        if (leftStops == 1) {
           if (!_approachingNotified) {
             VibrationUtil.notifyApproaching();
             _approachingNotified = true;
           }
-        } else if (data.stops == 0 ||
-            (data.message?.contains('곧 도착') ?? false)) {
-          // 하차 알림 화면으로 자동 전환
-          if (RouteManager.instance.isActive &&
-              RouteManager.instance.currentStep?.stepType ==
-                  StepType.riding) {
-            RouteManager.instance.nextStep();
+        } else if (leftStops == 0 || (data.message?.contains('곧 도착') ?? false)) {
+          if (rm.isActive && rm.currentStep?.stepType == StepType.riding) {
+            rm.nextStep();
           }
         } else {
           _approachingNotified = false;
@@ -475,6 +513,11 @@ class _RidingScreenState extends State<RidingScreen> {
           child: TransportStatusCard(
             transportType: widget.transportType,
             vehicleName: _vehicleName,
+            vehicleId: (widget.transportType == TransportType.bus)
+                ? RouteManager.instance.matchedVehId
+                : (widget.transportType == TransportType.subway
+                    ? RouteManager.instance.matchedVehId // trainNo 저장되어 있을 수 있음
+                    : null),
             currentStation: currentStation ?? currentName,
             nextStation: nextStation ?? nextName ?? '도착',
             progress: progress,

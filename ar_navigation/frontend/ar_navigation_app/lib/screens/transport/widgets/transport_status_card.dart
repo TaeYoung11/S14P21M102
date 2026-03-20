@@ -14,6 +14,7 @@ class TransportStatusCard extends StatelessWidget {
   final String nextStation;
   final double progress; // 0.0 ~ 1.0
   final String? statusMessage;
+  final String? vehicleId;
 
   const TransportStatusCard({
     super.key,
@@ -23,6 +24,7 @@ class TransportStatusCard extends StatelessWidget {
     required this.nextStation,
     this.progress = 0.0,
     this.statusMessage,
+    this.vehicleId,
   });
 
   IconData get _icon => switch (transportType) {
@@ -72,6 +74,23 @@ class TransportStatusCard extends StatelessWidget {
                         fontWeight: FontWeight.bold,
                       ),
                     ),
+                    if (vehicleId != null && vehicleId!.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        width: 1,
+                        height: 10,
+                        color: AppColors.primary.withValues(alpha: 0.3),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        'ID: $vehicleId',
+                        style: TextStyle(
+                          color: AppColors.primary.withValues(alpha: 0.8),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

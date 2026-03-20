@@ -1,0 +1,21 @@
+﻿Analyzing ar_navigation_app...                                  
+
+warning - Unused import: '../utils/route_colors.dart' - lib\screens\search\widgets\realtime_arrival_card.dart:4:8 - unused_import
+warning - The value of the local variable 'busIdFull' isn't used - lib\screens\transport\boarding_confirm_screen.dart:428:11 - unused_local_variable
+
+flutter : 2 issues found. (r
+an in 7.3s)
+위치 줄:1 문자:1
++ flutter analyze --no-pub *
+>&1 | Out-File -FilePath ana
+lyze_output.txt ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~
+    + CategoryInfo          
+    : NotSpecified: (2 iss  
+  ues found. (ran in 7.3s   
+ ):String) [], RemoteExc    
+eption
+    + FullyQualifiedErrorId 
+    : NativeCommandError
+ 

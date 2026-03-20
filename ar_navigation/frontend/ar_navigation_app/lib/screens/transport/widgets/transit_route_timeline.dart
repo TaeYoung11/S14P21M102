@@ -5,7 +5,7 @@ import '../../ar/models/route_step.dart';
 import '../../ar/models/step_type.dart';
 import '../../ar/models/transport_type.dart';
 import '../../search/models/route_api_models.dart';
-import '../../search/services/route_realtime_adapter.dart';
+import '../../search/models/route_ui_models.dart';
 
 /// 탑승 중 구간의 전체 정류장/역 타임라인 위젯.
 ///
