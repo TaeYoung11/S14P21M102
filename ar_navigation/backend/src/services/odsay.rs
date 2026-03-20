@@ -200,10 +200,6 @@ impl OdsayService {
                     None
                 };
 
-                if traffic_type == 2 {
-                    println!("[버스 lane 원본]: {:?}", sp["lane"][0]);
-                }
-
                 let bus_local_id = if traffic_type == 2 {
                     sp["lane"][0]["busLocalBlID"]
                         .as_str()
@@ -261,12 +257,6 @@ impl OdsayService {
                         .unwrap_or(0);
                         let s_idx = sp["startID"].as_i64().unwrap_or(-1);
                         let e_idx = sp["endID"].as_i64().unwrap_or(-1);
-
-                        // 0:0@... 형식으로 합성 (상대 좌표계)
-                        println!(
-                            "[to_route_detail] map_object 직접 합성: 0:0@{}:{}:{}:{}",
-                            id, class, s_idx, e_idx
-                        );
                         Some(format!("0:0@{}:{}:{}:{}", id, class, s_idx, e_idx))
                     }
                 } else {
