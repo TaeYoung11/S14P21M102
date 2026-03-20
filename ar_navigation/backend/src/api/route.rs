@@ -1,11 +1,11 @@
-use actix_web::{web, HttpResponse};
+use crate::AppState;
+use crate::services::congestion::{CongestionRequest, current_day_type, current_time_slot};
+use crate::services::odsay::OdsayService;
+use actix_web::{HttpResponse, web};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use crate::AppState;
-use crate::services::odsay::OdsayService;
-use crate::services::congestion::{CongestionRequest, current_day_type, current_time_slot};
 
-// 쿼리 파라미터 
+// 쿼리 파라미터
 #[derive(Deserialize, ToSchema)]
 pub struct RouteQuery {
     /// 출발지 경도 (예: 127.0276)
@@ -130,14 +130,14 @@ pub struct SegmentDetailSchema {
     pub end_exit_x: Option<f64>,
     /// 지하철 도착 출구 위도
     pub end_exit_y: Option<f64>,
-    pub start_exit_no: Option<String>, 
-    pub end_exit_no: Option<String>,    
+    pub start_exit_no: Option<String>,
+    pub end_exit_no: Option<String>,
     /// 버스 정류장 ID (탑승 전 도착 예정 조회용)
     pub station_id: Option<i64>,
     /// 버스 노선 ID (탑승 후 위치 추적용)
     pub bus_id: Option<i64>,
-    pub bus_local_id: Option<String>,      
-    pub local_station_id: Option<String>, 
+    pub bus_local_id: Option<String>,
+    pub local_station_id: Option<String>,
     pub map_object: Option<String>,
 }
 
@@ -152,17 +152,16 @@ pub struct RouteDetailResponse {
 }
 
 fn haversine_distance(sx: f64, sy: f64, ex: f64, ey: f64) -> f64 {
-    let r = 6371000.0_f64; 
+    let r = 6371000.0_f64;
     let lat1 = sy.to_radians();
     let lat2 = ey.to_radians();
     let d_lat = (ey - sy).to_radians();
     let d_lng = (ex - sx).to_radians();
 
-    let a = (d_lat / 2.0).sin().powi(2)
-        + lat1.cos() * lat2.cos() * (d_lng / 2.0).sin().powi(2);
+    let a = (d_lat / 2.0).sin().powi(2) + lat1.cos() * lat2.cos() * (d_lng / 2.0).sin().powi(2);
     let c = 2.0 * a.sqrt().atan2((1.0 - a).sqrt());
 
-    r * c 
+    r * c
 }
 
 // 핸들러
@@ -188,7 +187,6 @@ pub async fn search_route(
     state: web::Data<AppState>,
     query: web::Query<RouteQuery>,
 ) -> HttpResponse {
-
     let distance = haversine_distance(query.sx, query.sy, query.ex, query.ey);
     println!("[Route] 거리: {:.0}m → 도보 + 대중교통 동시 탐색", distance);
 
@@ -205,13 +203,17 @@ pub async fn search_route(
 
     // 도보 + 대중교통 동시 탐색
     let (walking_result, transit_raw) = tokio::join!(
-        state.routes.search_walking_route(query.sy, query.sx, query.ey, query.ex),
-        state.odsay.search_route(query.sx, query.sy, query.ex, query.ey),
+        state
+            .routes
+            .search_walking_route(query.sy, query.sx, query.ey, query.ex),
+        state
+            .odsay
+            .search_route(query.sx, query.sy, query.ex, query.ey),
     );
 
     // 도보 결과
     let walking = match walking_result {
-        Ok(r)  => Some(r),
+        Ok(r) => Some(r),
         Err(e) => {
             eprintln!("[Route] 도보 조회 실패: {}", e);
             None
@@ -224,9 +226,11 @@ pub async fn search_route(
             let mut result = OdsayService::to_route_list(&raw);
 
             // 혼잡도 정렬
-            let day_type  = current_day_type();
+            let day_type = current_day_type();
             let time_slot = current_time_slot();
-            let known_lines = ["1호선","2호선","3호선","4호선","5호선","6호선","7호선","8호선"];
+            let known_lines = [
+                "1호선", "2호선", "3호선", "4호선", "5호선", "6호선", "7호선", "8호선",
+            ];
 
             let mut batch_requests: Vec<CongestionRequest> = vec![];
             let mut path_segment_map: Vec<(usize, usize)> = vec![];
@@ -235,7 +239,9 @@ pub async fn search_route(
                 for (seg_idx, seg) in path.segments.iter().enumerate() {
                     if seg.traffic_type == 1 {
                         if let Some(lane_name) = &seg.lane_name {
-                            if let (Some(start_name), Some(_end_name)) = (&seg.start_name, &seg.end_name) {
+                            if let (Some(start_name), Some(_end_name)) =
+                                (&seg.start_name, &seg.end_name)
+                            {
                                 let line_name = lane_name
                                     .replace("수도권 ", "")
                                     .replace("(급행)", "")
@@ -247,11 +253,11 @@ pub async fn search_route(
                                 }
 
                                 batch_requests.push(CongestionRequest {
-                                    day_type:     day_type.clone(),
-                                    line:         line_name,
-                                    station_no:   0,
+                                    day_type: day_type.clone(),
+                                    line: line_name,
+                                    station_no: 0,
                                     station_name: start_name.clone(),
-                                    direction:    "상선".to_string(),
+                                    direction: "상선".to_string(),
                                     time_slot,
                                 });
                                 path_segment_map.push((path_idx, seg_idx));
@@ -263,7 +269,9 @@ pub async fn search_route(
 
             if !batch_requests.is_empty() {
                 if let Ok(predictions) = state.congestion.predict_batch(batch_requests).await {
-                    let mut path_congestion: Vec<(usize, f64, usize)> = result.paths.iter()
+                    let mut path_congestion: Vec<(usize, f64, usize)> = result
+                        .paths
+                        .iter()
                         .enumerate()
                         .map(|(i, _)| (i, 0.0_f64, 0_usize))
                         .collect();
@@ -273,16 +281,23 @@ pub async fn search_route(
                         path_congestion[*path_idx].2 += 1;
                     }
 
-                    let mut scored: Vec<(usize, f64)> = path_congestion.iter()
+                    let mut scored: Vec<(usize, f64)> = path_congestion
+                        .iter()
                         .map(|(idx, total, count)| {
-                            let avg = if *count > 0 { total / *count as f64 } else { 50.0 };
+                            let avg = if *count > 0 {
+                                total / *count as f64
+                            } else {
+                                50.0
+                            };
                             (*idx, avg)
                         })
                         .collect();
 
-                    scored.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+                    scored
+                        .sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
 
-                    result.paths = scored.iter()
+                    result.paths = scored
+                        .iter()
                         .map(|(idx, _)| result.paths[*idx].clone())
                         .collect();
                 }
@@ -334,7 +349,6 @@ pub async fn search_route_detail(
     state: web::Data<AppState>,
     query: web::Query<RouteDetailQuery>,
 ) -> HttpResponse {
-
     let path_index = query.path_index.unwrap_or(0);
     let cache_key = format!(
         "route:detail:{:.4}:{:.4}:{:.4}:{:.4}:{}",
@@ -347,21 +361,23 @@ pub async fn search_route_detail(
             .body(cached);
     }
 
-    match state.odsay.search_route(query.sx, query.sy, query.ex, query.ey).await {
-        Ok(raw) => {
-            match OdsayService::to_route_detail(&raw, path_index) {
-                Some(detail) => {
-                    if let Ok(json) = serde_json::to_string(&detail) {
-                        let _ = state.cache.set_route(&cache_key, &json).await;
-                        return HttpResponse::Ok()
-                            .content_type("application/json")
-                            .body(json);
-                    }
-                    HttpResponse::Ok().json(detail)
+    match state
+        .odsay
+        .search_route(query.sx, query.sy, query.ex, query.ey)
+        .await
+    {
+        Ok(raw) => match OdsayService::to_route_detail(&raw, path_index) {
+            Some(detail) => {
+                if let Ok(json) = serde_json::to_string(&detail) {
+                    let _ = state.cache.set_route(&cache_key, &json).await;
+                    return HttpResponse::Ok()
+                        .content_type("application/json")
+                        .body(json);
                 }
-                None => HttpResponse::NotFound().body("해당 경로를 찾을 수 없습니다."),
+                HttpResponse::Ok().json(detail)
             }
-        }
+            None => HttpResponse::NotFound().body("해당 경로를 찾을 수 없습니다."),
+        },
         Err(e) => HttpResponse::InternalServerError().body(format!("에러: {}", e)),
     }
 }
@@ -387,10 +403,13 @@ pub async fn search_walking(
     state: web::Data<AppState>,
     query: web::Query<RouteQuery>,
 ) -> HttpResponse {
-
-    match state.routes.search_walking_route(query.sy, query.sx, query.ey, query.ex).await {
+    match state
+        .routes
+        .search_walking_route(query.sy, query.sx, query.ey, query.ex)
+        .await
+    {
         Ok(result) => HttpResponse::Ok().json(result),
-        Err(e)     => HttpResponse::InternalServerError().body(format!("에러: {}", e)),
+        Err(e) => HttpResponse::InternalServerError().body(format!("에러: {}", e)),
     }
 }
 
@@ -413,7 +432,6 @@ pub async fn get_lane_graphic(
 ) -> HttpResponse {
     match state.odsay.get_lane_graphic(&query.map_object).await {
         Ok(result) => HttpResponse::Ok().json(result),
-        Err(e) => HttpResponse::InternalServerError()
-            .body(format!("노선 그래픽 조회 실패: {}", e)),
+        Err(e) => HttpResponse::InternalServerError().body(format!("노선 그래픽 조회 실패: {}", e)),
     }
 }
