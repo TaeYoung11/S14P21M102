@@ -18,6 +18,7 @@ import '../home/widgets/map_location_picker_page.dart';
 import '../home/widgets/place_keyword_dialog.dart';
 import '../home/widgets/place_selection_sheet.dart';
 import 'models/route_api_models.dart';
+import 'models/route_ui_models.dart';
 import 'services/route_api_service.dart';
 import 'services/route_realtime_adapter.dart';
 import 'utils/route_colors.dart';
@@ -473,17 +474,35 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
         return !path.segments.any((segment) => segment.trafficType >= 4);
       }).toList();
 
-      setState(() {
-        _routes = filteredPaths;
-        _isLoadingRoutes = false;
-        _sortMode = _SortMode.none;
-        _isApplyingSort = false;
-        _sortRevision++;
+      if (filteredPaths.isNotEmpty) {
+        setState(() {
+          _routeErrorMessage = '실시간 정보를 분석하여 최적의 경로를 추천하고 있습니다...';
+          _isLoadingRoutes = true;
+        });
+        
+        final enrichedPaths = await _enrichRoutesWithRealtime(filteredPaths);
+        
+        setState(() {
+          _routes = enrichedPaths;
+          _isLoadingRoutes = false;
+          _sortMode = _SortMode.none;
+          _isApplyingSort = false;
+          _sortRevision++;
+          _routeErrorMessage = null;
+        });
+      } else {
+        setState(() {
+          _routes = const [];
+          _isLoadingRoutes = false;
+          _sortMode = _SortMode.none;
+          _isApplyingSort = false;
+          _sortRevision++;
 
-        if (_routes.isEmpty && response.paths.isNotEmpty) {
-          _routeErrorMessage = '수도권 내에서 이동 가능한 경로가 없습니다.';
-        }
-      });
+          if (response.paths.isNotEmpty) {
+            _routeErrorMessage = '수도권 내에서 이동 가능한 경로가 없습니다.';
+          }
+        });
+      }
     } on RouteApiException catch (error) {
       if (!mounted) {
         return;
@@ -501,6 +520,132 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
         _routeErrorMessage = '경로를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.';
       });
     }
+  }
+
+  Future<List<RoutePathSummary>> _enrichRoutesWithRealtime(List<RoutePathSummary> paths) async {
+    // 실시간 정보를 기반으로 추천 순서를 보정한다.
+    // 상위 N개 경로에 대해 상세 정보를 fetch하고 첫 환승 수단의 실시간 도착 정보를 확인한다.
+    final topPaths = paths.take(6).toList();
+    final remainingPaths = paths.skip(6).toList();
+    
+    final List<_EnrichedPath> enriched = [];
+    
+    await Future.wait(topPaths.map((path) async {
+      try {
+        // 1. 상세 정보 로드
+        final detail = await _routeApiService.searchRouteDetail(
+          start: _startLocation!,
+          destination: _destinationLocation!,
+          pathIndex: path.pathIndex,
+        );
+
+        // Mapping loader를 통해 정확한 좌표와 ID 보완
+        final loader = RouteMappingLoader();
+        final detailedSegments = await loader.loadDetailedSegments(
+          detail,
+          start: _startLocation!,
+          destination: _destinationLocation!,
+        );
+        
+        final updatedDetail = detail.copyWith(segments: detailedSegments);
+        
+        // 2. 첫 번째 대중교통 세그먼트 찾기
+        int? firstTransitIdx;
+        for (var i = 0; i < updatedDetail.segments.length; i++) {
+          final s = updatedDetail.segments[i];
+          if (s.trafficType == 1 || s.trafficType == 2) {
+            firstTransitIdx = i;
+            break;
+          }
+        }
+
+        RealtimePanelData? realtime;
+        double penalty = 0;
+
+        if (firstTransitIdx != null) {
+          realtime = await _fetchRealtimeForEnrichment(updatedDetail.segments[firstTransitIdx]);
+          
+          if (realtime != null) {
+            if (realtime.minutes != null) {
+              // 대기 시간이 8분 이상이면 지연으로 간주하여 패널티 부여
+              if (realtime.minutes! > 8) {
+                penalty += (realtime.minutes! - 8) * 0.8;
+              }
+            } else if (realtime.message != null) {
+              final msg = realtime.message!;
+              if (msg.contains('곧 도착') || msg.contains('도착')) {
+                penalty -= 2; // 도착 중이면 가산점
+              } else if (msg.contains('종료') || msg.contains('차고지') || msg.contains('운행없음')) {
+                penalty += 120; // 운행 종료 시 매우 큰 패널티
+              }
+            } else if (realtime.headline.isEmpty && (realtime.message == null || realtime.message!.isEmpty)) {
+              // 실시간 정보가 아예 없는 경우 (막차 이후 등)
+              penalty += 15;
+            }
+          }
+        } else {
+          // 대중교통 수단이 아예 없는 도보 경로는 그대로 두거나 약간의 가산점
+          penalty -= 1;
+        }
+
+        // 3. 메모리 캐시 저장 (DetailedRouteCard에서 즉시 사용)
+        final cacheKey = DetailedRouteCard.buildCacheKey(
+          pathIndex: path.pathIndex,
+          start: _startLocation!,
+          destination: _destinationLocation!,
+        );
+        
+        // DetailedRouteCard._memoryCache는 static이라 직접 접근 가능
+        _DetailedRouteCardState._memoryCache[cacheKey] = _RouteCardMemoryCacheEntry(
+          detail: updatedDetail,
+          detailFetchedAt: DateTime.now(),
+          realtimePanels: realtime != null ? {firstTransitIdx!: realtime} : const {},
+          realtimeFetchedAt: realtime != null ? DateTime.now() : null,
+        );
+
+        enriched.add(_EnrichedPath(path, path.totalTime.toDouble() + penalty));
+      } catch (e) {
+        enriched.add(_EnrichedPath(path, path.totalTime.toDouble() + 5));
+      }
+    }));
+
+    // 나머지 경로들 추가
+    for (final p in remainingPaths) {
+      enriched.add(_EnrichedPath(p, p.totalTime.toDouble() + 10)); // 상세 분석 못한 것들은 살짝 하위로
+    }
+
+    enriched.sort((a, b) => a.score.compareTo(b.score));
+    return enriched.map((e) => e.path).toList();
+  }
+
+  Future<RealtimePanelData?> _fetchRealtimeForEnrichment(RouteSegmentDetail segment) async {
+    try {
+      if (segment.trafficType == 1) {
+        // 지하철
+        final stationCandidates = RouteRealtimeAdapter.buildSubwayStationCandidates(segment);
+        if (stationCandidates.isEmpty) return null;
+        
+        for (final station in stationCandidates) {
+          final fetched = await _routeApiService.searchSubwayArrival(station: station);
+          if (fetched.isNotEmpty) {
+            return RouteRealtimeAdapter.buildSubwayFromArrival(fetched);
+          }
+        }
+      } else if (segment.trafficType == 2) {
+        // 버스
+        // enrichment에서는 간소화된 버전으로 체크 가능
+        final stationId = segment.stationId?.toString();
+        if (stationId == null || stationId.isEmpty) return null;
+        
+        final arrivals = await _routeApiService.searchBusArrival(
+          stationId: stationId,
+          localStationId: segment.localStationId,
+          localRouteId: segment.busLocalId,
+        );
+        return RouteRealtimeAdapter.buildBus(arrivals, laneName: segment.laneName);
+      }
+    } catch (_) {}
+    return null;
   }
 
   Future<void> _onSearchPlacePressed({required bool isStart}) async {
@@ -729,7 +874,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
   String _buildRouteLabel(RoutePathSummary route, int index) {
     // 정렬 중일 때는 정렬 기준을 라벨로 노출한다.
     if (index == 0 && _sortMode == _SortMode.none) {
-      return '혼잡도 추천';
+      return '실시간 추천';
     }
     switch (route.pathType) {
       case 1:
@@ -1190,6 +1335,23 @@ class DetailedRouteCard extends StatefulWidget {
   final String label;
   final RouteLocation startLocation;
   final RouteLocation destinationLocation;
+  
+  static String buildCacheKey({
+    required int pathIndex,
+    required RouteLocation start,
+    required RouteLocation destination,
+  }) {
+    String locationKey(RouteLocation loc) {
+      if (loc.hasCoordinates) {
+        return '${loc.lat!.toStringAsFixed(5)},${loc.lng!.toStringAsFixed(5)}';
+      }
+      return loc.name.trim();
+    }
+
+    final sKey = locationKey(start);
+    final dKey = locationKey(destination);
+    return '$pathIndex|$sKey|$dKey';
+  }
 
   @override
   State<DetailedRouteCard> createState() => _DetailedRouteCardState();
@@ -1211,7 +1373,7 @@ class _RouteCardMemoryCacheEntry {
 
 class _DetailedRouteCardState extends State<DetailedRouteCard> {
   final RouteApiService _routeApiService = RouteApiService();
-  static const bool _preloadDetailInList = false;
+  static const bool _preloadDetailInList = true;
   static final Map<String, _RouteCardMemoryCacheEntry> _memoryCache =
       <String, _RouteCardMemoryCacheEntry>{};
   static const Duration _detailCacheTtl = Duration(minutes: 10);
@@ -1239,18 +1401,11 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
     }
   }
 
-  String get _cacheKey {
-    String locationKey(RouteLocation location) {
-      if (location.hasCoordinates) {
-        return '${location.lat!.toStringAsFixed(5)},${location.lng!.toStringAsFixed(5)}';
-      }
-      return location.name.trim();
-    }
-
-    final start = locationKey(widget.startLocation);
-    final destination = locationKey(widget.destinationLocation);
-    return '${widget.route.pathIndex}|$start|$destination';
-  }
+  String get _cacheKey => DetailedRouteCard.buildCacheKey(
+        pathIndex: widget.route.pathIndex,
+        start: widget.startLocation,
+        destination: widget.destinationLocation,
+      );
 
   bool _restoreFromMemoryCache() {
     final cached = _memoryCache[_cacheKey];
@@ -2092,6 +2247,31 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
   }
 
   Widget _buildRealtimeHeadlineList(RealtimePanelData realtime) {
+    if (realtime.details.isNotEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: realtime.details.map((detail) {
+          final isSubwayDetail = detail.contains('정거장');
+          final displayDetail = detail.replaceAll('@@', ' | ');
+          
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: Text(
+              displayDetail,
+              style: AppTextStyles.body13Bold.copyWith(
+                color: isSubwayDetail || detail.contains('분') || detail.contains('곧 도착') 
+                    ? const Color(0xFFD64545) 
+                    : Colors.black87,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          );
+        }).toList(),
+      );
+    }
+
     if (realtime.minutes != null || realtime.stops != null) {
       return RichText(
         maxLines: 1,
@@ -2152,4 +2332,11 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
       overflow: TextOverflow.ellipsis,
     );
   }
+}
+
+class _EnrichedPath {
+  final RoutePathSummary path;
+  final double score;
+
+  _EnrichedPath(this.path, this.score);
 }

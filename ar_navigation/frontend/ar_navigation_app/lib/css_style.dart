@@ -21,8 +21,8 @@ class AppTextStyles {
   static const TextStyle muted13 = TextStyle(color: AppColors.muted, fontSize: 13);
   
   static const TextStyle guideHeaderSubtitle = TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.muted, height: 1.4);
-  static const TextStyle guideSummaryLabel = TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.muted);
-  static const TextStyle guideSummaryValue = TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.primary);
+  static const TextStyle guideSummaryLabel = TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.muted);
+  static const TextStyle guideSummaryValue = TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.primary);
   static const TextStyle guideBullet = TextStyle(fontSize: 13, fontWeight: FontWeight.w500, height: 1.45, color: AppColors.iconMuted);
   
   static const TextStyle white20Bold = TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800);

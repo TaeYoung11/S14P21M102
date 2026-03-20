@@ -16,6 +16,7 @@ import '../../route_flow/route_manager.dart';
 import '../home/map/kakao_map_html.dart';
 
 import 'models/route_api_models.dart';
+import 'models/route_ui_models.dart';
 import 'services/route_api_service.dart';
 import 'services/route_realtime_adapter.dart';
 import 'services/route_mapping_adapter.dart';
@@ -1825,124 +1826,149 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (isBus && hasDetails) ...[
-            // 버스: Kakao 스타일 - [RouteNo >] status [혼잡도]
+          if (hasDetails) ...[
             ...(isExpanded ? realtime.details : realtime.details.take(2)).map((rawDetail) {
-              final parts = rawDetail.split('@@');
-              final routeNo = parts.isNotEmpty ? parts[0] : rawDetail;
-              final statusText = parts.length > 1 ? parts[1] : '';
-              final congestion = parts.length > 2 ? parts[2] : '';
+              final isBus = trafficType == 2;
+              
+              if (isBus) {
+                final parts = rawDetail.split('@@');
+                final routeNo = parts.isNotEmpty ? parts[0] : rawDetail;
+                final statusText = parts.length > 1 ? parts[1] : '';
+                final congestion = parts.length > 2 ? parts[2] : '';
 
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    // [RouteNo >] 칩
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: segmentColor,
-                        borderRadius: BorderRadius.circular(6),
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: segmentColor,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              routeNo,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const SizedBox(width: 3),
+                            const Icon(Icons.chevron_right, size: 14, color: Colors.white),
+                          ],
+                        ),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            routeNo,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 13,
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          statusText,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF1A1A2E),
+                          ),
+                        ),
+                      ),
+                      if (congestion.isNotEmpty) () {
+                        final isLow = congestion.contains('여유');
+                        final isMid = congestion.contains('보통');
+                        final isHigh = congestion.contains('혼잡');
+
+                        final bgColor = isLow
+                            ? const Color(0xFFE6F4EA)
+                            : (isMid ? const Color(0xFFE8F0FE) : (isHigh ? const Color(0xFFFCE8E6) : const Color(0xFFF0F2F5)));
+                        final textColor = isLow
+                            ? const Color(0xFF1E8E3E)
+                            : (isMid ? const Color(0xFF1A73E8) : (isHigh ? const Color(0xFFD93025) : const Color(0xFF6B7280)));
+
+                        return Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: bgColor,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            congestion,
+                            style: TextStyle(
+                              fontSize: 11,
                               fontWeight: FontWeight.bold,
+                              color: textColor,
                             ),
                           ),
-                          const SizedBox(width: 3),
-                          const Icon(Icons.chevron_right, size: 14, color: Colors.white),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    // 도착 시간 + 정류장
-                    Expanded(
-                      child: Text(
-                        statusText,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF1A1A2E),
-                        ),
-                      ),
-                    ),
-                    // 혼잡도 배지
-                    if (congestion.isNotEmpty) () {
-                      final isLow = congestion.contains('여유');
-                      final isMid = congestion.contains('보통');
-                      final isHigh = congestion.contains('혼잡');
-
-                      final bgColor = isLow
-                          ? const Color(0xFFE6F4EA)
-                          : (isMid ? const Color(0xFFE8F0FE) : (isHigh ? const Color(0xFFFCE8E6) : const Color(0xFFF0F2F5)));
-                      final textColor = isLow
-                          ? const Color(0xFF1E8E3E)
-                          : (isMid ? const Color(0xFF1A73E8) : (isHigh ? const Color(0xFFD93025) : const Color(0xFF6B7280)));
-
-                      return Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: bgColor,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
+                        );
+                      }(),
+                    ],
+                  ),
+                );
+              } else {
+                // Subway
+                final isHighlight = rawDetail.contains('곧 도착') || rawDetail.contains('도착') || rawDetail.contains('진입') || rawDetail.contains('당역');
+                
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.subway, size: 16, color: Color(0xFF99A1AD)),
+                      const SizedBox(width: 8),
+                      Expanded(
                         child: Text(
-                          congestion,
+                          rawDetail,
                           style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: textColor,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: isHighlight ? const Color(0xFFD64545) : const Color(0xFF1A1A2E),
                           ),
                         ),
-                      );
-                    }(),
-                  ],
-                ),
-              );
+                      ),
+                    ],
+                  ),
+                );
+              }
             }),
             // 더보기 버튼
-            const Divider(height: 1, color: Color(0xFFF0F2F5)),
-            const SizedBox(height: 10),
-            InkWell(
-              onTap: segmentIndex >= 0
-                  ? () {
-                      setState(() {
-                        if (isExpanded) {
-                          _expandedArrivals.remove(segmentIndex);
-                        } else {
-                          _expandedArrivals.add(segmentIndex);
-                        }
-                      });
-                    }
-                  : null,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    isExpanded ? '닫기' : label,
-                    style: const TextStyle(
-                      color: Color(0xFF4A90D9),
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
+            if (realtime.details.length > 2) ...[
+              const Divider(height: 1, color: Color(0xFFF0F2F5)),
+              const SizedBox(height: 10),
+              InkWell(
+                onTap: segmentIndex >= 0
+                    ? () {
+                        setState(() {
+                          if (isExpanded) {
+                            _expandedArrivals.remove(segmentIndex);
+                          } else {
+                            _expandedArrivals.add(segmentIndex);
+                          }
+                        });
+                      }
+                    : null,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      isExpanded ? '닫기' : label,
+                      style: const TextStyle(
+                        color: Color(0xFF4A90D9),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 2),
-                  Icon(
-                    isExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_right,
-                    size: 16,
-                    color: const Color(0xFF4A90D9),
-                  ),
-                ],
+                    const SizedBox(width: 2),
+                    Icon(
+                      isExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_right,
+                      size: 16,
+                      color: const Color(0xFF4A90D9),
+                    ),
+                  ],
+                ),
               ),
-            ),
+            ],
           ] else ...[
-            // 지하철 또는 상세 없을 때: 헤드라인만
+            // 상세 없을 때: 헤드라인만
             _buildRealtimeHeadline(realtime),
             if ((realtime.extraInfo ?? '').isNotEmpty) ...[
               const SizedBox(height: 4),

@@ -1,35 +1,6 @@
 import 'package:flutter/foundation.dart';
 import '../models/route_api_models.dart';
-
-/// 상세 카드에 붙일 실시간 요약 패널 데이터 모델.
-class RealtimePanelData {
-  const RealtimePanelData({
-    required this.headline,
-    required this.details,
-    required this.expandLabel,
-    this.minutes,
-    this.stops,
-    this.message,
-    this.extraInfo,
-  });
-
-  const RealtimePanelData.empty()
-      : headline = '',
-        details = const [],
-        expandLabel = '상세 정보 더보기',
-        minutes = null,
-        stops = null,
-        message = null,
-        extraInfo = null;
-
-  final String headline;
-  final List<String> details;
-  final String expandLabel;
-  final int? minutes;
-  final int? stops;
-  final String? message;
-  final String? extraInfo;
-}
+import '../models/route_ui_models.dart';
 
 class RouteRealtimeAdapter {
   /// 지하철 도착 API 응답을 화면용 문구(헤드라인/상세 목록)로 변환한다.
@@ -110,6 +81,7 @@ class RouteRealtimeAdapter {
       stops: isArrivingActual ? null : topStops,
       message: message,
       extraInfo: extraInfo,
+      snapshots: const [],
     );
   }
 
@@ -180,6 +152,7 @@ class RouteRealtimeAdapter {
         details: details,
         expandLabel: '지하철 위치 정보 더보기',
         message: '열차 운행중',
+        snapshots: const [],
       );
     }
 
@@ -197,6 +170,7 @@ class RouteRealtimeAdapter {
       expandLabel: '지하철 위치 정보 더보기',
       message: _subwayLocationStatusLabel(first.trainStatus),
       extraInfo: '$selectedStation 방면',
+      snapshots: const [],
     );
   }
 
@@ -268,8 +242,16 @@ class RouteRealtimeAdapter {
           : _formatRealtimeStatus(item.stationsLeft, item.remainMinutes);
       final congestion = item.congestion ?? '';
       
-      // 버스 번호 뒤에 차량 번호(plateNo)를 함께 표시 (디버그/운영 편의)
-      final plate = (item.plateNo != null && item.plateNo!.isNotEmpty) ? ' (${item.plateNo})' : '';
+      // 버스 번호 뒤에 차량 번호(plateNo)의 마지막 4자리만 표시
+      String plate = '';
+      if (item.plateNo != null && item.plateNo!.isNotEmpty) {
+        final rawPlate = item.plateNo!.trim();
+        final last4 = rawPlate.length >= 4 
+            ? rawPlate.substring(rawPlate.length - 4) 
+            : rawPlate;
+        plate = ' ($last4)';
+      }
+      
       return '$route$plate@@$status@@$congestion';
     }).toList();
 
@@ -449,6 +431,8 @@ class RouteRealtimeAdapter {
         {
           'arrivalSec': raw['arrival$suffix.arrivalSec'],
           'leftStation': raw['arrival$suffix.leftStation'],
+          'plainNo': raw['arrival$suffix.plainNo'], // 서울 버스 차량 번호 누락 수정
+          'plateNo': raw['arrival$suffix.plateNo'],
         },
         routeNo: routeNo,
         fallbackLaneName: fallbackLaneName,

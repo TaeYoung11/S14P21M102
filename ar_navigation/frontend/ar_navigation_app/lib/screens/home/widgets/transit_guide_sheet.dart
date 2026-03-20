@@ -23,13 +23,14 @@ Future<void> showTransitGuideSheet({
 
   Widget summaryItem({required String label, required String value}) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: AppDecorations.guideSummaryCard,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Text(label, style: AppTextStyles.guideSummaryLabel),
-          const SizedBox(height: 4),
+          const SizedBox(height: 1),
           Text(value, style: AppTextStyles.guideSummaryValue),
         ],
       ),
@@ -38,14 +39,14 @@ Future<void> showTransitGuideSheet({
 
   Widget bulletText(String text) {
     return Padding(
-      padding: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.only(top: 4),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
             margin: const EdgeInsets.only(top: 6),
-            width: 8,
-            height: 8,
+            width: 7,
+            height: 7,
             decoration: AppDecorations.guideBulletMarker,
           ),
           const SizedBox(width: 8),
@@ -67,8 +68,8 @@ Future<void> showTransitGuideSheet({
   }) {
     return Container(
       width: double.infinity,
-      margin: const EdgeInsets.only(top: 12),
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(10),
       decoration: AppDecorations.guideSectionCard,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -76,8 +77,8 @@ Future<void> showTransitGuideSheet({
           Row(
             children: [
               Container(
-                width: 24,
-                height: 24,
+                width: 22,
+                height: 22,
                 decoration: AppDecorations.guideNumberBadge,
                 alignment: Alignment.center,
                 child: Text(
@@ -89,7 +90,7 @@ Future<void> showTransitGuideSheet({
               Text(title, style: AppTextStyles.title16Bold),
             ],
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 2),
           ...children,
         ],
       ),
@@ -119,12 +120,12 @@ Future<void> showTransitGuideSheet({
                   '아래 3가지 핵심 규칙만 기억하세요.',
                   style: AppTextStyles.guideHeaderSubtitle,
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 10),
                 GridView.count(
                   crossAxisCount: 2,
                   mainAxisSpacing: 8,
                   crossAxisSpacing: 8,
-                  childAspectRatio: 1.9,
+                  childAspectRatio: 3.0,
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
                   children: [

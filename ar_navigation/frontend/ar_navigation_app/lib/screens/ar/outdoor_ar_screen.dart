@@ -15,6 +15,7 @@ import '../../css_style.dart';
 import '../../route_flow/route_manager.dart';
 import '../../router.dart';
 import '../search/models/route_api_models.dart';
+import '../search/models/route_ui_models.dart';
 import 'package:vibration/vibration.dart';
 import '../search/services/route_api_service.dart';
 import '../search/services/route_mapping_loader.dart';
