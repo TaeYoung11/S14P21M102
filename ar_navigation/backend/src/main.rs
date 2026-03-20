@@ -93,17 +93,31 @@ async fn main() -> std::io::Result<()> {
         });
         println!("Kafka Consumer 백그라운드 스폰 완료");
 
+        let subway_lines: Vec<String> = env::var("SUBWAY_LINES")
+            .unwrap_or("2호선".to_string())
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .collect();
+
+        let subway_stations: Vec<String> = env::var("SUBWAY_STATIONS")
+            .unwrap_or("역삼,강남".to_string())
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .collect();
+
         let seoul_producer = services::seoul::SeoulService::new(seoul_key.clone());
         let kafka_producer = services::kafka::KafkaProducer::new(&broker);
         let is_nav_clone = Arc::clone(&is_navigating);
         let sessions_clone = Arc::clone(&nav_sessions);
-
+    
         tokio::spawn(async move {
             services::seoul::run_subway_producer(
                 seoul_producer,
                 kafka_producer,
                 is_nav_clone,
                 sessions_clone,
+                subway_lines,
+                subway_stations,
             )
             .await;
         });

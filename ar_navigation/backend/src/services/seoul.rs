@@ -16,8 +16,6 @@ const BASE_URL: &str = "http://swopenapi.seoul.go.kr/api/subway";
 pub const TOPIC_TRAIN_LOCATION: &str = "subway-train-location";
 pub const TOPIC_ARRIVAL_INFO: &str = "subway-arrival-info";
 
-const TARGET_LINES: &[&str] = &["2호선"];
-const TARGET_STATIONS: &[&str] = &["역삼", "강남"];
 const POSITION_INTERVAL_SECS: u64 = 30;
 const ARRIVAL_INTERVAL_SECS: u64 = 30;
 
@@ -268,6 +266,8 @@ pub async fn run_subway_producer(
     producer: KafkaProducer,
     is_navigating: Arc<AtomicUsize>,
     nav_sessions: Arc<Mutex<HashMap<String, Instant>>>,
+    target_lines: Vec<String>,
+    target_stations: Vec<String>,
 ) {
     println!("[Seoul] 지하철 실시간 Kafka 프로듀서 시작");
 
@@ -289,59 +289,59 @@ pub async fn run_subway_producer(
                     }
                 }
                 if is_navigating.load(Ordering::Relaxed) > 0 {
-                    produce_train_location(&service, &producer).await;
+                    produce_train_location(&service, &producer, &target_lines).await;
                 }
             }
             _ = arrival_interval.tick() => {
                 if is_navigating.load(Ordering::Relaxed) > 0 {
-                    produce_arrival_info(&service, &producer).await;
+                    produce_arrival_info(&service, &producer, &target_stations).await;
                 }
             }
         }
     }
 }
 
-async fn produce_train_location(service: &SeoulService, producer: &KafkaProducer) {
-    for line in TARGET_LINES {
+async fn produce_train_location(
+    service: &SeoulService,
+    producer: &KafkaProducer,
+    target_lines: &[String],
+) {
+    for line in target_lines {
         match service.get_train_position(line).await {
-            Ok(data) => match serde_json::to_string(&data) {
-                Ok(payload) => {
-                    match producer
-                        .send_to_topic(TOPIC_TRAIN_LOCATION, line, &payload)
-                        .await
-                    {
-                        Ok(_) => {
-                            println!("[Seoul] 열차 위치 전송 완료: {} ({} 건)", line, data.len())
+            Ok(data) => {
+                match serde_json::to_string(&data) {
+                    Ok(payload) => {
+                        match producer.send_to_topic(TOPIC_TRAIN_LOCATION, line, &payload).await {
+                            Ok(_) => println!("[Seoul] 열차 위치 전송 완료: {} ({} 건)", line, data.len()),
+                            Err(e) => eprintln!("[Seoul] Kafka 전송 실패 ({}): {}", line, e),
                         }
-                        Err(e) => eprintln!("[Seoul] Kafka 전송 실패 ({}): {}", line, e),
                     }
+                    Err(e) => eprintln!("[Seoul] 직렬화 실패 ({}): {}", line, e),
                 }
-                Err(e) => eprintln!("[Seoul] 직렬화 실패 ({}): {}", line, e),
-            },
+            }
             Err(e) => eprintln!("[Seoul] 열차 위치 조회 실패 ({}): {}", line, e),
         }
     }
 }
 
-async fn produce_arrival_info(service: &SeoulService, producer: &KafkaProducer) {
-    for station in TARGET_STATIONS {
+async fn produce_arrival_info(
+    service: &SeoulService,
+    producer: &KafkaProducer,
+    target_stations: &[String],
+) {
+    for station in target_stations {
         match service.get_arrival_info(station).await {
-            Ok(data) => match serde_json::to_string(&data) {
-                Ok(payload) => {
-                    match producer
-                        .send_to_topic(TOPIC_ARRIVAL_INFO, station, &payload)
-                        .await
-                    {
-                        Ok(_) => println!(
-                            "[Seoul] 도착정보 전송 완료: {} ({} 건)",
-                            station,
-                            data.len()
-                        ),
-                        Err(e) => eprintln!("[Seoul] Kafka 전송 실패 ({}): {}", station, e),
+            Ok(data) => {
+                match serde_json::to_string(&data) {
+                    Ok(payload) => {
+                        match producer.send_to_topic(TOPIC_ARRIVAL_INFO, station, &payload).await {
+                            Ok(_) => println!("[Seoul] 도착정보 전송 완료: {} ({} 건)", station, data.len()),
+                            Err(e) => eprintln!("[Seoul] Kafka 전송 실패 ({}): {}", station, e),
+                        }
                     }
+                    Err(e) => eprintln!("[Seoul] 직렬화 실패 ({}): {}", station, e),
                 }
-                Err(e) => eprintln!("[Seoul] 직렬화 실패 ({}): {}", station, e),
-            },
+            }
             Err(e) => eprintln!("[Seoul] 도착정보 조회 실패 ({}): {}", station, e),
         }
     }

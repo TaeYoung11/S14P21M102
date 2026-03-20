@@ -37,8 +37,4 @@ impl CacheService {
         con.get(key).await
     }
 
-    pub async fn set_lane(&self, key: &str, value: &str) -> redis::RedisResult<()> {
-        let mut con: Connection = self.client.get_async_connection().await?;
-        con.set_ex(key, value, 3600).await
-    }
 }
