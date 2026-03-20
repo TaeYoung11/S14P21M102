@@ -697,6 +697,7 @@ class _HomePageState extends State<HomePage>
       title: isStart ? '출발지 검색' : '도착지 검색',
       hint: isStart ? '예: 강남역, 삼성역' : '예: 멀티캠퍼스, 코엑스',
       target: isStart ? 'start' : 'destination',
+      initialKeyword: isStart ? _startLabel : _destinationLabel,
       recentSearches: _recentPlaceSearches,
     );
 

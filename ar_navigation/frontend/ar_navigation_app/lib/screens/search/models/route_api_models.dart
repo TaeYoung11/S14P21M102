@@ -38,6 +38,20 @@ class RouteLocation {
       lng: double.tryParse(candidate['lng'] ?? ''),
     );
   }
+
+  RouteLocation copyWith({
+    String? name,
+    String? detail,
+    double? lat,
+    double? lng,
+  }) {
+    return RouteLocation(
+      name: name ?? this.name,
+      detail: detail ?? this.detail,
+      lat: lat ?? this.lat,
+      lng: lng ?? this.lng,
+    );
+  }
 }
 
 /// 홈 화면에서 경로 선택 화면으로 진입할 때 사용하는 인자.

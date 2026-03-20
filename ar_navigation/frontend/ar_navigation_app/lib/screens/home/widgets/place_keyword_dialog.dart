@@ -23,6 +23,7 @@ Future<PlaceSearchDialogResult?> showPlaceKeywordDialog({
   required String title,
   required String hint,
   required String target,
+  String initialKeyword = '',
   List<RecentPlaceSearch> recentSearches = const [],
 }) async {
   return Navigator.of(context).push<PlaceSearchDialogResult>(
@@ -31,6 +32,7 @@ Future<PlaceSearchDialogResult?> showPlaceKeywordDialog({
         title: title,
         hint: hint,
         target: target,
+        initialKeyword: initialKeyword,
         recentSearches: recentSearches,
       ),
     ),
@@ -42,12 +44,14 @@ class _PlaceKeywordSearchPage extends StatefulWidget {
     required this.title,
     required this.hint,
     required this.target,
+    required this.initialKeyword,
     required this.recentSearches,
   });
 
   final String title;
   final String hint;
   final String target;
+  final String initialKeyword;
   final List<RecentPlaceSearch> recentSearches;
 
   @override
@@ -62,7 +66,15 @@ class _PlaceKeywordSearchPageState extends State<_PlaceKeywordSearchPage> {
   @override
   void initState() {
     super.initState();
-    _controller = TextEditingController();
+    // 텍스트 필드 초기화 및 자동 텍스트 전체 선택
+    _controller = TextEditingController(text: widget.initialKeyword);
+    if (widget.initialKeyword.isNotEmpty) {
+      _controller.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: widget.initialKeyword.length,
+      );
+    }
+
     _recentSearches = widget.recentSearches
         .where((item) => item.target == widget.target)
         .toList(growable: true);

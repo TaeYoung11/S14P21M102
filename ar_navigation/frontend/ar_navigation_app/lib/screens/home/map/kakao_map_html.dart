@@ -1146,6 +1146,7 @@ String buildKakaoMapHtml({
           if (typeof zoom === 'number') {
             map.setLevel(zoom);
           }
+          createOrMoveDestinationMarker(lat, lng);
           map.panTo(position);
         } catch (e) {
           if (typeof MapError !== 'undefined') {

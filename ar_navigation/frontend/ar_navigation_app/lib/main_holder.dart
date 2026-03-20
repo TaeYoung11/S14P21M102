@@ -192,31 +192,29 @@ class _MainHolderState extends State<MainHolder> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: SafeArea(
-        bottom: true,
-        child: IndexedStack(
-          // 탭 전환 시 각 화면 상태 유지(WebView 재생성 방지).
-          index: _selectedIndex,
-          children: [
-            const SettingsPage(),
-            HomePage(
-              onDestinationChanged: _updateDestination,
-              onShowBottomNav: _setShowBottomNav,
-              externalDestinationLabel: _destinationLabel,
-              externalDestinationPosition: _destinationPosition,
-              isPreview: widget.isPreview,
-            ),
-            FavoriteDestinationsPage(
-              routeFavorites: _favoriteRoutes,
-              recentRoutes: _recentRoutes,
-              onSelectRoute: _applyFavoriteRoute,
-              onRemoveRoute: _removeFavoriteRoute,
-              onAddRouteFavorite: _addFavoriteRoute,
-              onRemoveRecentRoute: _removeRecentRoute,
-              onClearRecentRoutes: _clearRecentRoutes,
-            ),
-          ],
-        ),
+      resizeToAvoidBottomInset: false, // 키보드 등장 시 지도가 밀리는 현상 방지
+      body: IndexedStack(
+        // 탭 전환 시 각 화면 상태 유지(WebView 재생성 방지).
+        index: _selectedIndex,
+        children: [
+          const SettingsPage(),
+          HomePage(
+            onDestinationChanged: _updateDestination,
+            onShowBottomNav: _setShowBottomNav,
+            externalDestinationLabel: _destinationLabel,
+            externalDestinationPosition: _destinationPosition,
+            isPreview: widget.isPreview,
+          ),
+          FavoriteDestinationsPage(
+            routeFavorites: _favoriteRoutes,
+            recentRoutes: _recentRoutes,
+            onSelectRoute: _applyFavoriteRoute,
+            onRemoveRoute: _removeFavoriteRoute,
+            onAddRouteFavorite: _addFavoriteRoute,
+            onRemoveRecentRoute: _removeRecentRoute,
+            onClearRecentRoutes: _clearRecentRoutes,
+          ),
+        ],
       ),
       bottomNavigationBar: _showBottomNav ? BottomNavigationBar(
         type: BottomNavigationBarType.fixed,
