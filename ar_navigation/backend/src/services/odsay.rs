@@ -423,3 +423,77 @@ impl OdsayService {
         Ok(json)
     }
 }
+
+// stations 파싱
+fn parse_stations(sp: &serde_json::Value) -> Vec<StationPoint> {
+    sp["passStopList"]["stations"]
+        .as_array()
+        .unwrap_or(&vec![])
+        .iter()
+        .map(|st| StationPoint {
+            index: st["index"].as_i64().unwrap_or(0),
+            name: st["stationName"].as_str().unwrap_or("").to_string(),
+            x: st["x"]
+                .as_f64()
+                .or_else(|| st["x"].as_str().and_then(|s| s.parse().ok()))
+                .unwrap_or(0.0),
+            y: st["y"]
+                .as_f64()
+                .or_else(|| st["y"].as_str().and_then(|s| s.parse().ok()))
+                .unwrap_or(0.0),
+            station_id: st["stationID"].as_i64(),
+            local_station_id: st["localStationID"].as_str().map(|s| s.to_string()),
+            ars_id: st["arsID"].as_str().map(|s| s.to_string()),
+        })
+        .collect()
+}
+
+// map_object 조합
+fn build_map_object(
+    sp: &serde_json::Value,
+    traffic_type: i64,
+    global_map_obj: Option<&str>,
+) -> Option<String> {
+    if traffic_type != 1 && traffic_type != 2 {
+        return None;
+    }
+
+    let start_x = sp["startX"]
+        .as_f64()
+        .or_else(|| sp["startX"].as_str().and_then(|s| s.parse().ok()))
+        .unwrap_or(0.0);
+    let start_y = sp["startY"]
+        .as_f64()
+        .or_else(|| sp["startY"].as_str().and_then(|s| s.parse().ok()))
+        .unwrap_or(0.0);
+
+    let segment_obj = sp["mapObject"].as_str().or_else(|| sp["mapObj"].as_str());
+
+    if let Some(obj) = segment_obj {
+        Some(format!("{}:{}@{}", start_x, start_y, obj))
+    } else if let Some(global) = global_map_obj {
+        Some(format!("{}:{}@{}", start_x, start_y, global))
+    } else {
+        let class = if traffic_type == 1 { 2 } else { 1 };
+        let id = if traffic_type == 1 {
+            sp["lane"][0]["subwayCode"].as_i64()
+        } else {
+            sp["lane"][0]["busID"].as_i64()
+        }
+        .unwrap_or(0);
+        let s_idx = sp["startID"].as_i64().unwrap_or(-1);
+        let e_idx = sp["endID"].as_i64().unwrap_or(-1);
+        Some(format!("0:0@{}:{}:{}:{}", id, class, s_idx, e_idx))
+    }
+}
+
+// 출입구 번호 파싱
+fn parse_exit_no(sp: &serde_json::Value, traffic_type: i64) -> (Option<String>, Option<String>) {
+    if traffic_type != 1 {
+        return (None, None);
+    }
+    (
+        sp["startExitNo"].as_str().map(|s| s.to_string()),
+        sp["endExitNo"].as_str().map(|s| s.to_string()),
+    )
+}
