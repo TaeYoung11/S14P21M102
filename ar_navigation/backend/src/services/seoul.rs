@@ -1,25 +1,25 @@
 use chrono::{DateTime, Local, NaiveDateTime};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
-use std::time::Duration;
-use tokio::time;
-use tokio::sync::Mutex;
-use std::time::Instant;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::collections::HashMap;
+use std::time::Duration;
+use std::time::Instant;
+use tokio::sync::Mutex;
+use tokio::time;
 
 use crate::services::kafka::KafkaProducer;
 
 const BASE_URL: &str = "http://swopenapi.seoul.go.kr/api/subway";
 
 pub const TOPIC_TRAIN_LOCATION: &str = "subway-train-location";
-pub const TOPIC_ARRIVAL_INFO:   &str = "subway-arrival-info";
+pub const TOPIC_ARRIVAL_INFO: &str = "subway-arrival-info";
 
-const TARGET_LINES:           &[&str] = &["2호선"];
-const TARGET_STATIONS:        &[&str] = &["역삼", "강남"];
-const POSITION_INTERVAL_SECS: u64    = 30;
-const ARRIVAL_INTERVAL_SECS:  u64    = 30;
+const TARGET_LINES: &[&str] = &["2호선"];
+const TARGET_STATIONS: &[&str] = &["역삼", "강남"];
+const POSITION_INTERVAL_SECS: u64 = 30;
+const ARRIVAL_INTERVAL_SECS: u64 = 30;
 
 // 원본 api 응답
 
@@ -93,8 +93,8 @@ struct ArrivalInfoRaw {
 
 #[derive(Debug, Deserialize)]
 struct SeoulApiError {
-    pub status:  Option<i32>,
-    pub code:    Option<String>,
+    pub status: Option<i32>,
+    pub code: Option<String>,
     pub message: Option<String>,
 }
 
@@ -102,42 +102,41 @@ struct SeoulApiError {
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct TrainPositionResult {
-    pub subway_id:     String,
-    pub train_no:      String,
-    pub statn_nm:      String,
-    pub train_status:  u8,
-    pub updn_line:     u8,
-    pub bstatn_nm:     String,
-    pub is_express:    bool,
-    pub is_last:       bool,
+    pub subway_id: String,
+    pub train_no: String,
+    pub statn_nm: String,
+    pub train_status: u8,
+    pub updn_line: u8,
+    pub bstatn_nm: String,
+    pub is_express: bool,
+    pub is_last: bool,
     pub delay_seconds: i64,
-    pub recptn_dt:     String,
+    pub recptn_dt: String,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct ArrivalInfoResult {
-    pub subway_id:     String,
-    pub updn_line:     String,
+    pub subway_id: String,
+    pub updn_line: String,
     pub train_line_nm: String,
-    pub bstatn_nm:     String,
-    pub barvl_dt:      i64,
-    pub arvl_msg2:     String,
-    pub arvl_cd:       String,
-    pub is_express:    bool,
+    pub bstatn_nm: String,
+    pub barvl_dt: i64,
+    pub arvl_msg2: String,
+    pub arvl_cd: String,
+    pub is_express: bool,
     pub delay_seconds: i64,
-    pub recptn_dt:     String,
+    pub recptn_dt: String,
 }
 
 // Service
 
 #[derive(Clone)]
 pub struct SeoulService {
-    client:  Client,
+    client: Client,
     api_key: String,
 }
 
 impl SeoulService {
-
     pub fn new(api_key: String) -> Self {
         Self {
             client: Client::builder()
@@ -151,11 +150,13 @@ impl SeoulService {
     pub async fn get_train_position(&self, line: &str) -> Result<Vec<TrainPositionResult>, String> {
         let url = format!(
             "{}/{}/json/realtimePosition/0/100/{}",
-            BASE_URL, self.api_key,
+            BASE_URL,
+            self.api_key,
             urlencoding::encode(line)
         );
 
-        let resp = self.client
+        let resp = self
+            .client
             .get(&url)
             .send()
             .await
@@ -176,21 +177,23 @@ impl SeoulService {
         }
 
         let now = Local::now();
-        let results = resp.list.unwrap_or_default()
+        let results = resp
+            .list
+            .unwrap_or_default()
             .into_iter()
             .map(|t| {
                 let delay = calc_delay_seconds(&t.recptn_dt, &now);
                 TrainPositionResult {
-                    subway_id:     t.subway_id,
-                    train_no:      t.train_no,
-                    statn_nm:      t.statn_nm,
-                    train_status:  t.train_status.parse::<u8>().unwrap_or(3),
-                    updn_line:     t.updn_line.parse::<u8>().unwrap_or(0),
-                    bstatn_nm:     t.bstatn_nm.unwrap_or_default(),
-                    is_express:    t.direct_at.as_deref() == Some("1"),
-                    is_last:       t.lstcar_at.as_deref() == Some("1"),
+                    subway_id: t.subway_id,
+                    train_no: t.train_no,
+                    statn_nm: t.statn_nm,
+                    train_status: t.train_status.parse::<u8>().unwrap_or(3),
+                    updn_line: t.updn_line.parse::<u8>().unwrap_or(0),
+                    bstatn_nm: t.bstatn_nm.unwrap_or_default(),
+                    is_express: t.direct_at.as_deref() == Some("1"),
+                    is_last: t.lstcar_at.as_deref() == Some("1"),
                     delay_seconds: delay,
-                    recptn_dt:     t.recptn_dt,
+                    recptn_dt: t.recptn_dt,
                 }
             })
             .collect();
@@ -201,11 +204,13 @@ impl SeoulService {
     pub async fn get_arrival_info(&self, station: &str) -> Result<Vec<ArrivalInfoResult>, String> {
         let url = format!(
             "{}/{}/json/realtimeStationArrival/0/30/{}",
-            BASE_URL, self.api_key,
+            BASE_URL,
+            self.api_key,
             urlencoding::encode(station)
         );
 
-        let resp = self.client
+        let resp = self
+            .client
             .get(&url)
             .send()
             .await
@@ -226,25 +231,28 @@ impl SeoulService {
         }
 
         let now = Local::now();
-        let results = resp.list.unwrap_or_default()
+        let results = resp
+            .list
+            .unwrap_or_default()
             .into_iter()
             .map(|a| {
-                let delay    = calc_delay_seconds(&a.recptn_dt, &now);
+                let delay = calc_delay_seconds(&a.recptn_dt, &now);
                 let adjusted = a.barvl_dt.parse::<i64>().unwrap_or(0) - delay;
                 ArrivalInfoResult {
-                    subway_id:     a.subway_id,
-                    updn_line:     a.updn_line,
+                    subway_id: a.subway_id,
+                    updn_line: a.updn_line,
                     train_line_nm: a.train_line_nm,
-                    bstatn_nm:     a.bstatn_nm,
-                    barvl_dt:      adjusted.max(0),
-                    arvl_msg2:     a.arvl_msg2,
-                    arvl_cd:       a.arvl_cd,
-                    is_express:    a.btrain_sttus
+                    bstatn_nm: a.bstatn_nm,
+                    barvl_dt: adjusted.max(0),
+                    arvl_msg2: a.arvl_msg2,
+                    arvl_cd: a.arvl_cd,
+                    is_express: a
+                        .btrain_sttus
                         .as_deref()
                         .map(|s| s.contains("급행"))
                         .unwrap_or(false),
                     delay_seconds: delay,
-                    recptn_dt:     a.recptn_dt,
+                    recptn_dt: a.recptn_dt,
                 }
             })
             .collect();
@@ -256,15 +264,15 @@ impl SeoulService {
 // 카프카 프로듀서
 
 pub async fn run_subway_producer(
-    service:       SeoulService,
-    producer:      KafkaProducer,
+    service: SeoulService,
+    producer: KafkaProducer,
     is_navigating: Arc<AtomicUsize>,
-    nav_sessions:  Arc<Mutex<HashMap<String, Instant>>>,
+    nav_sessions: Arc<Mutex<HashMap<String, Instant>>>,
 ) {
     println!("[Seoul] 지하철 실시간 Kafka 프로듀서 시작");
 
     let mut location_interval = time::interval(Duration::from_secs(POSITION_INTERVAL_SECS));
-    let mut arrival_interval  = time::interval(Duration::from_secs(ARRIVAL_INTERVAL_SECS));
+    let mut arrival_interval = time::interval(Duration::from_secs(ARRIVAL_INTERVAL_SECS));
 
     loop {
         tokio::select! {
@@ -296,17 +304,20 @@ pub async fn run_subway_producer(
 async fn produce_train_location(service: &SeoulService, producer: &KafkaProducer) {
     for line in TARGET_LINES {
         match service.get_train_position(line).await {
-            Ok(data) => {
-                match serde_json::to_string(&data) {
-                    Ok(payload) => {
-                        match producer.send_to_topic(TOPIC_TRAIN_LOCATION, line, &payload).await {
-                            Ok(_)  => println!("[Seoul] 열차 위치 전송 완료: {} ({} 건)", line, data.len()),
-                            Err(e) => eprintln!("[Seoul] Kafka 전송 실패 ({}): {}", line, e),
+            Ok(data) => match serde_json::to_string(&data) {
+                Ok(payload) => {
+                    match producer
+                        .send_to_topic(TOPIC_TRAIN_LOCATION, line, &payload)
+                        .await
+                    {
+                        Ok(_) => {
+                            println!("[Seoul] 열차 위치 전송 완료: {} ({} 건)", line, data.len())
                         }
+                        Err(e) => eprintln!("[Seoul] Kafka 전송 실패 ({}): {}", line, e),
                     }
-                    Err(e) => eprintln!("[Seoul] 직렬화 실패 ({}): {}", line, e),
                 }
-            }
+                Err(e) => eprintln!("[Seoul] 직렬화 실패 ({}): {}", line, e),
+            },
             Err(e) => eprintln!("[Seoul] 열차 위치 조회 실패 ({}): {}", line, e),
         }
     }
@@ -315,17 +326,22 @@ async fn produce_train_location(service: &SeoulService, producer: &KafkaProducer
 async fn produce_arrival_info(service: &SeoulService, producer: &KafkaProducer) {
     for station in TARGET_STATIONS {
         match service.get_arrival_info(station).await {
-            Ok(data) => {
-                match serde_json::to_string(&data) {
-                    Ok(payload) => {
-                        match producer.send_to_topic(TOPIC_ARRIVAL_INFO, station, &payload).await {
-                            Ok(_)  => println!("[Seoul] 도착정보 전송 완료: {} ({} 건)", station, data.len()),
-                            Err(e) => eprintln!("[Seoul] Kafka 전송 실패 ({}): {}", station, e),
-                        }
+            Ok(data) => match serde_json::to_string(&data) {
+                Ok(payload) => {
+                    match producer
+                        .send_to_topic(TOPIC_ARRIVAL_INFO, station, &payload)
+                        .await
+                    {
+                        Ok(_) => println!(
+                            "[Seoul] 도착정보 전송 완료: {} ({} 건)",
+                            station,
+                            data.len()
+                        ),
+                        Err(e) => eprintln!("[Seoul] Kafka 전송 실패 ({}): {}", station, e),
                     }
-                    Err(e) => eprintln!("[Seoul] 직렬화 실패 ({}): {}", station, e),
                 }
-            }
+                Err(e) => eprintln!("[Seoul] 직렬화 실패 ({}): {}", station, e),
+            },
             Err(e) => eprintln!("[Seoul] 도착정보 조회 실패 ({}): {}", station, e),
         }
     }

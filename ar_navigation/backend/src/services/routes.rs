@@ -20,7 +20,6 @@ impl RoutesService {
         dest_lat: f64,
         dest_lng: f64,
     ) -> Result<serde_json::Value, reqwest::Error> {
-
         let url = "https://apis.openapi.sk.com/tmap/routes/pedestrian?version=1";
 
         let body = serde_json::json!({
@@ -32,7 +31,8 @@ impl RoutesService {
             "endName": "목적지"
         });
 
-        let response = self.client
+        let response = self
+            .client
             .post(url)
             .header("appKey", &self.api_key)
             .header("Content-Type", "application/json")
@@ -42,8 +42,8 @@ impl RoutesService {
 
         let text = response.text().await?;
 
-        let json: serde_json::Value = serde_json::from_str(&text)
-            .unwrap_or(serde_json::json!({"error": "파싱 실패"}));
+        let json: serde_json::Value =
+            serde_json::from_str(&text).unwrap_or(serde_json::json!({"error": "파싱 실패"}));
 
         Ok(json)
     }

@@ -1,11 +1,10 @@
-use actix_web::{web, HttpResponse};
-use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use crate::AppState;
 use crate::services::seoul::{
-    ArrivalInfoResult, TrainPositionResult,
-    TOPIC_ARRIVAL_INFO, TOPIC_TRAIN_LOCATION,
+    ArrivalInfoResult, TOPIC_ARRIVAL_INFO, TOPIC_TRAIN_LOCATION, TrainPositionResult,
 };
+use actix_web::{HttpResponse, web};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 // 쿼리 파라미터
 
@@ -22,9 +21,10 @@ pub struct StationQuery {
 #[derive(Deserialize, ToSchema)]
 pub struct BusArrivalQuery {
     pub station_id: String,
+    #[allow(dead_code)]
     pub route_id: Option<String>,
-    pub local_station_id: Option<String>,  
-    pub local_route_id: Option<String>,   
+    pub local_station_id: Option<String>,
+    pub local_route_id: Option<String>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -56,7 +56,7 @@ struct RealtimeResponse<T: Serialize> {
     data: T,
 }
 
-// 지하철 핸들러 
+// 지하철 핸들러
 
 /// 실시간 열차 위치 조회
 #[utoipa::path(
@@ -154,7 +154,7 @@ pub async fn get_arrival_info(
     }
 }
 
-//  버스 핸들러 
+//  버스 핸들러
 #[utoipa::path(
     get,
     path = "/realtime/bus/arrival",
@@ -182,12 +182,11 @@ pub async fn get_bus_arrival(
         }));
     }
 
-    let has_local = query.local_station_id.is_some()
-        && query.local_route_id.is_some();
+    let has_local = query.local_station_id.is_some() && query.local_route_id.is_some();
 
     if has_local {
         let local_station = query.local_station_id.as_deref().unwrap();
-        let local_route   = query.local_route_id.as_deref().unwrap();
+        let local_route = query.local_route_id.as_deref().unwrap();
 
         // ODSay + 경기버스 동시 호출
         let (odsay_result, gyeonggi_result) = tokio::join!(
@@ -229,7 +228,6 @@ pub async fn get_bus_arrival(
             "data": null,
             "message": "실시간 버스 도착 정보가 없습니다."
         }))
-
     } else {
         // local 파라미터 없으면 ODSay만 호출
         match state.odsay.get_bus_arrival(&query.station_id).await {
