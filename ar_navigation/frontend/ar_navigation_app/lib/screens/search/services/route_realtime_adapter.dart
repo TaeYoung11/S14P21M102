@@ -5,13 +5,49 @@ import '../models/route_ui_models.dart';
 class RouteRealtimeAdapter {
   /// 지하철 도착 API 응답을 화면용 문구(헤드라인/상세 목록)로 변환한다.
   static RealtimePanelData buildSubwayFromArrival(
-    List<Map<String, dynamic>> records,
-  ) {
+    List<Map<String, dynamic>> records, {
+    List<String>? targetStationNames,
+  }) {
     if (records.isEmpty) {
       return const RealtimePanelData.empty();
     }
 
-    final sorted = [...records]
+    // 방면 필터링: 가야할 역 목록이 주어지면 해당 방면(상/하행)만 남긴다.
+    var filteredRecords = records;
+    if (targetStationNames != null && targetStationNames.isNotEmpty) {
+      final normalizedTargets = targetStationNames
+          .map(normalizeStationName)
+          .where((e) => e.isNotEmpty)
+          .toSet();
+
+      if (normalizedTargets.isNotEmpty) {
+        // 상행(0) / 하행(1) 그룹별로 가야할 역이 포함된 방면이 있는지 확인
+        final upLineRecords = records.where((r) => _toInt(r['updnLine'] ?? r['updn_line']) == 0 || _toString(r['updnLine'] ?? r['updn_line']).contains('상행') || _toString(r['updnLine'] ?? r['updn_line']).contains('내선')).toList();
+        final downLineRecords = records.where((r) => _toInt(r['updnLine'] ?? r['updn_line']) == 1 || _toString(r['updnLine'] ?? r['updn_line']).contains('하행') || _toString(r['updnLine'] ?? r['updn_line']).contains('외선')).toList();
+
+        bool matchesTarget(Map<String, dynamic> r) {
+          final lineNm = normalizeStationName(_toString(r['train_line_nm'] ?? r['trainLineNm']));
+          final statnNm = normalizeStationName(_toString(r['bstatn_nm'] ?? r['bstatnNm']));
+          return normalizedTargets.any((target) => lineNm.contains(target) || statnNm.contains(target));
+        }
+
+        final upMatches = upLineRecords.any(matchesTarget);
+        final downMatches = downLineRecords.any(matchesTarget);
+
+        if (upMatches && !downMatches) {
+          filteredRecords = upLineRecords;
+        } else if (downMatches && !upMatches) {
+          filteredRecords = downLineRecords;
+        } else if (upMatches && downMatches) {
+          // 둘 다 매칭되는 경우(비정상 케이스나 루프 노선 등), 어느 쪽이 더 많이 매칭되는지 보거나 
+          // 일단은 전체를 보여주되, 상단 3개를 가릴 때 우선순위를 줄 수도 있으나 여기선 유지
+        } else {
+          // 아무것도 매칭되지 않으면 필터링하지 않음 (휴리스틱 실패)
+        }
+      }
+    }
+
+    final sorted = [...filteredRecords]
       ..sort((a, b) => _toInt(a['barvl_dt']).compareTo(_toInt(b['barvl_dt'])));
 
     final first = sorted.first;
@@ -367,6 +403,33 @@ class RouteRealtimeAdapter {
       normalized = normalized.substring(0, normalized.length - 1);
     }
     return normalized;
+  }
+
+  /// 특정 세그먼트와 현재 역 정보를 기반으로, 해당 세그먼트 내에서 가야 할 미래 역 목록을 추출한다.
+  static List<String> buildFutureStationNames(RouteSegmentDetail segment, String currentStation) {
+    final normalizedCurrent = normalizeStationName(currentStation);
+    final targets = <String>[];
+    
+    // 1) segment.stations 리스트에서 현재 역 이후 역들을 모두 포함
+    bool foundCurrent = false;
+    for (final station in segment.stations) {
+      final normalized = normalizeStationName(station.name);
+      if (foundCurrent) {
+        targets.add(station.name);
+      } else if (normalized == normalizedCurrent) {
+        foundCurrent = true;
+      }
+    }
+
+    // 2) endName이 현재 역이 아니면 가야 할 곳으로 추가
+    if (segment.endName != null) {
+      final normalizedEnd = normalizeStationName(segment.endName);
+      if (normalizedEnd != normalizedCurrent && !targets.contains(segment.endName)) {
+        targets.add(segment.endName!);
+      }
+    }
+
+    return targets;
   }
 
   static String canonicalRouteKey(dynamic value) {

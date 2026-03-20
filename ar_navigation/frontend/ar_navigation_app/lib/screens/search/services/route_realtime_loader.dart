@@ -28,11 +28,15 @@ class RouteRealtimeLoader {
       return const RealtimePanelData.empty();
     }
 
+    // 경로 상세(segment) 정보를 기반으로 사용자 이동 방향의 역 목록을 추출한다.
     for (final station in stationCandidates) {
       try {
         final arrivals = await _api.searchSubwayArrival(station: station);
         if (arrivals.isNotEmpty) {
-          return RouteRealtimeAdapter.buildSubwayFromArrival(arrivals);
+          return RouteRealtimeAdapter.buildSubwayFromArrival(
+            arrivals,
+            targetStationNames: RouteRealtimeAdapter.buildFutureStationNames(segment, station),
+          );
         }
       } catch (_) {}
     }

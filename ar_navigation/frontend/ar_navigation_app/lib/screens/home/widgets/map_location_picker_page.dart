@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:geocoding/geocoding.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 import '../map/kakao_map_html.dart';
@@ -43,12 +44,15 @@ class _MapLocationPickerPageState extends State<MapLocationPickerPage> {
   double _currentLng = 0;
   bool _isResolving = false;
   Timer? _geocodingTimer;
-  
+  StreamSubscription<Position>? _positionSubscription;
+  Position? _userPosition;
+
   late final String _kakaoApiKey;
 
   @override
   void dispose() {
     _geocodingTimer?.cancel();
+    _positionSubscription?.cancel();
     super.dispose();
   }
 
@@ -56,10 +60,84 @@ class _MapLocationPickerPageState extends State<MapLocationPickerPage> {
   void initState() {
     super.initState();
     _kakaoApiKey = dotenv.env['KAKAO_JS_KEY'] ?? '';
+    
     _currentLat = widget.initialLat ?? 37.5665;
     _currentLng = widget.initialLng ?? 126.9780;
     
-    _initializeWebMap();
+    _startLocationTracking();
+    
+    if (widget.initialLat == null) {
+      _initInitialLocation();
+    } else {
+      _initializeWebMap();
+    }
+  }
+
+  Future<void> _initInitialLocation() async {
+    try {
+      // 1. 마지막으로 알려진 위치를 먼저 확인해 즉시 지도 로드 시도
+      final lastPos = await Geolocator.getLastKnownPosition();
+      if (lastPos != null) {
+        _currentLat = lastPos.latitude;
+        _currentLng = lastPos.longitude;
+        _userPosition = lastPos;
+      } else {
+        // 2. 안되면 현재 위치를 직접 가져옴
+        final currentPos = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(accuracy: LocationAccuracy.low),
+        );
+        _currentLat = currentPos.latitude;
+        _currentLng = currentPos.longitude;
+        _userPosition = currentPos;
+      }
+    } catch (_) {
+      // Fail safely to defaults (Seoul)
+    } finally {
+      if (mounted) {
+        _initializeWebMap();
+      }
+    }
+  }
+
+  void _startLocationTracking() {
+    _positionSubscription = Geolocator.getPositionStream(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: 2,
+      ),
+    ).listen((Position position) {
+      if (!mounted) return;
+      
+      setState(() {
+        _userPosition = position;
+      });
+
+      // WebView에 내 위치 마커 업데이트 지시 (파란 점)
+      _webViewController?.runJavaScript(
+        'if (window.__updateMyLocation) { window.__updateMyLocation(${position.latitude}, ${position.longitude}); }'
+      );
+    });
+  }
+
+  Future<void> _jumpToCurrentLocation() async {
+    try {
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+      );
+      if (!mounted) return;
+      
+      setState(() {
+        _userPosition = position;
+        _currentLat = position.latitude;
+        _currentLng = position.longitude;
+      });
+
+      if (_webViewController != null && _isMapReady) {
+        _webViewController!.runJavaScript(
+          'if (window.__moveTo) { window.__moveTo(${position.latitude}, ${position.longitude}, 4); }'
+        );
+      }
+    } catch (_) {}
   }
 
   Future<void> _initializeWebMap() async {
@@ -106,9 +184,16 @@ class _MapLocationPickerPageState extends State<MapLocationPickerPage> {
         kakaoApiKey: _kakaoApiKey,
         lat: _currentLat,
         lng: _currentLng,
+        showInitialUserMarker: false,
       ),
       baseUrl: baseUrl,
     );
+
+    if (_userPosition != null && mounted) {
+       await controller.runJavaScript(
+         'if (window.__updateMyLocation) { window.__updateMyLocation(${_userPosition!.latitude}, ${_userPosition!.longitude}); }'
+       );
+    }
 
     if (!mounted) return;
     setState(() {
@@ -233,70 +318,88 @@ class _MapLocationPickerPageState extends State<MapLocationPickerPage> {
             left: 16,
             right: 16,
             bottom: 30,
-            child: Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.12),
-                    blurRadius: 15,
-                    offset: const Offset(0, 5),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                // 내 위치 버튼
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: FloatingActionButton.small(
+                    onPressed: _jumpToCurrentLocation,
+                    backgroundColor: Colors.white,
+                    foregroundColor: Colors.blueAccent,
+                    elevation: 4,
+                    child: const Icon(Icons.my_location_rounded),
                   ),
-                ],
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.place_rounded, color: Colors.blueAccent, size: 20),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _address,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                ),
+                
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.12),
+                        blurRadius: 15,
+                        offset: const Offset(0, 5),
                       ),
-                      if (_isResolving)
-                        const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
                     ],
                   ),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 50,
-                    child: FilledButton(
-                      onPressed: !_isMapReady ? null : () {
-                        Navigator.pop(
-                          context,
-                          MapLocationPickerResult(
-                            address: _address,
-                            latitude: _currentLat,
-                            longitude: _currentLng,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.place_rounded, color: Colors.blueAccent, size: 20),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _address,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
-                        );
-                      },
-                      style: FilledButton.styleFrom(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          if (_isResolving)
+                            const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 50,
+                        child: FilledButton(
+                          onPressed: !_isMapReady ? null : () {
+                            Navigator.pop(
+                              context,
+                              MapLocationPickerResult(
+                                address: _address,
+                                latitude: _currentLat,
+                                longitude: _currentLng,
+                              ),
+                            );
+                          },
+                          style: FilledButton.styleFrom(
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          child: const Text('이 위치를 선택', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                         ),
                       ),
-                      child: const Text('이 위치를 선택', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                    ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ],

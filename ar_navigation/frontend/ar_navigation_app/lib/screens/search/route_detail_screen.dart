@@ -746,7 +746,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
           }
 
           if (arrivals.isNotEmpty) {
-            data = RouteRealtimeAdapter.buildSubwayFromArrival(arrivals);
+            data = RouteRealtimeAdapter.buildSubwayFromArrival(
+              arrivals,
+              targetStationNames: RouteRealtimeAdapter.buildFutureStationNames(segment, selectedStation),
+            );
           } else {
             final lineCandidates = RouteRealtimeAdapter.buildSubwayLineCandidates(
               segment.laneName,

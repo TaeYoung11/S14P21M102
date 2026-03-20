@@ -654,7 +654,10 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
         for (final station in stationCandidates) {
           final fetched = await _routeApiService.searchSubwayArrival(station: station);
           if (fetched.isNotEmpty) {
-            return RouteRealtimeAdapter.buildSubwayFromArrival(fetched);
+            return RouteRealtimeAdapter.buildSubwayFromArrival(
+              fetched,
+              targetStationNames: RouteRealtimeAdapter.buildFutureStationNames(segment, station),
+            );
           }
         }
       } else if (segment.trafficType == 2) {
