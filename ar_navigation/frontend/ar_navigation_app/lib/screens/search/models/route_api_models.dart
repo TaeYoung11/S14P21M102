@@ -81,8 +81,8 @@ class RouteSegmentSummary {
     this.startY,
     this.endX,
     this.endY,
-    this.startExitName,
-    this.endExitName,
+    this.startExitNo,
+    this.endExitNo,
   });
 
   final int trafficType;
@@ -95,8 +95,8 @@ class RouteSegmentSummary {
   final double? startY;
   final double? endX;
   final double? endY;
-  final String? startExitName;
-  final String? endExitName;
+  final String? startExitNo;
+  final String? endExitNo;
 
   factory RouteSegmentSummary.fromJson(Map<String, dynamic> json) {
     return RouteSegmentSummary(
@@ -110,8 +110,8 @@ class RouteSegmentSummary {
       startY: _tryReadDouble(json['start_y']),
       endX: _tryReadDouble(json['end_x']),
       endY: _tryReadDouble(json['end_y']),
-      startExitName: _readString(json['start_exit_name']),
-      endExitName: _readString(json['end_exit_name']),
+      startExitNo: _readString(json['start_exit_no'] ?? json['startExitNo'] ?? json['start_exit_name']),
+      endExitNo: _readString(json['end_exit_no'] ?? json['endExitNo'] ?? json['end_exit_name']),
     );
   }
 }
@@ -323,8 +323,8 @@ class RouteSegmentDetail {
     this.startY,
     this.endX,
     this.endY,
-    this.startExitName,
-    this.endExitName,
+    this.startExitNo,
+    this.endExitNo,
     this.startExitX,
     this.startExitY,
     this.endExitX,
@@ -348,8 +348,8 @@ class RouteSegmentDetail {
   final double? startY;
   final double? endX;
   final double? endY;
-  final String? startExitName;
-  final String? endExitName;
+  final String? startExitNo;
+  final String? endExitNo;
   final List<RouteStation> stations;
   final double? startExitX;
   final double? startExitY;
@@ -409,8 +409,8 @@ class RouteSegmentDetail {
       startY: _tryReadDouble(json['start_y']),
       endX: _tryReadDouble(json['end_x']),
       endY: _tryReadDouble(json['end_y']),
-      startExitName: _readString(json['start_exit_name']),
-      endExitName: _readString(json['end_exit_name']),
+      startExitNo: _readString(json['start_exit_no'] ?? json['startExitNo'] ?? json['start_exit_name']),
+      endExitNo: _readString(json['end_exit_no'] ?? json['endExitNo'] ?? json['end_exit_name']),
       stations: stationsRaw is List
           ? stationsRaw
                 .whereType<Map>()

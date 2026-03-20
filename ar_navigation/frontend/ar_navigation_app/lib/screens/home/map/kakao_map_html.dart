@@ -34,6 +34,7 @@ String buildKakaoMapHtml({
       let routePolylines = [];
       let routeArrows = [];
       let transitMarkers = [];
+      let busMarkers = [];
       window.__lastSegments = []; // Store for zoom-based refresh
       let showMarkerLabels = false;
       let lastHeading = 0;
@@ -521,9 +522,56 @@ String buildKakaoMapHtml({
             });
           }
           transitMarkers = [];
+
+          if (Array.isArray(busMarkers)) {
+            busMarkers.forEach(function(mk) {
+              if (mk && typeof mk.setMap === 'function') {
+                mk.setMap(null);
+              }
+            });
+          }
+          busMarkers = [];
         } catch (_) {
         }
       }
+
+      window.__drawBusLocations = function(rawBuses) {
+        try {
+          if (!map || !window.kakao || !kakao.maps) return;
+          
+          let buses = rawBuses;
+          if (typeof rawBuses === 'string') buses = JSON.parse(rawBuses);
+          if (!Array.isArray(buses)) return;
+
+          // Clear old bus markers
+          if (Array.isArray(busMarkers)) {
+            busMarkers.forEach(function(mk) {
+              if (mk && typeof mk.setMap === 'function') mk.setMap(null);
+            });
+          }
+          busMarkers = [];
+
+          buses.forEach(function(bus) {
+            const lat = Number(bus.y || bus.lat);
+            const lng = Number(bus.x || bus.lng);
+            if (!lat || !lng) return;
+
+            const pos = new kakao.maps.LatLng(lat, lng);
+            const plate = bus.plainNo || bus.plateNo || '';
+            const content = '<div class="bus-marker" style="background:#FFFFFF; border:2.2px solid #E53935; border-radius:12px; padding:2px 7px; font-size:10px; font-weight:bold; color:#E53935; box-shadow:0 2.5px 6px rgba(0,0,0,0.22); white-space:nowrap; z-index:20;">🚌 ' + plate + '</div>';
+
+            const marker = new kakao.maps.CustomOverlay({
+              position: pos,
+              content: content,
+              xAnchor: 0.5,
+              yAnchor: 1.1,
+              zIndex: 20
+            });
+            marker.setMap(map);
+            busMarkers.push(marker);
+          });
+        } catch(e) {}
+      };
 
       window.__drawRoute = function(rawPoints) {
         try {

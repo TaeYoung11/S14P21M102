@@ -61,6 +61,7 @@ class _RidingScreenState extends State<RidingScreen> {
     TransportType.walk => const ["안전을 위해 횡단보도에서 주위를 살펴 주세요."],
   };
 
+
   String get _label => switch (widget.transportType) {
     TransportType.bus => "버스 이동",
     TransportType.subway => "지하철 이동",
@@ -213,8 +214,30 @@ class _RidingScreenState extends State<RidingScreen> {
                   fontWeight: FontWeight.normal,
                 ),
               ),
-            if (realtime.extraInfo != null && realtime.extraInfo!.isNotEmpty)
-              TextSpan(text: ' · ${realtime.extraInfo}'),
+            if (realtime.extraInfo != null && realtime.extraInfo!.isNotEmpty) ...() {
+              final info = realtime.extraInfo!;
+              if (info.contains('(') && info.contains(')')) {
+                final parts = info.split('(');
+                final plate = parts[0];
+                final congestion = parts[1].replaceAll(')', '');
+                
+                final isLow = congestion.contains('여유');
+                final isMid = congestion.contains('보통');
+                final isHigh = congestion.contains('혼잡');
+                final tColor = isLow 
+                    ? const Color(0xFF1E8E3E) 
+                    : (isMid ? const Color(0xFF1A73E8) : (isHigh ? const Color(0xFFD93025) : const Color(0xFF6B7280)));
+                
+                return [
+                  TextSpan(text: ' · $plate'),
+                  TextSpan(
+                    text: ' ($congestion)', 
+                    style: TextStyle(color: tColor, fontWeight: FontWeight.bold),
+                  ),
+                ];
+              }
+              return [TextSpan(text: ' · $info')];
+            }(),
           ],
         ),
       );

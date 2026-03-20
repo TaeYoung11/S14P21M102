@@ -317,6 +317,18 @@ class RouteApiService {
     return _extractList(decoded['data']);
   }
 
+  /// 버스 ID로 버스 노선의 실시간 위치 정보를 조회한다. (노선 전체 버스 위치)
+  Future<List<Map<String, dynamic>>> searchBusLocation({
+    required String busId,
+  }) async {
+    final decoded = await _requestRealtimeJson(
+      endpointPath: '/realtime/bus/location',
+      queryParameters: {'bus_id': busId.trim()},
+    );
+    // ODSay realtimeRoute API 응답은 data["result"]["realtimeRouteList"]에 있음
+    return _extractRecordList(decoded['data']);
+  }
+
   /// 정류장 ID로 실시간 버스 도착정보를 조회한다.
   Future<List<Map<String, dynamic>>> searchBusArrival({
     required String stationId,
@@ -411,6 +423,7 @@ class RouteApiService {
         debugPrint(
           '[BUS-RT][API] response $requestKey records=${records.length}',
         );
+        debugPrint('[BUS-RT][API] Data: ${jsonEncode(records)}');
       }
     }
   }

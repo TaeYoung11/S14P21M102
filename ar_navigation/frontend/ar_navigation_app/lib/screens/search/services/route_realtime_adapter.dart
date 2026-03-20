@@ -258,13 +258,16 @@ class RouteRealtimeAdapter {
       message = '곧 도착';
     }
 
-    final details = snapshots.take(3).map((item) {
+    final details = snapshots.take(8).map((item) {
       final route = item.routeNo.isNotEmpty ? item.routeNo : (lane.isEmpty ? '버스' : lane);
       final status = (item.isArrivingSoon || (item.remainMinutes <= 0 && item.stationsLeft <= 0))
           ? '곧 도착'
           : _formatRealtimeStatus(item.stationsLeft, item.remainMinutes);
       final congestion = item.congestion ?? '';
-      return '$route@@$status@@$congestion';
+      
+      // 버스 번호 뒤에 차량 번호(plateNo)를 함께 표시 (디버그/운영 편의)
+      final plate = (item.plateNo != null && item.plateNo!.isNotEmpty) ? ' (${item.plateNo})' : '';
+      return '$route$plate@@$status@@$congestion';
     }).toList();
 
     return RealtimePanelData(
@@ -274,7 +277,7 @@ class RouteRealtimeAdapter {
       minutes: (first.isArrivingSoon || (first.remainMinutes <= 0 && first.stationsLeft <= 0)) ? null : first.remainMinutes,
       stops: (first.isArrivingSoon || (first.remainMinutes <= 0 && first.stationsLeft <= 0)) ? null : first.stationsLeft,
       message: message,
-      extraInfo: first.congestion,
+      extraInfo: [first.congestion, first.plateNo].where((e) => e != null && e.isNotEmpty).join(' · '),
     );
   }
 
@@ -391,19 +394,16 @@ class RouteRealtimeAdapter {
   }
 
   static String? _parseCongestion(Map<String, dynamic> source) {
-    final code = _firstInt(source, const [
-      'congestion',
-      'crowded',
-      'crowded1',
-      'crowded2',
-      'reride_Num1',
-      'rerideNum1',
-      'rerideNum',
-    ]);
-    if (code == 3 || code == 1) return '여유';
-    if (code == 4 || code == 2 || code == 0) return '보통';
-    if (code == 5 || code == 6) return '혼잡';
-    return null;
+    final value = source['congestion'] ??
+        source['crowded'] ??
+        source['crowded1'] ??
+        source['crowded2'] ??
+        source['reride_Num1'] ??
+        source['rerideNum1'] ??
+        source['rerideNum'];
+
+    if (value == null) return null;
+    return _parseCongestionFromValue(value, source: source);
   }
 
   static bool _isLikelyGyeonggiRecord(Map<String, dynamic> source) {
@@ -478,8 +478,10 @@ class RouteRealtimeAdapter {
             routeNo: routeNo.isNotEmpty ? routeNo : (fallbackLaneName?.trim() ?? ''),
             remainMinutes: minutes,
             stationsLeft: stations,
-            congestion: _parseCongestionFromValue(congestion),
+            congestion: _parseCongestionFromValue(congestion, source: raw),
             isArrivingSoon: isArrivingSoon,
+            plateNo: _toString(raw['plate_no$idx'] ?? raw['plateNo$idx']),
+            vehId: _toString(raw['veh_id$idx'] ?? raw['vehId$idx']),
           ));
         }
       }
@@ -502,6 +504,8 @@ class RouteRealtimeAdapter {
             remainMinutes: minutes,
             stationsLeft: stations,
             congestion: _parseCongestion(raw),
+            plateNo: _toString(raw['plainNo'] ?? raw['plateNo']),
+            vehId: _toString(raw['vehId'] ?? raw['veh_id']),
           ),
         );
       }
@@ -544,8 +548,10 @@ class RouteRealtimeAdapter {
       remainMinutes: _secondsToMinutesCeil(arrivalSeconds),
       stationsLeft: leftStation,
       congestion: congestionText,
+      plateNo: _toString(map['plainNo'] ?? map['plateNo']),
+      vehId: _toString(map['vehId'] ?? map['veh_id']),
     );
-  }
+}
 
   // location_no 등 0이 의미있는 값일 수 있는 필드를 읽는다.
   static int _firstNonNegativeInt(Map<String, dynamic> source, List<String> keys) {
@@ -561,12 +567,33 @@ class RouteRealtimeAdapter {
     return -1; // 데이터 자체가 없음
   }
 
-  static String? _parseCongestionFromValue(dynamic congestion) {
+  static String? _parseCongestionFromValue(dynamic congestion, {Map<String, dynamic>? source}) {
     if (congestion == null) return null;
     final code = _toInt(congestion);
-    if (code == 3 || code == 1) return '여유';
-    if (code == 4 || code == 2 || code == 0) return '보통';
-    if (code == 5 || code == 6) return '혼잡';
+    if (code == 0) return null;
+
+    // 소스 판별 (서울 vs ODSay/경기)
+    // 서울: congestion 3(여유), 4(보통), 5(혼잡)
+    // 경기/ODSay: congestion 1(여유), 2(보통), 3(혼잡)
+    
+    final isSeoul = source != null && (
+      source.containsKey('rerideNum') || 
+      source.containsKey('reride_Num1') || 
+      source.containsKey('arvlMsg1') ||
+      source.containsKey('arrival1')
+    );
+
+    if (isSeoul) {
+      if (code == 3) return '여유';
+      if (code == 4) return '보통';
+      if (code >= 5) return '혼잡';
+    } else {
+      // 전국/ODSay 표준
+      if (code == 1) return '여유';
+      if (code == 2) return '보통';
+      if (code >= 3) return '혼잡';
+    }
+
     return null;
   }
 
@@ -740,14 +767,17 @@ class _BusArrivalSnapshot {
     required this.stationsLeft,
     this.congestion,
     this.isArrivingSoon = false,
+    this.plateNo,
+    this.vehId,
   });
 
   final String routeNo;
   final int remainMinutes;
   final int stationsLeft;
   final String? congestion;
-  /// 실제 시간 데이터가 존재하지만 0으로 돌아온 경우 (곧 도착 상태)
   final bool isArrivingSoon;
+  final String? plateNo;
+  final String? vehId;
 }
 
 class _SubwayLocationSnapshot {

@@ -529,9 +529,41 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
       }
       if (futures.isNotEmpty) {
         await Future.wait(futures);
+        _syncBusLocationsToMap(detail);
       }
     } finally {
       _isRealtimeRefreshing = false;
+    }
+  }
+
+  Future<void> _syncBusLocationsToMap(RouteDetailResponse detail) async {
+    if (!_isRouteMapReady || _routeMapController == null) return;
+
+    final busSegments =
+        detail.segments.where((s) => s.trafficType == 2 && s.busId != null).toList();
+    if (busSegments.isEmpty) return;
+
+    final allLocations = <Map<String, dynamic>>[];
+    for (final segment in busSegments) {
+      if (segment.busId == null) continue;
+      try {
+        final locations =
+            await _routeApiService.searchBusLocation(busId: segment.busId.toString());
+        allLocations.addAll(locations);
+      } catch (e) {
+        debugPrint('[RouteDetail] 버스 위치 조회 실패: $e');
+      }
+    }
+
+    if (mounted) {
+      if (allLocations.isNotEmpty) {
+        final encoded = jsonEncode(allLocations);
+        await _routeMapController!
+            .runJavaScript('window.__drawBusLocations($encoded);');
+      } else {
+        // 데이터가 없으면 기존 버스 마커 제거를 위해 빈 리스트 전달
+        await _routeMapController!.runJavaScript('window.__drawBusLocations([]);');
+      }
     }
   }
 
@@ -621,25 +653,15 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
       );
 
       if (kDebugMode) {
-        final sample = arrivals.isNotEmpty
-            ? arrivals.first
-            : const <String, dynamic>{};
-        final routeNames = arrivals
-            .take(8)
-          .map(
-            (e) =>
-              (e['routeNm'] ??
-                  e['routeName'] ??
-                  e['route_name'] ??
-                  e['routeNo'] ??
-                  '')
-                .toString(),
-          )
-            .where((e) => e.isNotEmpty)
-            .join('|');
+        final arrivalIds = panel.details.map((d) {
+          final parts = d.split('@@');
+          return parts.isNotEmpty ? parts.first : '-';
+        }).join('|');
+        
         debugPrint(
-          '[BUS-RT] lane=${segment.laneName} stationId=$stationId count=${arrivals.length} matched=${panel.headline.isNotEmpty} routes=$routeNames sampleKeys=${sample.keys.take(10).join(',')}',
+          '[BUS-RT] lane=${segment.laneName} stationId=$stationId count=${arrivals.length} matched=${panel.headline.isNotEmpty} details=$arrivalIds',
         );
+        debugPrint('[BUS-RT] Raw Arrival Data: ${jsonEncode(arrivals)}');
       }
 
       if (panel.headline.isNotEmpty || panel.message != null) {
@@ -1085,35 +1107,27 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
             if (segment.trafficType == 3) {
               if (index == 0 && _routeDetail!.segments.length > 1) {
                 final next = _routeDetail!.segments[index + 1];
-                if (next.trafficType == 1 && (next.startExitName ?? '').isNotEmpty) {
-                  displayExitName = next.startExitName;
+                if (next.trafficType == 1 && (next.startExitNo ?? '').isNotEmpty) {
+                  displayExitName = next.startExitNo;
                 }
               } else if (index > 0) {
                 final prev = _routeDetail!.segments[index - 1];
-                if (prev.trafficType == 1 && (prev.endExitName ?? '').isNotEmpty) {
-                  displayExitName = prev.endExitName;
+                if (prev.trafficType == 1 && (prev.endExitNo ?? '').isNotEmpty) {
+                  displayExitName = prev.endExitNo;
                 }
               }
               // 본인 세그먼트에 출구 정보가 있는 경우 최종 우선
-              if ((segment.startExitName ?? '').isNotEmpty) {
-                displayExitName = segment.startExitName;
+              if ((segment.startExitNo ?? '').isNotEmpty) {
+                displayExitName = segment.startExitNo;
               }
             } else {
-              displayExitName = segment.startExitName;
+              displayExitName = segment.startExitNo;
             }
 
-            // [추가] 백엔드에서 출구 정보가 오지 않는 경우를 대비한 힌트 생성
-            // 버스(2)는 출구 개념이 없으므로 제외
-            if (displayExitName == null && (segment.trafficType == 1 || segment.trafficType == 3)) {
-              final seedText = segment.startName ?? (segment.trafficType == 1 ? '지하철' : '도보');
-              final seed = seedText.runes.fold<int>(1, (sum, code) => sum * 31 + code);
-              displayExitName = '${(seed % 8) + 1}'; 
-            }
 
             if (kDebugMode) {
-              // 좌표 데이터 유무도 확인하기 위해 로그 강화
               debugPrint('[EXIT-LOG] Segment $index: type=${segment.trafficType}, name=${segment.startName}, ' 
-                  'rawStartExit=${segment.startExitName}, rawCoord=(${segment.startX}, ${segment.startY}), resolvedDisplayExit=$displayExitName');
+                  'rawStartExit=${segment.startExitNo}, rawCoord=(${segment.startX}, ${segment.startY}), resolvedDisplayExit=$displayExitName');
             }
 
             return _TimelineSegment(
@@ -1133,8 +1147,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
               startY: segment.startY,
               endX: segment.endX,
               endY: segment.endY,
-              startExitName: segment.startExitName,
-              endExitName: segment.endExitName,
+              startExitNo: segment.startExitNo,
+              endExitNo: segment.endExitNo,
               isTransfer: isTransfer,
               displayExitName: displayExitName,
             );
@@ -1154,8 +1168,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
                   startY: segment.startY,
                   endX: segment.endX,
                   endY: segment.endY,
-                  startExitName: segment.startExitName,
-                  endExitName: segment.endExitName,
+                  startExitNo: segment.startExitNo,
+                  endExitNo: segment.endExitNo,
                 );
               }
             )
@@ -1304,7 +1318,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
                       isAlighting: false,
                       x: segment.startX,
                       y: segment.startY,
-                      exitName: segment.startExitName,
+                      exitName: segment.startExitNo,
                       infoText: segment.trafficType == 1 ? '빠른 하차 ${_quickExitHint(segment.endName)}' : null,
                     ),
                     const SizedBox(height: 12),
@@ -1346,7 +1360,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
                       isAlighting: true,
                       x: segment.endX,
                       y: segment.endY,
-                      exitName: segment.endExitName,
+                      exitName: segment.endExitNo,
                       infoText: segment.trafficType == 1 ? '내리는 문 ${_doorSideHint(segment.endName)}' : null,
                     ),
                   ],
@@ -1812,21 +1826,34 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
                       ),
                     ),
                     // 혼잡도 배지
-                    if (congestion.isNotEmpty)
-                      Container(
+                    if (congestion.isNotEmpty) () {
+                      final isLow = congestion.contains('여유');
+                      final isMid = congestion.contains('보통');
+                      final isHigh = congestion.contains('혼잡');
+
+                      final bgColor = isLow
+                          ? const Color(0xFFE6F4EA)
+                          : (isMid ? const Color(0xFFE8F0FE) : (isHigh ? const Color(0xFFFCE8E6) : const Color(0xFFF0F2F5)));
+                      final textColor = isLow
+                          ? const Color(0xFF1E8E3E)
+                          : (isMid ? const Color(0xFF1A73E8) : (isHigh ? const Color(0xFFD93025) : const Color(0xFF6B7280)));
+
+                      return Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFF0F2F5),
+                          color: bgColor,
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
                           congestion,
                           style: TextStyle(
                             fontSize: 11,
-                            color: Colors.grey.shade600,
+                            fontWeight: FontWeight.bold,
+                            color: textColor,
                           ),
                         ),
-                      ),
+                      );
+                    }(),
                   ],
                 ),
               );
@@ -2166,8 +2193,8 @@ class _TimelineSegment {
     this.startY,
     this.endX,
     this.endY,
-    this.startExitName,
-    this.endExitName,
+    this.startExitNo,
+    this.endExitNo,
     this.isTransfer = false,
     this.displayExitName,
   });
@@ -2188,8 +2215,8 @@ class _TimelineSegment {
   final double? startY;
   final double? endX;
   final double? endY;
-  final String? startExitName;
-  final String? endExitName;
+  final String? startExitNo;
+  final String? endExitNo;
   final bool isTransfer;
   final String? displayExitName;
 }
