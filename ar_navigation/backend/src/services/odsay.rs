@@ -188,34 +188,26 @@ impl OdsayService {
             .iter()
             .map(|sp| {
                 let traffic_type = sp["trafficType"].as_i64().unwrap_or(3);
+
                 let lane_name = match traffic_type {
                     1 => sp["lane"][0]["name"].as_str().map(|s| s.to_string()),
                     2 => sp["lane"][0]["busNo"].as_str().map(|s| s.to_string()),
                     _ => None,
                 };
 
-                let bus_id = if traffic_type == 2 {
-                    sp["lane"][0]["busID"].as_i64()
-                } else {
-                    None
-                };
+                let bus_id = (traffic_type == 2)
+                    .then(|| sp["lane"][0]["busID"].as_i64())
+                    .flatten();
 
-                let bus_local_id = if traffic_type == 2 {
-                    sp["lane"][0]["busLocalBlID"]
-                        .as_str()
-                        .map(|s| s.to_string())
-                } else {
-                    None
-                };
+                let bus_local_id = (traffic_type == 2)
+                    .then(|| sp["lane"][0]["busLocalBlID"].as_str().map(|s| s.to_string()))
+                    .flatten();
 
-                // 버스 정류장 번호표 ID: passStopList 첫 정류장의 localStationID가 실제 번호표 ID
-                // startLocalStationID는 ODSay 내부 ID (너무 길 수 있음)
                 let local_station_id = sp["passStopList"]["stations"]
                     .as_array()
                     .and_then(|arr| arr.first())
                     .and_then(|st| st["localStationID"].as_str())
                     .map(|s| s.to_string())
-                    // 폴백: startLocalStationID
                     .or_else(|| sp["startLocalStationID"].as_str().map(|s| s.to_string()));
 
                 let ars_id = sp["passStopList"]["stations"]
@@ -224,66 +216,9 @@ impl OdsayService {
                     .and_then(|st| st["arsID"].as_str())
                     .map(|s| s.to_string());
 
-                let start_exit_no = if traffic_type == 1 {
-                    sp["startExitNo"].as_str().map(|s| s.to_string())
-                } else {
-                    None
-                };
-
-                let end_exit_no = if traffic_type == 1 {
-                    sp["endExitNo"].as_str().map(|s| s.to_string())
-                } else {
-                    None
-                };
-
-                let map_object = if traffic_type == 1 || traffic_type == 2 {
-                    // 1. ODSay 세그먼트 레벨 mapObject/mapObj 확인
-                    let segment_obj = sp["mapObject"].as_str().or_else(|| sp["mapObj"].as_str());
-
-                    if let Some(obj) = segment_obj {
-                        Some(obj.to_string())
-                    } else if let Some(global) = global_map_obj {
-                        // 2. 전체 경로 레벨 mapObj (폴백)
-                        Some(global.to_string())
-                    } else {
-                        // 3. 직접 합성 (User Spec: BaseX:BaseY@ID:Class:StartIdx:EndIdx)
-                        // Class: 1(Bus), 2(Subway)
-                        let class = if traffic_type == 1 { 2 } else { 1 };
-                        let id = if traffic_type == 1 {
-                            sp["lane"][0]["subwayCode"].as_i64()
-                        } else {
-                            sp["lane"][0]["busID"].as_i64()
-                        }
-                        .unwrap_or(0);
-                        let s_idx = sp["startID"].as_i64().unwrap_or(-1);
-                        let e_idx = sp["endID"].as_i64().unwrap_or(-1);
-                        Some(format!("0:0@{}:{}:{}:{}", id, class, s_idx, e_idx))
-                    }
-                } else {
-                    None
-                };
-
-                // 경유 정류장/역 파싱 (AR waypoint)
-                let stations = sp["passStopList"]["stations"]
-                    .as_array()
-                    .unwrap_or(&vec![])
-                    .iter()
-                    .map(|st| StationPoint {
-                        index: st["index"].as_i64().unwrap_or(0),
-                        name: st["stationName"].as_str().unwrap_or("").to_string(),
-                        x: st["x"]
-                            .as_f64()
-                            .or_else(|| st["x"].as_str().and_then(|s| s.parse().ok()))
-                            .unwrap_or(0.0),
-                        y: st["y"]
-                            .as_f64()
-                            .or_else(|| st["y"].as_str().and_then(|s| s.parse().ok()))
-                            .unwrap_or(0.0),
-                        station_id: st["stationID"].as_i64(),
-                        local_station_id: st["localStationID"].as_str().map(|s| s.to_string()),
-                        ars_id: st["arsID"].as_str().map(|s| s.to_string()),
-                    })
-                    .collect();
+                let (start_exit_no, end_exit_no) = parse_exit_no(sp, traffic_type);
+                let map_object = build_map_object(sp, traffic_type, global_map_obj);
+                let stations = parse_stations(sp);
 
                 SegmentDetail {
                     traffic_type,
@@ -305,7 +240,6 @@ impl OdsayService {
                         .or_else(|| sp["endY"].as_str().and_then(|s| s.parse().ok())),
                     lane_name,
                     stations,
-                    // 지하철 출구 좌표 (AR 진입/탈출 지점)
                     start_exit_x: sp["startExitX"]
                         .as_f64()
                         .or_else(|| sp["startExitX"].as_str().and_then(|s| s.parse().ok())),
