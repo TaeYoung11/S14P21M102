@@ -11,6 +11,7 @@ class RealtimePanelData {
     this.stops,
     this.message,
     this.extraInfo,
+    this.snapshots = const [],
   });
 
   const RealtimePanelData.empty()
@@ -20,7 +21,8 @@ class RealtimePanelData {
         minutes = null,
         stops = null,
         message = null,
-        extraInfo = null;
+        extraInfo = null,
+        snapshots = const [];
 
   final String headline;
   final List<String> details;
@@ -29,6 +31,7 @@ class RealtimePanelData {
   final int? stops;
   final String? message;
   final String? extraInfo;
+  final List<BusArrivalSnapshot> snapshots;
 }
 
 class RouteRealtimeAdapter {
@@ -184,10 +187,11 @@ class RouteRealtimeAdapter {
     }
 
     final first = matched.first;
-    final headline = '${_subwayLocationStatusLabel(first.trainStatus)} / $selectedStation 방면';
+    final trainNoText = first.trainNo.isEmpty ? '' : '${first.trainNo} ';
+    final headline = '$trainNoText${_subwayLocationStatusLabel(first.trainStatus)} / $selectedStation 방면';
     final details = matched.take(3).map((item) {
-      final trainNoText = item.trainNo.isEmpty ? '' : '열차 ${item.trainNo} · ';
-      return '$trainNoText${_subwayLocationStatusLabel(item.trainStatus)} / $selectedStation 방면';
+      final tNo = item.trainNo.isEmpty ? '' : '열차 ${item.trainNo} · ';
+      return '$tNo${_subwayLocationStatusLabel(item.trainStatus)} / $selectedStation 방면';
     }).toList();
 
     return RealtimePanelData(
@@ -231,7 +235,7 @@ class RouteRealtimeAdapter {
       return const RealtimePanelData.empty();
     }
 
-    final snapshots = <_BusArrivalSnapshot>[];
+    final snapshots = <BusArrivalSnapshot>[];
     for (final raw in filteredRecords) {
       final itemSnapshots = _buildBusSnapshotsFromRecord(raw, fallbackLaneName: laneName);
       snapshots.addAll(itemSnapshots);
@@ -249,9 +253,11 @@ class RouteRealtimeAdapter {
     final first = snapshots.first;
     final lane = laneName?.trim() ?? '';
     final headRoute = first.routeNo.isNotEmpty ? first.routeNo : lane;
+    final plate = (first.plateNo != null && first.plateNo!.isNotEmpty) ? ' (${first.plateNo})' : '';
+    
     final headline = headRoute.isNotEmpty
-        ? '$headRoute ${_formatRealtimeStatus(first.stationsLeft, first.remainMinutes)}'
-        : _formatRealtimeStatus(first.stationsLeft, first.remainMinutes);
+        ? '$headRoute$plate ${_formatRealtimeStatus(first.stationsLeft, first.remainMinutes)}'
+        : '$plate ${_formatRealtimeStatus(first.stationsLeft, first.remainMinutes)}'.trim();
 
     String? message;
     if (first.isArrivingSoon || (first.remainMinutes <= 0 && first.stationsLeft <= 0)) {
@@ -277,7 +283,8 @@ class RouteRealtimeAdapter {
       minutes: (first.isArrivingSoon || (first.remainMinutes <= 0 && first.stationsLeft <= 0)) ? null : first.remainMinutes,
       stops: (first.isArrivingSoon || (first.remainMinutes <= 0 && first.stationsLeft <= 0)) ? null : first.stationsLeft,
       message: message,
-      extraInfo: [first.congestion, first.plateNo].where((e) => e != null && e.isNotEmpty).join(' · '),
+      extraInfo: [first.congestion, first.plateNo].whereType<String>().where((e) => e.isNotEmpty).join(' · '),
+      snapshots: snapshots,
     );
   }
 
@@ -414,7 +421,7 @@ class RouteRealtimeAdapter {
         source.containsKey('crowded1');
   }
 
-  static List<_BusArrivalSnapshot> _buildBusSnapshotsFromRecord(
+  static List<BusArrivalSnapshot> _buildBusSnapshotsFromRecord(
     Map<String, dynamic> raw, {
     String? fallbackLaneName,
   }) {
@@ -430,7 +437,7 @@ class RouteRealtimeAdapter {
       routeNo = fallbackLaneName.trim();
     }
 
-    final snapshots = <_BusArrivalSnapshot>[];
+    final snapshots = <BusArrivalSnapshot>[];
 
     // 1) 서울 표준 포맷: arrival1 / arrival2 nested map
     for (final key in ['arrival1', 'arrival2']) {
@@ -474,14 +481,15 @@ class RouteRealtimeAdapter {
         final bool isArrivingSoon = dataExists && minutes <= 0 && stations <= 0;
 
         if (minutes > 0 || stations > 0 || isArrivingSoon) {
-          snapshots.add(_BusArrivalSnapshot(
+          snapshots.add(BusArrivalSnapshot(
             routeNo: routeNo.isNotEmpty ? routeNo : (fallbackLaneName?.trim() ?? ''),
             remainMinutes: minutes,
             stationsLeft: stations,
             congestion: _parseCongestionFromValue(congestion, source: raw),
             isArrivingSoon: isArrivingSoon,
-            plateNo: _toString(raw['plate_no$idx'] ?? raw['plateNo$idx']),
-            vehId: _toString(raw['veh_id$idx'] ?? raw['vehId$idx']),
+            plateNo: _toString(raw['plate_no$idx'] ?? raw['plateNo$idx'] ?? raw['busPlateNo$idx'] ?? raw['bus_plate_no$idx']),
+            vehId: _toString(raw['veh_id$idx'] ?? raw['vehId$idx'] ?? raw['busId$idx']),
+            timeToSlot: _toString(raw['time_to_slot$idx'] ?? raw['time_to_slot']),
           ));
         }
       }
@@ -499,13 +507,14 @@ class RouteRealtimeAdapter {
       ]);
       if (minutes > 0 || stations > 0) {
         snapshots.add(
-          _BusArrivalSnapshot(
+          BusArrivalSnapshot(
             routeNo: routeNo.isNotEmpty ? routeNo : (fallbackLaneName?.trim() ?? ''),
             remainMinutes: minutes,
             stationsLeft: stations,
             congestion: _parseCongestion(raw),
-            plateNo: _toString(raw['plainNo'] ?? raw['plateNo']),
-            vehId: _toString(raw['vehId'] ?? raw['veh_id']),
+            plateNo: _toString(raw['plainNo'] ?? raw['plateNo'] ?? raw['busPlateNo'] ?? raw['bus_plate_no']),
+            vehId: _toString(raw['vehId'] ?? raw['veh_id'] ?? raw['busId']),
+            timeToSlot: _toString(raw['timeToSlot'] ?? raw['time_to_slot']),
           ),
         );
       }
@@ -514,13 +523,13 @@ class RouteRealtimeAdapter {
     return snapshots;
   }
 
-  static _BusArrivalSnapshot _buildBusSnapshot(
+  static BusArrivalSnapshot _buildBusSnapshot(
     dynamic source, {
     required String routeNo,
     String? fallbackLaneName,
   }) {
     if (source is! Map) {
-      return _BusArrivalSnapshot(
+      return BusArrivalSnapshot(
         routeNo: routeNo.isNotEmpty ? routeNo : (fallbackLaneName?.trim() ?? ''),
         remainMinutes: 0,
         stationsLeft: 0,
@@ -543,15 +552,15 @@ class RouteRealtimeAdapter {
     ]);
     final congestionText = _parseCongestion(map);
 
-    return _BusArrivalSnapshot(
+    return BusArrivalSnapshot(
       routeNo: routeNo.isNotEmpty ? routeNo : (fallbackLaneName?.trim() ?? ''),
       remainMinutes: _secondsToMinutesCeil(arrivalSeconds),
       stationsLeft: leftStation,
       congestion: congestionText,
-      plateNo: _toString(map['plainNo'] ?? map['plateNo']),
-      vehId: _toString(map['vehId'] ?? map['veh_id']),
+      plateNo: _toString(map['plainNo'] ?? map['plateNo'] ?? map['busPlateNo'] ?? map['plate_no']),
+      vehId: _toString(map['vehId'] ?? map['veh_id'] ?? map['busId']),
     );
-}
+  }
 
   // location_no 등 0이 의미있는 값일 수 있는 필드를 읽는다.
   static int _firstNonNegativeInt(Map<String, dynamic> source, List<String> keys) {
@@ -760,8 +769,8 @@ class RouteRealtimeAdapter {
   }
 }
 
-class _BusArrivalSnapshot {
-  const _BusArrivalSnapshot({
+class BusArrivalSnapshot {
+  const BusArrivalSnapshot({
     required this.routeNo,
     required this.remainMinutes,
     required this.stationsLeft,
@@ -769,6 +778,7 @@ class _BusArrivalSnapshot {
     this.isArrivingSoon = false,
     this.plateNo,
     this.vehId,
+    this.timeToSlot,
   });
 
   final String routeNo;
@@ -778,6 +788,7 @@ class _BusArrivalSnapshot {
   final bool isArrivingSoon;
   final String? plateNo;
   final String? vehId;
+  final String? timeToSlot;
 }
 
 class _SubwayLocationSnapshot {

@@ -20,6 +20,10 @@ class RouteManager extends ChangeNotifier {
   // RouteDetailScreen에서 받아온 상세 경로(segments)를 저장하여 AR과 공유합니다.
   List<RouteSegmentDetail> _segments = []; 
   
+  // 현재 탑승 중인 이동수단의 고유 ID (버스 vehId 등)
+  String? _matchedVehId;
+  String? _matchedPlateNo;
+  
   List<RouteStep> get steps => _steps;
   int get currentIndex => _currentIndex;
   List<RouteSegmentDetail> get segments => _segments;
@@ -28,6 +32,15 @@ class RouteManager extends ChangeNotifier {
 
   void updateLastPosition(Position pos) {
     _lastPosition = pos;
+  }
+
+  String? get matchedVehId => _matchedVehId;
+  String? get matchedPlateNo => _matchedPlateNo;
+
+  void setMatchedVehicle({String? vehId, String? plateNo}) {
+    _matchedVehId = vehId;
+    _matchedPlateNo = plateNo;
+    notifyListeners();
   }
   
   /// 전체 경로 총 거리 (m) - 중복 세그먼트 제외

@@ -759,6 +759,11 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
       final data = await _realtimeLoader.load(segment);
       if (!mounted) return;
       setState(() => _realtimePanel = data);
+      
+      // 버스 위치 정보를 미니맵에 동기화 (사용자 요청: 현재 위치와 실시간 버스 매핑)
+      if (segment.trafficType == 2) {
+        _syncBusLocationsToMap(segment);
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() => _realtimePanel = const RealtimePanelData.empty());
@@ -1328,6 +1333,30 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
         : 'Destination';
     _destinationLatitude = null;
     _destinationLongitude = null;
+  }
+
+  Future<void> _syncBusLocationsToMap(RouteSegmentDetail segment) async {
+    if (_webViewController == null) return;
+    
+    // busId (ODSay numeric ID)가 있어야 위치 조회가 가능함
+    final busId = segment.busId?.toString();
+    if (busId == null || busId.isEmpty) return;
+
+    try {
+      final locations = await _routeApiService.searchBusLocation(busId: busId);
+      if (mounted) {
+        final matchedVehId = RouteManager.instance.matchedVehId;
+        final encoded = jsonEncode(locations);
+        
+        // window.__drawBusLocations(locations, matchedVehId) 호출로 변경 (JS도 대응 필요할 수 있음)
+        // 현재는 첫 번째 인자만 받는 것으로 보이므로, 데이터 내부에 플래그를 심거나 별도 호출 가능
+        await _webViewController?.runJavaScript(
+          'window.__drawBusLocations($encoded, ${matchedVehId != null ? "'$matchedVehId'" : "null"});'
+        );
+      }
+    } catch (e) {
+      debugPrint('[OutdoorAr] 버스 위치 동기화 실패: $e');
+    }
   }
 }
 
