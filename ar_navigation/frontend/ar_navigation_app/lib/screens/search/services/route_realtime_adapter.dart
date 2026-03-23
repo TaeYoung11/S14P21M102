@@ -12,37 +12,48 @@ class RouteRealtimeAdapter {
       return const RealtimePanelData.empty();
     }
 
-    // 방면 필터링: 가야할 역 목록이 주어지면 해당 방면(상/하행)만 남긴다.
+    // 방면 필터링: 가야할 역 목록이 주어지면 해당 방면(상/하행/내외선)만 남긴다.
     var filteredRecords = records;
     if (targetStationNames != null && targetStationNames.isNotEmpty) {
       final normalizedTargets = targetStationNames
           .map(normalizeStationName)
           .where((e) => e.isNotEmpty)
-          .toSet();
+          .toList();
 
       if (normalizedTargets.isNotEmpty) {
-        // 상행(0) / 하행(1) 그룹별로 가야할 역이 포함된 방면이 있는지 확인
-        final upLineRecords = records.where((r) => _toInt(r['updnLine'] ?? r['updn_line']) == 0 || _toString(r['updnLine'] ?? r['updn_line']).contains('상행') || _toString(r['updnLine'] ?? r['updn_line']).contains('내선')).toList();
-        final downLineRecords = records.where((r) => _toInt(r['updnLine'] ?? r['updn_line']) == 1 || _toString(r['updnLine'] ?? r['updn_line']).contains('하행') || _toString(r['updnLine'] ?? r['updn_line']).contains('외선')).toList();
+        // 1) 각 레코드별로 가장 먼저 매칭되는 역의 인덱스를 찾는다.
+        final recordScores = <Map<String, dynamic>, int>{};
+        int overallMinIndex = 999;
 
-        bool matchesTarget(Map<String, dynamic> r) {
+        for (final r in records) {
           final lineNm = normalizeStationName(_toString(r['train_line_nm'] ?? r['trainLineNm']));
-          final statnNm = normalizeStationName(_toString(r['bstatn_nm'] ?? r['bstatnNm']));
-          return normalizedTargets.any((target) => lineNm.contains(target) || statnNm.contains(target));
+          final bstatn = normalizeStationName(_toString(r['bstatn_nm'] ?? r['bstatnNm']));
+          
+          int recordMinIndex = 999;
+          for (var i = 0; i < normalizedTargets.length; i++) {
+            final target = normalizedTargets[i];
+            // '방면' 정보 우선 매칭, 종착역은 보조적으로만 확인
+            if (lineNm.contains(target) || bstatn.contains(target)) {
+              recordMinIndex = i;
+              break; 
+            }
+          }
+          recordScores[r] = recordMinIndex;
+          if (recordMinIndex < overallMinIndex) {
+            overallMinIndex = recordMinIndex;
+          }
         }
 
-        final upMatches = upLineRecords.any(matchesTarget);
-        final downMatches = downLineRecords.any(matchesTarget);
-
-        if (upMatches && !downMatches) {
-          filteredRecords = upLineRecords;
-        } else if (downMatches && !upMatches) {
-          filteredRecords = downLineRecords;
-        } else if (upMatches && downMatches) {
-          // 둘 다 매칭되는 경우(비정상 케이스나 루프 노선 등), 어느 쪽이 더 많이 매칭되는지 보거나 
-          // 일단은 전체를 보여주되, 상단 3개를 가릴 때 우선순위를 줄 수도 있으나 여기선 유지
-        } else {
-          // 아무것도 매칭되지 않으면 필터링하지 않음 (휴리스틱 실패)
+        // 2) 전체 레코드 중 가장 적합한 방면(최소 인덱스)을 찾았다면, 
+        //    해당 방면과 같은 'updnLine'을 가진 레코드들만 남긴다.
+        if (overallMinIndex < 999) {
+          final bestRecords = records.where((r) => recordScores[r] == overallMinIndex).toList();
+          final bestDirection = _toString(bestRecords.first['updnLine'] ?? bestRecords.first['updn_line']);
+          
+          filteredRecords = records.where((r) {
+            final dir = _toString(r['updnLine'] ?? r['updn_line']);
+            return dir == bestDirection;
+          }).toList();
         }
       }
     }

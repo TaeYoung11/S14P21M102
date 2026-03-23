@@ -552,7 +552,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
 
   Future<List<RoutePathSummary>> _enrichRoutesWithRealtime(List<RoutePathSummary> paths) async {
     // 실시간 정보를 기반으로 추천 순서를 보정한다.
-    // 상위 N개 경로에 대해 상세 정보를 fetch하고 첫 환승 수단의 실시간 도착 정보를 확인한다.
+    // 상위 N개 경로에 대해 상세 정보를 fetch하고 전 구간의 실시간 도착 가능 여부를 확인한다.
     final topPaths = paths.take(6).toList();
     final remainingPaths = paths.skip(6).toList();
     
@@ -577,43 +577,47 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
         
         final updatedDetail = detail.copyWith(segments: detailedSegments);
         
-        // 2. 첫 번째 대중교통 세그먼트 찾기
-        int? firstTransitIdx;
+        double totalPenalty = 0;
+        bool firstTransitFound = false;
+
+        // 2. 모든 대중교통 구간에 대해 실시간 정보 확인하여 패널티/가산점 계산
         for (var i = 0; i < updatedDetail.segments.length; i++) {
           final s = updatedDetail.segments[i];
-          if (s.trafficType == 1 || s.trafficType == 2) {
-            firstTransitIdx = i;
-            break;
+          if (s.trafficType != 1 && s.trafficType != 2) continue;
+
+          final rt = await _fetchRealtimeForEnrichment(s);
+          if (rt == null) {
+            // 정보 호출 자체가 실패한 경우 약간의 패널티
+            totalPenalty += (s.trafficType == 2) ? 10 : 5;
+            continue;
           }
-        }
 
-        RealtimePanelData? realtime;
-        double penalty = 0;
-
-        if (firstTransitIdx != null) {
-          realtime = await _fetchRealtimeForEnrichment(updatedDetail.segments[firstTransitIdx]);
-          
-          if (realtime != null) {
-            if (realtime.minutes != null) {
-              // 대기 시간이 8분 이상이면 지연으로 간주하여 패널티 부여
-              if (realtime.minutes! > 8) {
-                penalty += (realtime.minutes! - 8) * 0.8;
-              }
-            } else if (realtime.message != null) {
-              final msg = realtime.message!;
-              if (msg.contains('곧 도착') || msg.contains('도착')) {
-                penalty -= 2; // 도착 중이면 가산점
-              } else if (msg.contains('종료') || msg.contains('차고지') || msg.contains('운행없음')) {
-                penalty += 120; // 운행 종료 시 매우 큰 패널티
-              }
-            } else if (realtime.headline.isEmpty && (realtime.message == null || realtime.message!.isEmpty)) {
-              // 실시간 정보가 아예 없는 경우 (막차 이후 등)
-              penalty += 15;
+          if (rt.message != null) {
+            final msg = rt.message!;
+            if (msg.contains('종료') || msg.contains('차고지') || msg.contains('운행없음')) {
+              totalPenalty += 120; // 운행 불가 시 큰 패널티
+            } else if (!firstTransitFound && (msg.contains('곧 도착') || msg.contains('도착'))) {
+              totalPenalty -= 2; // 첫 수단이 곧 도착하면 가산점
             }
           }
-        } else {
-          // 대중교통 수단이 아예 없는 도보 경로는 그대로 두거나 약간의 가산점
-          penalty -= 1;
+
+          if (rt.headline.isEmpty && (rt.message == null || rt.message!.isEmpty)) {
+            // 실시간 정보가 아예 없는 경우 (막차 이후거나 API 응답 없음 등)
+            // 버스는 실제 운행하지 않을 확률이 매우 높으므로 강력한 패널티 부여 (기존 15 -> 60)
+            totalPenalty += (s.trafficType == 2) ? 60 : 20;
+          } else if (rt.minutes != null && !firstTransitFound) {
+            // 첫 수단의 대기 시간이 긴 경우 가중치 부여
+            if (rt.minutes! > 8) {
+              totalPenalty += (rt.minutes! - 8) * 0.8;
+            }
+          }
+          
+          firstTransitFound = true;
+        }
+
+        if (!firstTransitFound) {
+          // 대중교통 수단이 아예 없는 도보 경로는 가산점
+          totalPenalty -= 1;
         }
 
         // 3. 메모리 캐시 저장 (DetailedRouteCard에서 즉시 사용)
@@ -623,21 +627,21 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
           destination: _destinationLocation!,
         );
         
-        // DetailedRouteCard._memoryCache는 static이라 직접 접근 가능
         _DetailedRouteCardState._memoryCache[cacheKey] = _RouteCardMemoryCacheEntry(
           detail: updatedDetail,
           detailFetchedAt: DateTime.now(),
         );
 
-        enriched.add(_EnrichedPath(path, path.totalTime.toDouble() + penalty));
+        enriched.add(_EnrichedPath(path, path.totalTime.toDouble() + totalPenalty));
       } catch (e) {
-        enriched.add(_EnrichedPath(path, path.totalTime.toDouble() + 5));
+        // 상세 분석 실패 시 안전을 위해 하위권으로 밀어냄
+        enriched.add(_EnrichedPath(path, path.totalTime.toDouble() + 25));
       }
     }));
 
     // 나머지 경로들 추가
     for (final p in remainingPaths) {
-      enriched.add(_EnrichedPath(p, p.totalTime.toDouble() + 10)); // 상세 분석 못한 것들은 살짝 하위로
+      enriched.add(_EnrichedPath(p, p.totalTime.toDouble() + 40)); // 상세 분석 못한 것들은 살짝 하위로
     }
 
     enriched.sort((a, b) => a.score.compareTo(b.score));
@@ -1450,6 +1454,12 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
   bool _isStartingGuidance = false;
   String? _errorMessage;
   RouteDetailResponse? _routeDetail;
+  final Map<int, RealtimePanelData> _segmentRealtime = {};
+  Timer? _realtimeRefreshTimer;
+
+  // 실시간 정보 검증 상태 추가
+  bool _isRealtimeCheckingDone = false;
+  bool _hasMissingRealtime = false;
 
   @override
   void initState() {
@@ -1462,7 +1472,16 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
     final restored = _restoreFromMemoryCache();
     if (!restored) {
       _loadRouteDetail();
+    } else {
+      // 캐시에서 복구했을 때도 실시간 정보는 바로 가져옴
+      _fetchSegmentRealtime();
     }
+  }
+
+  @override
+  void dispose() {
+    _realtimeRefreshTimer?.cancel();
+    super.dispose();
   }
 
   String get _cacheKey => DetailedRouteCard.buildCacheKey(
@@ -1540,11 +1559,98 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
       });
 
       _saveDetailCache(updatedDetail);
+      // 상세 정보를 불러온 직후 실시간 정보를 한 번 가져오고 루프 시작
+      _fetchSegmentRealtime();
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _isLoadingDetail = false;
         _errorMessage = '상세 정보 로드 실패';
+      });
+    }
+  }
+
+  Future<void> _fetchSegmentRealtime() async {
+    if (_routeDetail == null) return;
+
+    final segments = _routeDetail!.segments;
+    final Map<int, RealtimePanelData> fetchedResults = {};
+    final fetchFutures = <Future<void>>[];
+
+    for (var i = 0; i < segments.length; i++) {
+      final s = segments[i];
+      if (s.trafficType != 1 && s.trafficType != 2) continue;
+
+      final index = i;
+      fetchFutures.add(() async {
+        try {
+          RealtimePanelData? rt;
+          if (s.trafficType == 1) {
+            // 지하철
+            final stationCandidates = RouteRealtimeAdapter.buildSubwayStationCandidates(s);
+            if (stationCandidates.isNotEmpty) {
+              for (final station in stationCandidates) {
+                final fetched = await _routeApiService.searchSubwayArrival(station: station);
+                if (fetched.isNotEmpty) {
+                  rt = RouteRealtimeAdapter.buildSubwayFromArrival(
+                    fetched,
+                    targetStationNames: RouteRealtimeAdapter.buildFutureStationNames(s, station),
+                  );
+                  break;
+                }
+              }
+            }
+          } else if (s.trafficType == 2) {
+            // 버스
+            final stationId = s.stationId?.toString();
+            if (stationId != null && stationId.isNotEmpty) {
+              final arrivals = await _routeApiService.searchBusArrival(
+                stationId: stationId,
+                localStationId: s.localStationId,
+                localRouteId: s.busLocalId,
+              );
+              rt = RouteRealtimeAdapter.buildBus(arrivals, laneName: s.laneName);
+            }
+          }
+
+          if (rt != null) {
+            fetchedResults[index] = rt;
+          }
+        } catch (_) {
+          // 에러 발생 시 rt는 null로 남음
+        }
+      }());
+    }
+
+    if (fetchFutures.isNotEmpty) {
+      await Future.wait(fetchFutures);
+    }
+
+    if (!mounted) return;
+
+    // 모든 대중교통 구간에 대해 실시간 정보가 있는지 엄격하게 확인
+    bool anyMissing = false;
+    for (var i = 0; i < segments.length; i++) {
+      final s = segments[i];
+      if (s.trafficType == 1 || s.trafficType == 2) {
+        final rt = fetchedResults[i];
+        if (rt == null || rt.details.isEmpty) {
+          anyMissing = true;
+          break;
+        }
+      }
+    }
+
+    setState(() {
+      _segmentRealtime.addAll(fetchedResults);
+      _hasMissingRealtime = anyMissing;
+      _isRealtimeCheckingDone = true;
+    });
+
+    // 30초마다 갱신 타이머 시작
+    if (_realtimeRefreshTimer == null && mounted) {
+      _realtimeRefreshTimer = Timer.periodic(const Duration(seconds: 30), (timer) {
+        _fetchSegmentRealtime();
       });
     }
   }
@@ -1605,13 +1711,6 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
     return '${formatTime(now)} - ${formatTime(arrival)}';
   }
 
-  String _segmentModeLabel(int trafficType, String? laneName) {
-    return TransitLabels.buildModeLabel(trafficType, laneName);
-  }
-
-  bool _shouldShowLaneName(String modeLabel, String? laneName) {
-    return TransitLabels.shouldShowLaneName(modeLabel, laneName);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -1633,6 +1732,14 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
               ),
             )
             .toList();
+
+    if (_isLoadingDetail || !_isRealtimeCheckingDone) {
+      return const SizedBox.shrink();
+    }
+
+    if (_hasMissingRealtime) {
+      return const SizedBox.shrink();
+    }
 
     return GestureDetector(
       onTap: () {
@@ -1676,38 +1783,39 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
                           color: AppColors.primaryBlue,
                         ),
                       ),
+                      Row(
+                        children: [
+                          Text(
+                            _formatTimeRange(totalTime),
+                            style: AppTextStyles.body15Bold.copyWith(
+                              color: Colors.black,
+                              fontSize: 18,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            _fareText(totalFare),
+                            style: AppTextStyles.body15Bold.copyWith(
+                              color: Colors.black54,
+                              fontSize: 18,
+                            ),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.end,
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      Text(
-                        _formatTimeRange(totalTime),
-                        style: AppTextStyles.body15Bold.copyWith(
-                          color: Colors.black87,
-                        ),
-                      ),
-                      Text(
-                        _fareText(totalFare),
-                        style: AppTextStyles.body15Bold.copyWith(
-                          color: Colors.black54,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 12),
                   Row(
                     children: [
                       Text(
-                        '$totalTime분',
+                        totalTime >= 60 
+                          ? '${totalTime ~/ 60}시간 ${totalTime % 60}분' 
+                          : '$totalTime분',
                         style: AppTextStyles.title20Bold.copyWith(fontSize: 32),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 12),
 
                   // Horizontal Timeline Bar
                   if (segments.isNotEmpty && totalTime > 0)
@@ -1733,7 +1841,7 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
               )
             else
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1915,52 +2023,76 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
       segment.trafficType,
       segment.laneName ?? segment.startName,
     );
-    final modeLabel = _segmentModeLabel(segment.trafficType, segment.laneName);
+    
+    // Vertical Bar text (Line name or Bus type)
+    final barText = segment.trafficType == 1 
+      ? TransitLabels.extractSubwayLineName(segment.laneName)
+      : TransitLabels.extractServiceType(segment.trafficType, segment.laneName);
+
+    final rt = _segmentRealtime[index];
 
     return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Left: Vertical Bar Area
           SizedBox(
-            width: 32,
+            width: 50,
             child: Column(
               children: [
                 Container(
-                  width: 20,
-                  height: 20,
+                  width: 32,
+                  height: 32,
                   decoration: BoxDecoration(
-                    color: segment.trafficType == 3 ? Colors.white : color,
+                    color: color,
                     shape: BoxShape.circle,
-                    border: segment.trafficType == 3
-                        ? Border.all(color: color, width: 2)
-                        : null,
                   ),
                   child: Icon(
                     RouteColors.getIcon(segment.trafficType),
-                    size: 12,
-                    color: segment.trafficType == 3 ? color : Colors.white,
+                    size: 18,
+                    color: Colors.white,
                   ),
                 ),
-                if (!isLast)
-                  Expanded(
-                    child: Container(
-                      width: 2,
-                      margin: const EdgeInsets.symmetric(vertical: 4),
-                      color: segment.trafficType == 3
-                          ? color.withAlpha((0.3 * 255).round())
-                          : color,
+                Expanded(
+                  child: Center(
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Container(
+                          width: 4,
+                          color: color,
+                        ),
+                        if (barText.isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+                            color: Colors.white,
+                            child: Text(
+                              barText,
+                              style: TextStyle(
+                                color: color,
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                                height: 1.1,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
+                ),
               ],
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 12),
+          // Right: Content Area
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.only(bottom: 16),
+              padding: const EdgeInsets.only(bottom: 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Station A => Station B Direction (Split into 2 lines)
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -1968,32 +2100,17 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            if (segment.trafficType != 3) ...[
-                              Text(
-                                modeLabel,
-                                style: AppTextStyles.body15Bold.copyWith(
-                                  color: color,
-                                ),
-                              ),
-                              if (_shouldShowLaneName(modeLabel, segment.laneName)) ...[
-                                const SizedBox(height: 2),
-                                Text(
-                                  segment.laneName!,
-                                  style: AppTextStyles.muted13,
-                                ),
-                              ],
-                              const SizedBox(height: 2),
-                            ],
                             Text(
-                              segment.startName ??
-                                  (segment.trafficType == 3
-                                      ? '도보 이동'
-                                      : (segment.trafficType >= 4
-                                            ? '기차 이용'
-                                            : '경유지')),
-                              style: AppTextStyles.body15Bold.copyWith(
-                                fontSize: 14,
-                              ),
+                              '${segment.startName ?? "?"} ⇨',
+                              style: AppTextStyles.title16Bold.copyWith(fontSize: 16),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              segment.endName ?? "?",
+                              style: AppTextStyles.title16Bold.copyWith(fontSize: 16),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ],
                         ),
@@ -2002,16 +2119,167 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
                       Text(
                         '${segment.sectionTime}분',
                         style: AppTextStyles.muted13.copyWith(
+                          fontSize: 15,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                     ],
                   ),
+                  const SizedBox(height: 6),
+                  
+
+                  // Real-time Arrival Information
+                  if (rt != null && rt.details.isNotEmpty) ...[
+                    for (var detailStr in rt.details.take(2))
+                      _buildRealtimeText(segment.trafficType, detailStr, color),
+                  ] else if (_isLoadingDetail) ...[
+                    const SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ],
                 ],
               ),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildRealtimeText(int trafficType, String detailStr, Color color) {
+    // detailStr formats:
+    // Subway: "n분 / n정거장 전 / ..."
+    // Bus: "route@@status@@congestion"
+
+    String displayStr = '';
+    Widget? customWidget;
+
+    if (trafficType == 1) {
+      // Subway
+      final parts = detailStr.split(' / ');
+      if (parts.length >= 2) {
+        displayStr = '${parts[0]} · ${parts[1]}';
+      } else {
+        displayStr = detailStr;
+      }
+
+      final isHighlight = displayStr.contains('곧 도착') || 
+                          displayStr.contains('도착') || 
+                          displayStr.contains('진입') || 
+                          displayStr.contains('당역');
+
+      customWidget = Text(
+        displayStr,
+        style: AppTextStyles.muted13.copyWith(
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+          color: isHighlight ? const Color(0xFFD64545) : const Color(0xFF1A1A2E),
+        ),
+      );
+    } else if (trafficType == 2) {
+      // Bus
+      final parts = detailStr.split('@@');
+      if (parts.length >= 2) {
+        String routeAndPlate = parts[0].trim();
+        String status = parts[1].trim();
+        String congestion = parts.length > 2 ? parts[2].trim() : '';
+
+        // status 포맷 정리
+        status = status.replaceAll('정거장 ', '정거장 · ');
+        status = status.replaceAll('분전', '분');
+        if (status.endsWith('전')) {
+          status = status.substring(0, status.length - 1).trim();
+        }
+
+        final isHighlight = status.contains('곧 도착') || 
+                            status.contains('도착') || 
+                            status.contains('진입') || 
+                            status.contains('도로') || // '도로상' 상황 등
+                            status.contains('1정거장') ||
+                            (status.contains('분') && int.tryParse(status.split('분')[0]) != null && int.parse(status.split('분')[0]) <= 2);
+
+        customWidget = Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                routeAndPlate.replaceAll(' ', ''),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              status,
+              style: AppTextStyles.muted13.copyWith(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: isHighlight ? const Color(0xFFD64545) : const Color(0xFF1A1A2E),
+              ),
+            ),
+            if (congestion.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              (() {
+                final isLow = congestion.contains('여유');
+                final isMid = congestion.contains('보통');
+                final isHigh = congestion.contains('혼잡');
+
+                final bgColor = isLow 
+                    ? const Color(0xFFE6F4EA) 
+                    : (isMid ? const Color(0xFFE8F0FE) : (isHigh ? const Color(0xFFFCE8E6) : const Color(0xFFF0F2F5)));
+                final textColor = isLow 
+                    ? const Color(0xFF1E8E3E) 
+                    : (isMid ? const Color(0xFF1A73E8) : (isHigh ? const Color(0xFFD93025) : const Color(0xFF6B7280)));
+
+                return Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: bgColor,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    congestion,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: textColor,
+                    ),
+                  ),
+                );
+              })(),
+            ],
+          ],
+        );
+      } else {
+        displayStr = detailStr;
+      }
+    }
+
+    if (customWidget != null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: customWidget,
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Text(
+        displayStr,
+        style: AppTextStyles.muted13.copyWith(
+          fontSize: 14,
+          fontWeight: FontWeight.w500,
+        ),
       ),
     );
   }

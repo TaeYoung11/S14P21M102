@@ -32,7 +32,8 @@ class RouteDetailScreen extends StatefulWidget {
   State<RouteDetailScreen> createState() => _RouteDetailScreenState();
 }
 
-class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTickerProviderStateMixin {
+class _RouteDetailScreenState extends State<RouteDetailScreen>
+    with SingleTickerProviderStateMixin {
   final RouteApiService _routeApiService = RouteApiService();
   final bool _supportsKakaoMap = !kIsWeb;
 
@@ -57,17 +58,19 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
     '#0315E8',
   ];
 
-  final Set<int> _expandedSegments = <int>{};  // 경유지 목록 토글
-  final Set<int> _expandedArrivals = <int>{};   // 실시간 도착 더보기 토글
+  final Set<int> _expandedSegments = <int>{}; // 경유지 목록 토글
+  final Set<int> _expandedArrivals = <int>{}; // 실시간 도착 더보기 토글
   final Set<int> _loadingRealtimeSegments = <int>{};
-  final Map<int, RealtimePanelData> _realtimePanels = <int, RealtimePanelData>{};
+  final Map<int, RealtimePanelData> _realtimePanels =
+      <int, RealtimePanelData>{};
   static const Duration _initialRealtimeLoadTimeout = Duration(seconds: 8);
   bool _isStartingGuidance = false;
 
   // 방향(나침반) + 현재 위치 동기화 상태
   StreamSubscription<CompassEvent>? _compassSubscription;
   StreamSubscription<Position>? _positionSubscription;
-  final DraggableScrollableController _sheetController = DraggableScrollableController();
+  final DraggableScrollableController _sheetController =
+      DraggableScrollableController();
   ScrollController? _innerScrollController;
   double? _lastHeadingSent;
   final ValueNotifier<double> _headingNotifier = ValueNotifier<double>(0);
@@ -91,7 +94,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
     _headingNotifier.addListener(_onHeadingValueChanged);
     _startCompassTracking();
     _startLocationTracking();
-    
+
     if (_supportsKakaoMap && _kakaoApiKey.isNotEmpty) {
       _initializeRouteMap();
     }
@@ -155,10 +158,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
         _syncHeadingToMap();
       },
     );
-    controller.addJavaScriptChannel(
-      'MapError',
-      onMessageReceived: (_) {},
-    );
+    controller.addJavaScriptChannel('MapError', onMessageReceived: (_) {});
 
     setState(() {
       _routeMapController = controller;
@@ -221,22 +221,22 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
         _isInitialRealtimeLoading = true;
       });
 
-        await _loadRouteMappingPaths(detail);
+      await _loadRouteMappingPaths(detail);
 
-        try {
-          await _loadRealtimeForDetail(
-            detail,
-          ).timeout(_initialRealtimeLoadTimeout);
-        } catch (_) {
-        } finally {
-          if (mounted) {
-            setState(() {
-              _isInitialRealtimeLoading = false;
-            });
-          }
+      try {
+        await _loadRealtimeForDetail(
+          detail,
+        ).timeout(_initialRealtimeLoadTimeout);
+      } catch (_) {
+      } finally {
+        if (mounted) {
+          setState(() {
+            _isInitialRealtimeLoading = false;
+          });
         }
+      }
 
-        _startRealtimePolling(detail);
+      _startRealtimePolling(detail);
     } on RouteApiException catch (error) {
       if (!mounted) {
         return;
@@ -300,18 +300,22 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
     if (!_isRouteMapReady || _routeMapController == null) {
       return;
     }
-    // 로딩 중이거나 고정밀 경로 정보를 구성 중이라면(0.3~1초), 
+    // 로딩 중이거나 고정밀 경로 정보를 구성 중이라면(0.3~1초),
     // 직선 폴백이 그려져서 깜빡이는 현상을 방지하기 위해 로드가 끝날 때까지 대기.
     final detail = _routeDetail;
-    if (detail != null && _segmentMapPaths.isEmpty && detail.segments.isNotEmpty) {
-       return;
+    if (detail != null &&
+        _segmentMapPaths.isEmpty &&
+        detail.segments.isNotEmpty) {
+      return;
     }
 
     final segmented = _buildSegmentedMapPaths();
     if (segmented.isNotEmpty) {
       try {
         // 경로 상세 화면에서는 '출발/도착' 라벨을 표시하도록 설정
-        await _routeMapController!.runJavaScript('window.__setMarkerLabelsVisible(true);');
+        await _routeMapController!.runJavaScript(
+          'window.__setMarkerLabelsVisible(true);',
+        );
 
         final encodedSegments = jsonEncode(
           segmented
@@ -322,7 +326,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
                   'laneName': segment.laneName,
                   'startName': segment.startName,
                   'points': segment.points
-                      .map((point) => <String, double>{'lat': point.lat, 'lng': point.lng})
+                      .map(
+                        (point) => <String, double>{
+                          'lat': point.lat,
+                          'lng': point.lng,
+                        },
+                      )
                       .toList(),
                 },
               )
@@ -332,8 +341,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
           'window.__drawSegmentedRoute($encodedSegments);',
         );
         return;
-      } catch (_) {
-      }
+      } catch (_) {}
     }
 
     final points = _buildRouteMapPoints();
@@ -344,7 +352,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
     try {
       final encodedPoints = jsonEncode(
         points
-            .map((point) => <String, double>{'lat': point.lat, 'lng': point.lng})
+            .map(
+              (point) => <String, double>{'lat': point.lat, 'lng': point.lng},
+            )
             .toList(),
       );
       await _routeMapController!.runJavaScript(
@@ -368,7 +378,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
           _routeDetail = detail.copyWith(segments: updatedSegments);
           // 맵 동기화를 위한 폴백 필드 업데이트
           for (var i = 0; i < updatedSegments.length; i++) {
-            if (updatedSegments[i].pathPoints != null && updatedSegments[i].pathPoints!.isNotEmpty) {
+            if (updatedSegments[i].pathPoints != null &&
+                updatedSegments[i].pathPoints!.isNotEmpty) {
               _segmentMapPaths[i] = updatedSegments[i].pathPoints!;
             }
           }
@@ -380,7 +391,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
     }
   }
 
-
   List<_MapLineSegment> _buildSegmentedMapPaths() {
     final detail = _routeDetail;
     if (detail == null) return const [];
@@ -390,13 +400,17 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
 
     for (var i = 0; i < detail.segments.length; i++) {
       final segment = detail.segments[i];
-      final points = _segmentMapPaths[i] ?? RouteMappingAdapter.extractFromSegmentNodes(segment);
+      final points =
+          _segmentMapPaths[i] ??
+          RouteMappingAdapter.extractFromSegmentNodes(segment);
 
       if (points.isEmpty) continue;
 
-      final walkPaletteIndex = segment.trafficType == 3 ? walkingSegmentIndex++ : -1;
+      final walkPaletteIndex = segment.trafficType == 3
+          ? walkingSegmentIndex++
+          : -1;
       final segmentColor = _segmentStrokeColor(segment, walkPaletteIndex);
-      
+
       final splitPaths = _splitSegmentPointsByGap(
         points,
         trafficType: segment.trafficType,
@@ -410,7 +424,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
             color: segmentColor,
             laneName: segment.laneName,
             startName: segment.startName,
-            points: split.map((p) => _MapPoint(lat: p.lat, lng: p.lng)).toList(),
+            points: split
+                .map((p) => _MapPoint(lat: p.lat, lng: p.lng))
+                .toList(),
           ),
         );
       }
@@ -470,17 +486,19 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
       }
       return _walkingStrokePalette[walkIndex % _walkingStrokePalette.length];
     }
-    
+
     // RouteColors를 통해 노선/버스 타입별 색상을 가져온다.
     final color = RouteColors.getColor(segment.trafficType, segment.laneName);
     return '#${color.toARGB32().toRadixString(16).padLeft(8, '0').substring(2)}';
-}
+  }
 
   List<_MapPoint> _buildRouteMapPoints() {
     final points = <_MapPoint>[];
 
     for (final segmentPoints in _segmentMapPaths.values) {
-      points.addAll(segmentPoints.map((p) => _MapPoint(lat: p.lat, lng: p.lng)));
+      points.addAll(
+        segmentPoints.map((p) => _MapPoint(lat: p.lat, lng: p.lng)),
+      );
     }
 
     final start = _args?.start;
@@ -540,16 +558,18 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
   Future<void> _syncBusLocationsToMap(RouteDetailResponse detail) async {
     if (!_isRouteMapReady || _routeMapController == null) return;
 
-    final busSegments =
-        detail.segments.where((s) => s.trafficType == 2 && s.busId != null).toList();
+    final busSegments = detail.segments
+        .where((s) => s.trafficType == 2 && s.busId != null)
+        .toList();
     if (busSegments.isEmpty) return;
 
     final allLocations = <Map<String, dynamic>>[];
     for (final segment in busSegments) {
       if (segment.busId == null) continue;
       try {
-        final locations =
-            await _routeApiService.searchBusLocation(busId: segment.busId.toString());
+        final locations = await _routeApiService.searchBusLocation(
+          busId: segment.busId.toString(),
+        );
         allLocations.addAll(locations);
       } catch (e) {
         debugPrint('[RouteDetail] 버스 위치 조회 실패: $e');
@@ -559,11 +579,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
     if (mounted) {
       if (allLocations.isNotEmpty) {
         final encoded = jsonEncode(allLocations);
-        await _routeMapController!
-            .runJavaScript('window.__drawBusLocations($encoded);');
+        await _routeMapController!.runJavaScript(
+          'window.__drawBusLocations($encoded);',
+        );
       } else {
         // 데이터가 없으면 기존 버스 마커 제거를 위해 빈 리스트 전달
-        await _routeMapController!.runJavaScript('window.__drawBusLocations([]);');
+        await _routeMapController!.runJavaScript(
+          'window.__drawBusLocations([]);',
+        );
       }
     }
   }
@@ -598,10 +621,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
     addCandidate(segment.stationId, segment.localStationId);
 
     // 2. stations 리스트에서 시작 정류장 이름과 일치하는 항목 검색 (백엔드 매칭 오류 대비)
-    final startName = RouteRealtimeAdapter.normalizeStationName(segment.startName);
+    final startName = RouteRealtimeAdapter.normalizeStationName(
+      segment.startName,
+    );
     if (startName.isNotEmpty) {
       for (final station in segment.stations) {
-        if (RouteRealtimeAdapter.normalizeStationName(station.name) == startName) {
+        if (RouteRealtimeAdapter.normalizeStationName(station.name) ==
+            startName) {
           addCandidate(station.stationId, station.localStationId);
           break; // 가장 먼저 매칭되는 하나만 추가
         }
@@ -654,11 +680,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
       );
 
       if (kDebugMode) {
-        final arrivalIds = panel.details.map((d) {
-          final parts = d.split('@@');
-          return parts.isNotEmpty ? parts.first : '-';
-        }).join('|');
-        
+        final arrivalIds = panel.details
+            .map((d) {
+              final parts = d.split('@@');
+              return parts.isNotEmpty ? parts.first : '-';
+            })
+            .join('|');
+
         debugPrint(
           '[BUS-RT] lane=${segment.laneName} stationId=$stationId count=${arrivals.length} matched=${panel.headline.isNotEmpty} details=$arrivalIds',
         );
@@ -723,7 +751,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
     try {
       RealtimePanelData data;
       if (segment.trafficType == 1) {
-        final stationCandidates = RouteRealtimeAdapter.buildSubwayStationCandidates(segment);
+        final stationCandidates =
+            RouteRealtimeAdapter.buildSubwayStationCandidates(segment);
         if (stationCandidates.isEmpty) {
           data = const RealtimePanelData.empty();
         } else {
@@ -748,12 +777,16 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
           if (arrivals.isNotEmpty) {
             data = RouteRealtimeAdapter.buildSubwayFromArrival(
               arrivals,
-              targetStationNames: RouteRealtimeAdapter.buildFutureStationNames(segment, selectedStation),
+              targetStationNames: RouteRealtimeAdapter.buildFutureStationNames(
+                segment,
+                selectedStation,
+              ),
             );
           } else {
-            final lineCandidates = RouteRealtimeAdapter.buildSubwayLineCandidates(
-              segment.laneName,
-            );
+            final lineCandidates =
+                RouteRealtimeAdapter.buildSubwayLineCandidates(
+                  segment.laneName,
+                );
             if (lineCandidates.isEmpty) {
               data = const RealtimePanelData.empty();
             } else {
@@ -836,9 +869,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
       body: Stack(
         children: [
           // 1. Full-screen map background
-          Positioned.fill(
-            child: _buildFullScreenMap(),
-          ),
+          Positioned.fill(child: _buildFullScreenMap()),
 
           // 2. Draggable Bottom Sheet for route details
           DraggableScrollableSheet(
@@ -908,7 +939,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
                             Padding(
                               padding: const EdgeInsets.only(top: 24),
                               child: Center(
-                                child: Text(_errorMessage!, style: AppTextStyles.muted13),
+                                child: Text(
+                                  _errorMessage!,
+                                  style: AppTextStyles.muted13,
+                                ),
                               ),
                             )
                           else
@@ -949,18 +983,27 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
 
                         // 최신 상세 경로 및 고정밀 좌표가 로드될 때까지 기다림
                         var routeDetail = _routeDetail;
-                        if (routeDetail == null || routeDetail.segments.any((s) => s.pathPoints == null || s.pathPoints!.isEmpty)) {
+                        if (routeDetail == null ||
+                            routeDetail.segments.any(
+                              (s) =>
+                                  s.pathPoints == null || s.pathPoints!.isEmpty,
+                            )) {
                           await _loadRouteDetail();
                           if (!mounted) return;
                           routeDetail = _routeDetail;
                         }
 
-                        if (routeDetail != null && routeDetail.segments.isNotEmpty) {
+                        if (routeDetail != null &&
+                            routeDetail.segments.isNotEmpty) {
                           final steps = RouteMappingAdapter.buildRouteSteps(
                             routeDetail.segments,
                             destinationName: destination.name,
                           );
-                          routeManager.startJourney(steps, routeDetail.segments, replace: false);
+                          routeManager.startJourney(
+                            steps,
+                            routeDetail.segments,
+                            replace: false,
+                          );
                         } else {
                           // 폴백
                           Navigator.pushNamed(
@@ -1028,7 +1071,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
     );
   }
 
-  Widget _buildSummaryCard(RoutePathSummary route, RouteDetailResponse? detail) {
+  Widget _buildSummaryCard(
+    RoutePathSummary route,
+    RouteDetailResponse? detail,
+  ) {
     final totalTime = detail?.totalTime ?? route.totalTime;
     final totalFare = detail?.totalFare ?? route.totalFare;
     final now = DateTime.now();
@@ -1056,7 +1102,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
         children: [
           Text(
             '최적 경로',
-            style: AppTextStyles.body13Bold.copyWith(color: AppColors.primaryBlue),
+            style: AppTextStyles.body13Bold.copyWith(
+              color: AppColors.primaryBlue,
+            ),
           ),
           const SizedBox(height: 8),
           Text(
@@ -1098,19 +1146,32 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
             // 환승 지점 보정: 이전 세그먼트의 하차 정류장과 현재 승차 정류장 명칭이 같으면 서울 ID 차용
             if (resolvedArsId == null && index > 0) {
               final prev = _routeDetail!.segments[index - 1];
-              final prevName = RouteRealtimeAdapter.normalizeStationName(prev.endName);
-              final currentName = RouteRealtimeAdapter.normalizeStationName(segment.startName);
+              final prevName = RouteRealtimeAdapter.normalizeStationName(
+                prev.endName,
+              );
+              final currentName = RouteRealtimeAdapter.normalizeStationName(
+                segment.startName,
+              );
               if (prevName == currentName && prevName.isNotEmpty) {
-                resolvedArsId = prev.stations.isNotEmpty ? prev.stations.last.arsId : null;
+                resolvedArsId = prev.stations.isNotEmpty
+                    ? prev.stations.last.arsId
+                    : null;
               }
             }
 
-            String? resolvedEndArsId = segment.stations.isNotEmpty ? segment.stations.last.arsId : null;
+            String? resolvedEndArsId = segment.stations.isNotEmpty
+                ? segment.stations.last.arsId
+                : null;
             // 다음 세그먼트의 승차 정류장 명칭이 같으면 거기서 서울 ID를 가져와 채움
-            if (resolvedEndArsId == null && index < _routeDetail!.segments.length - 1) {
+            if (resolvedEndArsId == null &&
+                index < _routeDetail!.segments.length - 1) {
               final next = _routeDetail!.segments[index + 1];
-              final nextName = RouteRealtimeAdapter.normalizeStationName(next.startName);
-              final currentEndName = RouteRealtimeAdapter.normalizeStationName(segment.endName);
+              final nextName = RouteRealtimeAdapter.normalizeStationName(
+                next.startName,
+              );
+              final currentEndName = RouteRealtimeAdapter.normalizeStationName(
+                segment.endName,
+              );
               if (nextName == currentEndName && nextName.isNotEmpty) {
                 resolvedEndArsId = next.arsId;
                 if (resolvedEndArsId == null && next.stations.isNotEmpty) {
@@ -1132,7 +1193,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
 
             // 환승 여부 판단
             bool isTransfer = false;
-            if (segment.trafficType == 3 && index > 0 && index < _routeDetail!.segments.length - 1) {
+            if (segment.trafficType == 3 &&
+                index > 0 &&
+                index < _routeDetail!.segments.length - 1) {
               final prev = _routeDetail!.segments[index - 1].trafficType;
               final next = _routeDetail!.segments[index + 1].trafficType;
               if ((prev == 1 || prev == 2) && (next == 1 || next == 2)) {
@@ -1145,12 +1208,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
             if (segment.trafficType == 3) {
               if (index == 0 && _routeDetail!.segments.length > 1) {
                 final next = _routeDetail!.segments[index + 1];
-                if (next.trafficType == 1 && (next.startExitNo ?? '').isNotEmpty) {
+                if (next.trafficType == 1 &&
+                    (next.startExitNo ?? '').isNotEmpty) {
                   displayExitName = next.startExitNo;
                 }
               } else if (index > 0) {
                 final prev = _routeDetail!.segments[index - 1];
-                if (prev.trafficType == 1 && (prev.endExitNo ?? '').isNotEmpty) {
+                if (prev.trafficType == 1 &&
+                    (prev.endExitNo ?? '').isNotEmpty) {
                   displayExitName = prev.endExitNo;
                 }
               }
@@ -1184,27 +1249,23 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
               displayExitName: displayExitName,
             );
           }).toList()
-        : (nonNullArgs.selectedRoute.segments.asMap().entries)
-            .map(
-              (entry) {
-                final segment = entry.value;
-                return _TimelineSegment(
-                  trafficType: segment.trafficType,
-                  sectionTime: segment.sectionTime,
-                  distance: segment.distance,
-                  startName: segment.startName,
-                  endName: segment.endName,
-                  laneName: segment.laneName,
-                  startX: segment.startX,
-                  startY: segment.startY,
-                  endX: segment.endX,
-                  endY: segment.endY,
-                  startExitNo: segment.startExitNo,
-                  endExitNo: segment.endExitNo,
-                );
-              }
-            )
-            .toList();
+        : (nonNullArgs.selectedRoute.segments.asMap().entries).map((entry) {
+            final segment = entry.value;
+            return _TimelineSegment(
+              trafficType: segment.trafficType,
+              sectionTime: segment.sectionTime,
+              distance: segment.distance,
+              startName: segment.startName,
+              endName: segment.endName,
+              laneName: segment.laneName,
+              startX: segment.startX,
+              startY: segment.startY,
+              endX: segment.endX,
+              endY: segment.endY,
+              startExitNo: segment.startExitNo,
+              endExitNo: segment.endExitNo,
+            );
+          }).toList();
 
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
@@ -1223,7 +1284,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
             lng: nonNullArgs.start.lng,
           ),
           for (var index = 0; index < segments.length; index++)
-            _buildSegmentCard(index, segments[index], isLast: index == segments.length - 1),
+            _buildSegmentCard(
+              index,
+              segments[index],
+              isLast: index == segments.length - 1,
+            ),
           _buildNodeHeader(
             icon: Icons.flag_rounded,
             color: const Color(0xFFE04F5F),
@@ -1289,13 +1354,23 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
             child: Padding(
               padding: const EdgeInsets.only(top: 3),
               child: InkWell(
-                onTap: (lat != null && lng != null) 
-                  ? () {
-                      _sheetController.animateTo(0.2, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
-                      _innerScrollController?.animateTo(0.0, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
-                      _routeMapController?.runJavaScript('window.__moveTo($lat, $lng, 3);');
-                    }
-                  : null,
+                onTap: (lat != null && lng != null)
+                    ? () {
+                        _sheetController.animateTo(
+                          0.2,
+                          duration: const Duration(milliseconds: 300),
+                          curve: Curves.easeOut,
+                        );
+                        _innerScrollController?.animateTo(
+                          0.0,
+                          duration: const Duration(milliseconds: 300),
+                          curve: Curves.easeOut,
+                        );
+                        _routeMapController?.runJavaScript(
+                          'window.__moveTo($lat, $lng, 3);',
+                        );
+                      }
+                    : null,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1304,7 +1379,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
                         Text(title, style: AppTextStyles.body15Bold),
                         if (lat != null && lng != null) ...[
                           const SizedBox(width: 4),
-                          const Icon(Icons.location_on_outlined, size: 14, color: Colors.black38),
+                          const Icon(
+                            Icons.location_on_outlined,
+                            size: 14,
+                            color: Colors.black38,
+                          ),
                         ],
                       ],
                     ),
@@ -1320,10 +1399,17 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
     );
   }
 
-  Widget _buildSegmentCard(int index, _TimelineSegment segment, {required bool isLast}) {
+  Widget _buildSegmentCard(
+    int index,
+    _TimelineSegment segment, {
+    required bool isLast,
+  }) {
     final realtime = _realtimePanels[index];
     final isExpanded = _expandedSegments.contains(index);
-    final segmentColor = RouteColors.getColor(segment.trafficType, segment.laneName ?? segment.startName);
+    final segmentColor = RouteColors.getColor(
+      segment.trafficType,
+      segment.laneName ?? segment.startName,
+    );
 
     return IntrinsicHeight(
       child: Row(
@@ -1343,14 +1429,19 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
                   // 1. Boarding Stop Info (Only for transit)
                   if (segment.trafficType == 1 || segment.trafficType == 2) ...[
                     _buildStopHeader(
-                      name: _formatStationName(segment.startName ?? '승차 정류장', segment.trafficType),
+                      name: _formatStationName(
+                        segment.startName ?? '승차 정류장',
+                        segment.trafficType,
+                      ),
                       id: segment.arsId ?? segment.localStationId,
                       type: '승차',
                       isAlighting: false,
                       x: segment.startX,
                       y: segment.startY,
                       exitName: segment.startExitNo,
-                      infoText: segment.trafficType == 1 ? '빠른 하차 ${_quickExitHint(segment.endName)}' : null,
+                      infoText: segment.trafficType == 1
+                          ? '빠른 하차 ${_quickExitHint(segment.endName)}'
+                          : null,
                     ),
                     const SizedBox(height: 12),
                   ],
@@ -1375,24 +1466,34 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
                     _buildWalkingInfo(segment),
 
                   // 3. Intermediate Stops (Collapsible)
-                  if (segment.trafficType != 3 && segment.stations.isNotEmpty) ...[
+                  if (segment.trafficType != 3 &&
+                      segment.stations.isNotEmpty) ...[
                     const SizedBox(height: 16),
                     _buildIntermediateStopsRow(index, segment, isExpanded),
-                    if (isExpanded) _buildIntermediateStopsList(segment.stations, segmentColor),
+                    if (isExpanded)
+                      _buildIntermediateStopsList(
+                        segment.stations,
+                        segmentColor,
+                      ),
                   ],
 
                   // 4. Alighting Stop Info (Only for transit)
                   if (segment.trafficType == 1 || segment.trafficType == 2) ...[
                     const SizedBox(height: 16),
                     _buildStopHeader(
-                      name: _formatStationName(segment.endName ?? '하차 정류장', segment.trafficType),
+                      name: _formatStationName(
+                        segment.endName ?? '하차 정류장',
+                        segment.trafficType,
+                      ),
                       id: segment.endArsId ?? segment.endLocalStationId,
                       type: '하차',
                       isAlighting: true,
                       x: segment.endX,
                       y: segment.endY,
                       exitName: segment.endExitNo,
-                      infoText: segment.trafficType == 1 ? '내리는 문 ${_doorSideHint(segment.endName)}' : null,
+                      infoText: segment.trafficType == 1
+                          ? '내리는 문 ${_doorSideHint(segment.endName)}'
+                          : null,
                     ),
                   ],
 
@@ -1459,7 +1560,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
                   padding: const EdgeInsets.only(top: 2),
                   child: Text(
                     id,
-                    style: AppTextStyles.muted13.copyWith(fontSize: 14, color: AppColors.primaryBlue.withValues(alpha: 0.8)),
+                    style: AppTextStyles.muted13.copyWith(
+                      fontSize: 14,
+                      color: AppColors.primaryBlue.withValues(alpha: 0.8),
+                    ),
                   ),
                 ),
             ],
@@ -1468,9 +1572,19 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
         InkWell(
           onTap: (x != null && y != null)
               ? () {
-                  _sheetController.animateTo(0.2, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
-                  _innerScrollController?.animateTo(0.0, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
-                  _routeMapController?.runJavaScript('window.__moveTo($y, $x, 3);');
+                  _sheetController.animateTo(
+                    0.2,
+                    duration: const Duration(milliseconds: 300),
+                    curve: Curves.easeOut,
+                  );
+                  _innerScrollController?.animateTo(
+                    0.0,
+                    duration: const Duration(milliseconds: 300),
+                    curve: Curves.easeOut,
+                  );
+                  _routeMapController?.runJavaScript(
+                    'window.__moveTo($y, $x, 3);',
+                  );
                 }
               : null,
           child: Container(
@@ -1482,7 +1596,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
             child: Icon(
               Icons.location_on_outlined,
               size: 20,
-              color: (x != null && y != null) ? AppColors.primaryBlue : Colors.black26,
+              color: (x != null && y != null)
+                  ? AppColors.primaryBlue
+                  : Colors.black26,
             ),
           ),
         ),
@@ -1515,14 +1631,22 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
       ),
       child: Row(
         children: [
-          const Icon(Icons.directions_walk_rounded, size: 20, color: Color(0xFF4B5563)),
+          const Icon(
+            Icons.directions_walk_rounded,
+            size: 20,
+            color: Color(0xFF4B5563),
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Row(
               children: [
-                if (segment.displayExitName != null && segment.displayExitName!.isNotEmpty) ...[
+                if (segment.displayExitName != null &&
+                    segment.displayExitName!.isNotEmpty) ...[
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
                     decoration: BoxDecoration(
                       color: AppColors.primaryBlue,
                       borderRadius: BorderRadius.circular(6),
@@ -1572,9 +1696,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
     );
   }
 
-
-  Widget _buildIntermediateStopsRow(int index, _TimelineSegment segment, bool isExpanded) {
-    final stopCount = segment.stations.isNotEmpty ? segment.stations.length - 1 : 0;
+  Widget _buildIntermediateStopsRow(
+    int index,
+    _TimelineSegment segment,
+    bool isExpanded,
+  ) {
+    final stopCount = segment.stations.isNotEmpty
+        ? segment.stations.length - 1
+        : 0;
     final time = segment.sectionTime;
     final hasIntermediate = segment.stations.length > 2;
 
@@ -1601,7 +1730,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
             if (hasIntermediate) ...[
               const SizedBox(width: 4),
               Icon(
-                isExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+                isExpanded
+                    ? Icons.keyboard_arrow_up
+                    : Icons.keyboard_arrow_down,
                 size: 18,
                 color: Colors.black45,
               ),
@@ -1612,10 +1743,15 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
     );
   }
 
-  Widget _buildIntermediateStopsList(List<RouteStation> stations, Color segmentColor) {
+  Widget _buildIntermediateStopsList(
+    List<RouteStation> stations,
+    Color segmentColor,
+  ) {
     // 경유 정류장 목록은 승차 역을 제외하고 그 이후의 모든 역(하차 역 포함)을 표시한다.
     // 이는 'n개 정류장 이동'이라는 문구와 실제 표시되는 목록의 개수를 일치시키기 위함입니다.
-    final displayStations = stations.length > 1 ? stations.sublist(1) : <RouteStation>[];
+    final displayStations = stations.length > 1
+        ? stations.sublist(1)
+        : <RouteStation>[];
     if (displayStations.isEmpty) return const SizedBox.shrink();
 
     return Container(
@@ -1623,7 +1759,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
       padding: const EdgeInsets.only(left: 12, top: 4, bottom: 4),
       decoration: BoxDecoration(
         border: Border(
-          left: BorderSide(color: segmentColor.withValues(alpha: 0.3), width: 2),
+          left: BorderSide(
+            color: segmentColor.withValues(alpha: 0.3),
+            width: 2,
+          ),
         ),
       ),
       child: Column(
@@ -1691,10 +1830,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
               decoration: BoxDecoration(
                 color: Colors.white,
                 shape: BoxShape.circle,
-                border: Border.all(
-                  color: color,
-                  width: 2,
-                ),
+                border: Border.all(color: color, width: 2),
               ),
               child: Icon(
                 RouteColors.getIcon(trafficType),
@@ -1721,22 +1857,18 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
 
   Widget _buildRealtimeHeadline(RealtimePanelData realtime) {
     if (realtime.minutes != null || realtime.stops != null) {
+      final String minStr = realtime.minutes != null ? '${realtime.minutes}분' : '';
+      final String stopStr = realtime.stops != null ? '${realtime.stops}정거장 전' : '';
+      final String connector = (minStr.isNotEmpty && stopStr.isNotEmpty) ? ' · ' : '';
+
       return RichText(
         text: TextSpan(
           style: AppTextStyles.body15Bold.copyWith(color: Colors.black87),
           children: [
-            if (realtime.minutes != null)
-              TextSpan(
-                text: '${realtime.minutes}분',
-                style: const TextStyle(color: Color(0xFFD64545)),
-              ),
-            if (realtime.minutes != null && realtime.stops != null)
-              const TextSpan(text: ' '),
-            if (realtime.stops != null)
-              TextSpan(
-                text: '${realtime.stops}정거장',
-                style: const TextStyle(color: Color(0xFF99A1AD), fontWeight: FontWeight.normal),
-              ),
+            TextSpan(
+              text: '$minStr$connector$stopStr',
+              style: const TextStyle(color: Color(0xFFD64545)),
+            ),
             if (realtime.extraInfo != null && realtime.extraInfo!.isNotEmpty)
               TextSpan(
                 text: ' · ${realtime.extraInfo}',
@@ -1768,9 +1900,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
 
     return Text(
       realtime.headline,
-      style: AppTextStyles.body15Bold.copyWith(
-        color: const Color(0xFFD64545),
-      ),
+      style: AppTextStyles.body15Bold.copyWith(color: const Color(0xFFD64545)),
     );
   }
 
@@ -1782,7 +1912,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
   }) {
     final isBus = trafficType == 2;
     final isEmptyBus = isBus && realtime.details.isEmpty;
-    final isEmptySubway = !isBus && realtime.headline.isEmpty && realtime.message == null;
+    final isEmptySubway =
+        !isBus && realtime.headline.isEmpty && realtime.message == null;
 
     // 버스: 정보 없음 플레이스홀더 카드 표시
     if (isEmptyBus || isEmptySubway) {
@@ -1830,14 +1961,19 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (hasDetails) ...[
-            ...(isExpanded ? realtime.details : realtime.details.take(2)).map((rawDetail) {
+            ...(isExpanded ? realtime.details : realtime.details.take(2)).map((
+              rawDetail,
+            ) {
               final isBus = trafficType == 2;
-              
+
               if (isBus) {
                 final parts = rawDetail.split('@@');
-                final routeNo = parts.isNotEmpty ? parts[0] : rawDetail;
-                final statusText = parts.length > 1 ? parts[1] : '';
+                final fullRoute = parts.isNotEmpty ? parts[0] : rawDetail;
+                String statusText = parts.length > 1 ? parts[1] : '';
                 final congestion = parts.length > 2 ? parts[2] : '';
+
+                // statusText 정리
+                statusText = statusText.replaceAll('정거장 ', '정거장 · ');
 
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 10),
@@ -1845,25 +1981,21 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
                         decoration: BoxDecoration(
                           color: segmentColor,
                           borderRadius: BorderRadius.circular(6),
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              routeNo,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            const SizedBox(width: 3),
-                            const Icon(Icons.chevron_right, size: 14, color: Colors.white),
-                          ],
+                        child: Text(
+                          fullRoute.replaceAll(' ', ''),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -1877,54 +2009,76 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
                           ),
                         ),
                       ),
-                      if (congestion.isNotEmpty) () {
-                        final isLow = congestion.contains('여유');
-                        final isMid = congestion.contains('보통');
-                        final isHigh = congestion.contains('혼잡');
+                      if (congestion.isNotEmpty)
+                        () {
+                          final isLow = congestion.contains('여유');
+                          final isMid = congestion.contains('보통');
+                          final isHigh = congestion.contains('혼잡');
 
-                        final bgColor = isLow
-                            ? const Color(0xFFE6F4EA)
-                            : (isMid ? const Color(0xFFE8F0FE) : (isHigh ? const Color(0xFFFCE8E6) : const Color(0xFFF0F2F5)));
-                        final textColor = isLow
-                            ? const Color(0xFF1E8E3E)
-                            : (isMid ? const Color(0xFF1A73E8) : (isHigh ? const Color(0xFFD93025) : const Color(0xFF6B7280)));
+                          final bgColor = isLow
+                              ? const Color(0xFFE6F4EA)
+                              : (isMid
+                                    ? const Color(0xFFE8F0FE)
+                                    : (isHigh
+                                          ? const Color(0xFFFCE8E6)
+                                          : const Color(0xFFF0F2F5)));
+                          final textColor = isLow
+                              ? const Color(0xFF1E8E3E)
+                              : (isMid
+                                    ? const Color(0xFF1A73E8)
+                                    : (isHigh
+                                          ? const Color(0xFFD93025)
+                                          : const Color(0xFF6B7280)));
 
-                        return Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: bgColor,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            congestion,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: textColor,
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 3,
                             ),
-                          ),
-                        );
-                      }(),
+                            decoration: BoxDecoration(
+                              color: bgColor,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              congestion,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: textColor,
+                              ),
+                            ),
+                          );
+                        }(),
                     ],
                   ),
                 );
               } else {
                 // Subway
-                final isHighlight = rawDetail.contains('곧 도착') || rawDetail.contains('도착') || rawDetail.contains('진입') || rawDetail.contains('당역');
-                
+                final isHighlight =
+                    rawDetail.contains('곧 도착') ||
+                    rawDetail.contains('도착') ||
+                    rawDetail.contains('진입') ||
+                    rawDetail.contains('당역');
+
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Row(
                     children: [
-                      const Icon(Icons.subway, size: 16, color: Color(0xFF99A1AD)),
+                      const Icon(
+                        Icons.subway,
+                        size: 16,
+                        color: Color(0xFF99A1AD),
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          rawDetail,
+                          rawDetail.replaceAll(' / ', ' · '),
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
-                            color: isHighlight ? const Color(0xFFD64545) : const Color(0xFF1A1A2E),
+                            color: isHighlight
+                                ? const Color(0xFFD64545)
+                                : const Color(0xFF1A1A2E),
                           ),
                         ),
                       ),
@@ -1962,7 +2116,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
                     ),
                     const SizedBox(width: 2),
                     Icon(
-                      isExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_right,
+                      isExpanded
+                          ? Icons.keyboard_arrow_up
+                          : Icons.keyboard_arrow_right,
                       size: 16,
                       color: const Color(0xFF4A90D9),
                     ),
@@ -1997,7 +2153,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.lightbulb_outline_rounded, size: 16, color: Color(0xFF6B7280)),
+          const Icon(
+            Icons.lightbulb_outline_rounded,
+            size: 16,
+            color: Color(0xFF6B7280),
+          ),
           const SizedBox(width: 6),
           Expanded(
             child: Text(
@@ -2052,7 +2212,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
       );
 
       if (resolvedHeight != null) {
-        dottedConnector = SizedBox(height: resolvedHeight, child: dottedConnector);
+        dottedConnector = SizedBox(
+          height: resolvedHeight,
+          child: dottedConnector,
+        );
       }
       return dottedConnector;
     }
@@ -2191,15 +2354,16 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
   }
 
   void _startLocationTracking() {
-    _positionSubscription = Geolocator.getPositionStream(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.high,
-        distanceFilter: 3, // 3미터 이동 시마다 위치 갱신
-      ),
-    ).listen((position) {
-      if (!mounted) return;
-      _syncLocationToMap(position);
-    });
+    _positionSubscription =
+        Geolocator.getPositionStream(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            distanceFilter: 3, // 3미터 이동 시마다 위치 갱신
+          ),
+        ).listen((position) {
+          if (!mounted) return;
+          _syncLocationToMap(position);
+        });
   }
 
   Future<void> _syncHeadingToMap() async {
@@ -2221,12 +2385,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> with SingleTicker
 
     try {
       _lastHeadingSent = heading;
-      await _routeMapController!.runJavaScript('window.__setHeading($heading);');
+      await _routeMapController!.runJavaScript(
+        'window.__setHeading($heading);',
+      );
     } catch (_) {}
   }
 
   Future<void> _syncLocationToMap(Position position) async {
-     if (!_isRouteMapReady || _routeMapController == null) {
+    if (!_isRouteMapReady || _routeMapController == null) {
       return;
     }
     try {
