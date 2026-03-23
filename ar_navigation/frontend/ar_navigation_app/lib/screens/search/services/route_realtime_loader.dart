@@ -5,12 +5,14 @@ import 'route_realtime_adapter.dart';
 
 /// RouteSegmentDetail 기반 실시간 도착 정보를 로드하는 헬퍼.
 class RouteRealtimeLoader {
-  RouteRealtimeLoader({RouteApiService? api})
-      : _api = api ?? RouteApiService();
+  RouteRealtimeLoader({RouteApiService? api}) : _api = api ?? RouteApiService();
 
   final RouteApiService _api;
 
-  Future<RealtimePanelData> load(RouteSegmentDetail segment, {bool isRiding = false}) async {
+  Future<RealtimePanelData> load(
+    RouteSegmentDetail segment, {
+    bool isRiding = false,
+  }) async {
     if (segment.trafficType == 1) {
       return _loadSubway(segment, isRiding: isRiding);
     }
@@ -20,8 +22,11 @@ class RouteRealtimeLoader {
     return const RealtimePanelData.empty();
   }
 
-  Future<RealtimePanelData> _loadSubway(RouteSegmentDetail segment, {bool isRiding = false}) async {
-    final stationCandidates = isRiding 
+  Future<RealtimePanelData> _loadSubway(
+    RouteSegmentDetail segment, {
+    bool isRiding = false,
+  }) async {
+    final stationCandidates = isRiding
         ? _buildSubwayEndStationCandidates(segment)
         : RouteRealtimeAdapter.buildSubwayStationCandidates(segment);
     if (stationCandidates.isEmpty) {
@@ -35,14 +40,18 @@ class RouteRealtimeLoader {
         if (arrivals.isNotEmpty) {
           return RouteRealtimeAdapter.buildSubwayFromArrival(
             arrivals,
-            targetStationNames: RouteRealtimeAdapter.buildFutureStationNames(segment, station),
+            targetStationNames: RouteRealtimeAdapter.buildFutureStationNames(
+              segment,
+              station,
+            ),
           );
         }
       } catch (_) {}
     }
 
-    final lineCandidates =
-        RouteRealtimeAdapter.buildSubwayLineCandidates(segment.laneName);
+    final lineCandidates = RouteRealtimeAdapter.buildSubwayLineCandidates(
+      segment.laneName,
+    );
     if (lineCandidates.isEmpty) {
       return const RealtimePanelData.empty();
     }
@@ -64,11 +73,13 @@ class RouteRealtimeLoader {
     return const RealtimePanelData.empty();
   }
 
-  Future<RealtimePanelData> _loadBus(RouteSegmentDetail segment, {bool isRiding = false}) async {
-    final stationCandidates = isRiding 
-        ? _buildBusEndStationCandidates(segment) 
+  Future<RealtimePanelData> _loadBus(
+    RouteSegmentDetail segment, {
+    bool isRiding = false,
+  }) async {
+    final stationCandidates = isRiding
+        ? _buildBusEndStationCandidates(segment)
         : _buildBusStationCandidates(segment);
-    final fallbackLocalStationId = _resolveLocalStationId(segment);
     final localRouteId = _resolveLocalRouteId(segment);
     if (stationCandidates.isEmpty) {
       return const RealtimePanelData.empty();
@@ -78,7 +89,8 @@ class RouteRealtimeLoader {
       try {
         final arrivals = await _api.searchBusArrival(
           stationId: candidate.key,
-          localStationId: candidate.value ?? fallbackLocalStationId,
+          localStationId: candidate.value ??
+              _resolveLocalStationId(segment, isRiding: isRiding),
           localRouteId: localRouteId,
         );
         final panel = RouteRealtimeAdapter.buildBus(
@@ -101,7 +113,9 @@ class RouteRealtimeLoader {
     if (segment.stations.isNotEmpty) {
       final last = segment.stations.last;
       if (last.stationId != null) {
-        candidates.add(MapEntry(last.stationId.toString(), last.localStationId));
+        candidates.add(
+          MapEntry(last.stationId.toString(), last.localStationId),
+        );
       }
     }
     return candidates;
@@ -136,55 +150,43 @@ class RouteRealtimeLoader {
       candidates.add(MapEntry(stationValue, localValue));
     }
 
+    // 1) 시작 역 이름과 일치하는 역 정보만 추가
     final normalizedStart = RouteRealtimeAdapter.normalizeStationName(
       segment.startName,
     );
 
     for (final station in segment.stations) {
-      if (RouteRealtimeAdapter.normalizeStationName(station.name) !=
+      if (RouteRealtimeAdapter.normalizeStationName(station.name) ==
           normalizedStart) {
-        continue;
+        addCandidate(station.stationId, station.localStationId);
       }
-      addCandidate(station.stationId, station.localStationId);
     }
 
+    // 2) 세그먼트 루트 레벨의 역 정보 추가
     addCandidate(segment.stationId, segment.localStationId);
-
-    for (final station in segment.stations) {
-      addCandidate(station.stationId, station.localStationId);
-    }
 
     return candidates;
   }
 
-  String? _resolveLocalStationId(RouteSegmentDetail segment) {
-    final fromSegment = segment.localStationId?.trim();
-    if (fromSegment != null && fromSegment.isNotEmpty) {
-      return fromSegment;
-    }
-
-    final normalizedStart = RouteRealtimeAdapter.normalizeStationName(
-      segment.startName,
-    );
-    for (final station in segment.stations) {
-      if (RouteRealtimeAdapter.normalizeStationName(station.name) !=
-          normalizedStart) {
-        continue;
+  String? _resolveLocalStationId(RouteSegmentDetail segment,
+      {required bool isRiding}) {
+    if (isRiding) {
+      // 도착지 조회 시: 정류장 리스트의 마지막 정류장 ID 사용
+      if (segment.stations.isNotEmpty) {
+        return segment.stations.last.localStationId?.trim();
       }
-      final candidate = station.localStationId?.trim();
-      if (candidate != null && candidate.isNotEmpty) {
-        return candidate;
+      return null;
+    } else {
+      // 출발지 조회 시: 세그먼트 레벨 ID 혹은 리스트의 첫 번째 정류장 ID 사용
+      final fromSegment = segment.localStationId?.trim();
+      if (fromSegment != null && fromSegment.isNotEmpty) {
+        return fromSegment;
       }
-    }
-
-    for (final station in segment.stations) {
-      final candidate = station.localStationId?.trim();
-      if (candidate != null && candidate.isNotEmpty) {
-        return candidate;
+      if (segment.stations.isNotEmpty) {
+        return segment.stations.first.localStationId?.trim();
       }
+      return null;
     }
-
-    return null;
   }
 
   String? _resolveLocalRouteId(RouteSegmentDetail segment) {
@@ -197,5 +199,35 @@ class RouteRealtimeLoader {
       return null;
     }
     return candidate;
+  }
+
+  /// 탑승 후: bus_id로 노선 전체 버스 실시간 위치 조회 → [BusLocationSnapshot] 목록 반환.
+  /// [matchedPlateNo] 로 타겟 버스를 특정할 수 있으면 해당 버스를 맨 앞에 배치한다.
+  Future<List<BusLocationSnapshot>> loadBusLocations(
+    RouteSegmentDetail segment, {
+    String? matchedPlateNo,
+  }) async {
+    final busId = segment.busId?.toString();
+    if (busId == null || busId.isEmpty) return const [];
+
+    try {
+      final rawList = await _api.searchBusLocation(busId: busId);
+      final snapshots = rawList
+          .map((json) => BusLocationSnapshot.fromJson(json))
+          .where((s) => s.busPlateNo.isNotEmpty)
+          .toList();
+
+      if (matchedPlateNo != null && matchedPlateNo.length >= 4) {
+        final suffix = matchedPlateNo.substring(matchedPlateNo.length - 4);
+        snapshots.sort((a, b) {
+          final aMatch = a.busPlateNo.endsWith(suffix) ? 0 : 1;
+          final bMatch = b.busPlateNo.endsWith(suffix) ? 0 : 1;
+          return aMatch.compareTo(bMatch);
+        });
+      }
+      return snapshots;
+    } catch (_) {
+      return const [];
+    }
   }
 }

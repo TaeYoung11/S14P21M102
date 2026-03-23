@@ -38,9 +38,9 @@ class RouteApiService {
   final String _realtimeBaseUrl;
 
   // 버스 실시간 API는 일일 쿼터가 낮아 프론트에서 강하게 호출을 제한한다.
-  static const Duration _busArrivalCacheTtl = Duration(seconds: 75);
-  static const Duration _busArrivalEmptyCacheTtl = Duration(seconds: 25);
-  static const Duration _busArrivalMinCallInterval = Duration(seconds: 15);
+  static const Duration _busArrivalCacheTtl = Duration(seconds: 15);
+  static const Duration _busArrivalEmptyCacheTtl = Duration(seconds: 10);
+  static const Duration _busArrivalMinCallInterval = Duration(seconds: 5);
   static const int _dailyBusRequestCap = 900;
   static final Map<String, _BusArrivalCacheEntry> _busArrivalCache = {};
   static final Map<String, Future<List<Map<String, dynamic>>>>

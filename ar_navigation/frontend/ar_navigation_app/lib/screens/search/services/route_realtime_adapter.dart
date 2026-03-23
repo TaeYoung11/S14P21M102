@@ -109,6 +109,25 @@ class RouteRealtimeAdapter {
         ? (message ?? '도착 중') + formatDirectionText
         : '$topMinutes분 / $topStops정거장 전$formatDirectionText';
 
+    // snapshots 리스트를 BusArrivalSnapshot 모델로 채움 (차량 추적 용도)
+    final snapshots = sorted.map((item) {
+      final rawDt = _toInt(item['barvl_dt']);
+      final minutes = rawDt > 0 ? _secondsToMinutesCeil(rawDt) : 0;
+      final stops = _estimateSubwayStopsAway(item, minutes);
+      final msg = _toString(item['arvl_msg2']);
+      final isArrived = msg.contains('당역') || msg.contains('도착') || msg.contains('진입') || (minutes <= 0 && stops <= 0);
+      
+      return BusArrivalSnapshot(
+        routeNo: lineText,
+        remainMinutes: minutes,
+        stationsLeft: stops,
+        plateNo: _toString(item['btrainNo'] ?? item['btrain_no'] ?? item['trainNo']), // 지하철 열차 번호를 plateNo 필드에 저장
+        vehId: _toString(item['btrainNo'] ?? item['btrain_no'] ?? item['trainNo']),
+        isArrivingSoon: isArrived,
+        congestion: _toString(item['trainStatus'] ?? item['train_status']),
+      );
+    }).toList();
+
     return RealtimePanelData(
       headline: finalHeadline.trim(),
       details: details,
@@ -117,7 +136,7 @@ class RouteRealtimeAdapter {
       stops: isArrivingActual ? null : topStops,
       message: message,
       extraInfo: extraInfo,
-      snapshots: const [],
+      snapshots: snapshots,
     );
   }
 
@@ -207,6 +226,40 @@ class RouteRealtimeAdapter {
       message: _subwayLocationStatusLabel(first.trainStatus),
       extraInfo: '$selectedStation 방면',
       snapshots: const [],
+    );
+  }
+
+
+  static RealtimePanelData buildBusFromLocationSnapshots(
+    List<Map<String, dynamic>> records, {
+    String? laneName,
+    int? boardingSeq,
+  }) {
+    if (records.isEmpty) return const RealtimePanelData.empty();
+    
+    final snapshots = records.map((rec) {
+      final seq = _toInt(rec['stationSeq'] ?? rec['stSeq'] ?? rec['curr_st_seq']);
+      final stopsLeft = (boardingSeq != null) ? (boardingSeq - seq) : 0;
+      
+      return BusArrivalSnapshot(
+        routeNo: laneName ?? '',
+        remainMinutes: 0,
+        stationsLeft: stopsLeft >= 0 ? stopsLeft : 0,
+        plateNo: _toString(rec['plainNo'] ?? rec['plateNo'] ?? rec['plate_no']),
+        vehId: _toString(rec['vehId'] ?? rec['veh_id']),
+        congestion: _parseCongestion(rec),
+        isArrivingSoon: stopsLeft == 1,
+      );
+    }).toList();
+
+    return RealtimePanelData(
+      headline: snapshots.isNotEmpty 
+          ? '${snapshots.first.plateNo} 운행 중' 
+          : '후속 차량 조회 성공',
+      details: snapshots.map((s) => s.plateNo ?? '').toList(),
+      expandLabel: '버스 위치 정보 더보기',
+      message: '후속 차량 물리적 순서 조회 완료',
+      snapshots: snapshots,
     );
   }
 
@@ -303,6 +356,66 @@ class RouteRealtimeAdapter {
     );
   }
 
+  static RealtimePanelData filterWithTargetVehicle(
+    RealtimePanelData data, {
+    String? vehId,
+    String? plateNo,
+  }) {
+    if (data.snapshots.isEmpty) return data;
+    
+    BusArrivalSnapshot? best;
+    
+    if (vehId != null || plateNo != null) {
+      final targetPlateSuffix = (plateNo != null && plateNo.length >= 4)
+          ? plateNo.substring(plateNo.length - 4)
+          : plateNo;
+
+      final matches = data.snapshots.where((s) {
+        if (vehId != null && s.vehId == vehId) return true;
+        if (targetPlateSuffix != null && s.plateNo != null && s.plateNo!.length >= 4) {
+          final sP = s.plateNo!;
+          final sPSuffix = sP.substring(sP.length - 4);
+          if (sPSuffix == targetPlateSuffix) return true;
+        }
+        return false;
+      }).toList();
+      
+      if (matches.isNotEmpty) {
+        best = matches.first;
+      }
+    }
+
+    // 매칭된 특정 차량이 없으면 첫 번째 스냅샷을 기본값으로 사용
+    best ??= data.snapshots.first;
+
+    final status = (best.isArrivingSoon || (best.remainMinutes <= 0 && best.stationsLeft <= 0))
+        ? '곧 도착'
+        : _formatRealtimeStatus(best.stationsLeft, best.remainMinutes);
+        
+    // extraInfo가 이미 방향 정보를 담고 있을 수 있으므로 (지하철의 경우) 중복 피하며 병합
+    final originalExtra = data.extraInfo ?? '';
+    final plate = best.plateNo ?? '';
+    final congestion = best.congestion ?? '';
+    
+    // 이미 포함되어 있는지 체크하며 필드 구성
+    final infoParts = <String>[];
+    if (originalExtra.isNotEmpty) infoParts.add(originalExtra);
+    if (congestion.isNotEmpty && !originalExtra.contains(congestion)) infoParts.add(congestion);
+    if (plate.isNotEmpty && !originalExtra.contains(plate)) infoParts.add(plate);
+
+    return RealtimePanelData(
+      headline: '${best.routeNo} $plate $status'.trim(),
+      details: data.details,
+      expandLabel: data.expandLabel,
+      minutes: (best.isArrivingSoon || (best.remainMinutes <= 0 && best.stationsLeft <= 0)) ? null : best.remainMinutes,
+      stops: (best.isArrivingSoon || (best.remainMinutes <= 0 && best.stationsLeft <= 0)) ? null : best.stationsLeft,
+      message: (best.isArrivingSoon || (best.remainMinutes <= 0 && best.stationsLeft <= 0)) ? '곧 도착' : null,
+      extraInfo: infoParts.join(' · '),
+      snapshots: data.snapshots,
+      matchedSnapshot: best,
+    );
+  }
+
   static List<String> buildSubwayLineCandidates(String? laneName) {
     final raw = (laneName ?? '').trim();
     if (raw.isEmpty) {
@@ -364,10 +477,6 @@ class RouteRealtimeAdapter {
     }
 
     addCandidateVariants(segment.startName);
-    addCandidateVariants(segment.endName);
-    for (final station in segment.stations) {
-      addCandidateVariants(station.name);
-    }
 
     return candidates.toList();
   }

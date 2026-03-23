@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:kakao_map_plugin/kakao_map_plugin.dart';
@@ -72,13 +73,42 @@ class MyApp extends StatelessWidget {
       theme: AppTheme.light,
       navigatorKey: RouteManager.instance.navigatorKey,
       builder: (context, child) {
-        // MediaQuery를 사용하여 앱 전체의 텍스트 크기를 일괄 조절합니다.
-        // 0.85를 더 작게 하려면 0.8, 더 크게 하려면 0.9 등으로 조절하세요. (기본값 1.0)
-        return MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: const TextScaler.linear(0.9)),
-          child: child!,
+        return Stack(
+          children: [
+            MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(0.9)),
+              child: child!,
+            ),
+            // [테스트용] 단계별 이동 수동 버튼
+            ListenableBuilder(
+              listenable: RouteManager.instance,
+              builder: (context, _) {
+                if (!kDebugMode || !RouteManager.instance.isActive) return const SizedBox.shrink();
+                return Positioned(
+                  right: 16,
+                  bottom: 350, // 다른 UI들과 겹치지 않도록 더 위로 고정
+                  child: Material(
+                    color: Colors.transparent,
+                    child: Opacity(
+                      opacity: 0.85,
+                      child: FloatingActionButton.extended(
+                        heroTag: 'debug_next_step',
+                        onPressed: () => RouteManager.instance.nextStep(),
+                        backgroundColor: Colors.redAccent,
+                        icon: const Icon(Icons.skip_next, color: Colors.white),
+                        label: const Text(
+                          "테스트: 다음단계",
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
         );
       },
       onGenerateRoute: AppRouter.generateRoute,

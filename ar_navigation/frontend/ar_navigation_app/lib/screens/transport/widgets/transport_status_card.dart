@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../css_style.dart';
 import '../../ar/models/transport_type.dart';
+import '../../search/models/route_ui_models.dart';
 
 /// 실시간 이동 상태를 표시하는 카드 위젯.
 ///
@@ -12,9 +13,13 @@ class TransportStatusCard extends StatelessWidget {
   final String vehicleName;
   final String currentStation;
   final String nextStation;
+  final String? finalStation;
   final double progress; // 0.0 ~ 1.0
   final String? statusMessage;
   final String? vehicleId;
+  final List<BusArrivalSnapshot>? followingSnapshots;
+  /// 탑승 후 버스 위치 API에서 가져온 실시간 정보 (혼잡도, 저상버스 등)
+  final BusLocationSnapshot? busLocationInfo;
 
   const TransportStatusCard({
     super.key,
@@ -22,9 +27,12 @@ class TransportStatusCard extends StatelessWidget {
     required this.vehicleName,
     required this.currentStation,
     required this.nextStation,
+    this.finalStation,
     this.progress = 0.0,
     this.statusMessage,
     this.vehicleId,
+    this.followingSnapshots,
+    this.busLocationInfo,
   });
 
   IconData get _icon => switch (transportType) {
@@ -83,7 +91,7 @@ class TransportStatusCard extends StatelessWidget {
                       ),
                       const SizedBox(width: 6),
                       Text(
-                        'ID: $vehicleId',
+                        '${transportType == TransportType.bus ? "차량" : "ID"}: $vehicleId',
                         style: TextStyle(
                           color: AppColors.primary.withValues(alpha: 0.8),
                           fontSize: 11,
@@ -98,31 +106,51 @@ class TransportStatusCard extends StatelessWidget {
           ),
           const SizedBox(height: 20),
 
-          // ── 현재 → 다음 역 ──
+          // ── 현재 → 다음 → 목적지 (3단계 레이아웃) ──
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
+                flex: 10,
                 child: _StationInfo(
                   label: '현재',
                   name: currentStation,
-                  isNext: false,
+                  isHighlight: true,
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Icon(
-                  Icons.arrow_forward_rounded,
-                  color: AppColors.primary.withValues(alpha: 0.6),
-                  size: 24,
+              const Expanded(
+                flex: 3,
+                child: Padding(
+                  padding: EdgeInsets.only(top: 24),
+                  child: Icon(Icons.chevron_right_rounded, color: Colors.black12, size: 20),
                 ),
               ),
               Expanded(
+                flex: 10,
                 child: _StationInfo(
                   label: '다음',
                   name: nextStation,
-                  isNext: true,
+                  isHighlight: false,
                 ),
               ),
+              if (finalStation != null) ...[
+                const Expanded(
+                  flex: 3,
+                  child: Padding(
+                    padding: EdgeInsets.only(top: 24),
+                    child: Icon(Icons.chevron_right_rounded, color: Colors.black12, size: 20),
+                  ),
+                ),
+                Expanded(
+                  flex: 10,
+                  child: _StationInfo(
+                    label: '목적지',
+                    name: finalStation!,
+                    isHighlight: false,
+                    isFinal: true,
+                  ),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 30),
@@ -133,8 +161,11 @@ class TransportStatusCard extends StatelessWidget {
             icon: _icon,
           ),
 
+          if (statusMessage != null ||
+              (followingSnapshots != null && followingSnapshots!.isNotEmpty))
+            const SizedBox(height: 18),
+
           if (statusMessage != null) ...[
-            const SizedBox(height: 16),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -158,47 +189,177 @@ class TransportStatusCard extends StatelessWidget {
               ],
             ),
           ],
+
+          // ── 탑승 후 버스 위치 정보 (혼잡도 · 저상버스 · 차량번호) ──
+          if (busLocationInfo != null) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                if (busLocationInfo!.congestion != null)
+                  _infoChip(
+                    icon: Icons.people_alt_rounded,
+                    label: busLocationInfo!.congestion!,
+                    color: _congestionColor(busLocationInfo!.congestion!),
+                  ),
+                if (busLocationInfo!.lowBusYn == 'Y')
+                  _infoChip(
+                    icon: Icons.accessible_rounded,
+                    label: '저상버스',
+                    color: Colors.teal,
+                  ),
+                if (busLocationInfo!.busPlateNo.isNotEmpty)
+                  _infoChip(
+                    icon: Icons.directions_bus_rounded,
+                    label: busLocationInfo!.busPlateNo,
+                    color: Colors.blueGrey,
+                  ),
+              ],
+            ),
+          ],
+
+          if (followingSnapshots != null &&
+              followingSnapshots!.isNotEmpty) ...[
+            if (statusMessage != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Divider(
+                  color: Colors.grey.withValues(alpha: 0.1),
+                  height: 1,
+                  indent: 40,
+                  endIndent: 40,
+                ),
+              ),
+            ...followingSnapshots!.take(3).map((s) => Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.history_rounded,
+                          size: 14, color: Colors.blue.withValues(alpha: 0.7)),
+                      const SizedBox(width: 6),
+                      Text(
+                        '${s.plateNo != null ? "${s.plateNo} · " : ""}${s.remainMinutes > 0 ? "${s.remainMinutes}분" : "곧 도착"}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Colors.blue,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (s.congestion != null) ...[
+                        const SizedBox(width: 4),
+                        Text(
+                          '(${s.congestion})',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Colors.blue.withValues(alpha: 0.6),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                )),
+          ],
         ],
       ),
     );
   }
 }
 
+Widget _infoChip({
+  required IconData icon,
+  required String label,
+  required Color color,
+}) {
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: 0.1),
+      borderRadius: BorderRadius.circular(8),
+      border: Border.all(color: color.withValues(alpha: 0.2)),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: color),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.bold,
+            color: color,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+Color _congestionColor(String congestion) {
+  switch (congestion) {
+    case '여유':
+      return Colors.green;
+    case '보통':
+      return Colors.orange;
+    case '혼잡':
+    case '매우혼잡':
+      return Colors.red;
+    default:
+      return Colors.grey;
+  }
+}
+
 class _StationInfo extends StatelessWidget {
   final String label;
   final String name;
-  final bool isNext;
+  final bool isHighlight;
+  final bool isFinal;
 
   const _StationInfo({
     required this.label,
     required this.name,
-    required this.isNext,
+    this.isHighlight = false,
+    this.isFinal = false,
   });
 
   @override
   Widget build(BuildContext context) {
     return Column(
-      crossAxisAlignment: isNext ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            color: isNext ? AppColors.muted : AppColors.primary,
-            fontWeight: isNext ? FontWeight.normal : FontWeight.bold,
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          decoration: BoxDecoration(
+            color: isHighlight
+                ? AppColors.primary.withValues(alpha: 0.1)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              color: isHighlight ? AppColors.primary : AppColors.muted,
+              fontWeight: isHighlight ? FontWeight.bold : FontWeight.normal,
+            ),
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         Text(
           name,
           style: TextStyle(
-            fontSize: isNext ? 20 : 22,
-            fontWeight: FontWeight.w800,
-            color: isNext ? Colors.black87 : AppColors.primary,
+            fontSize: isHighlight ? 16 : 14,
+            fontWeight: isHighlight || isFinal ? FontWeight.w800 : FontWeight.w600,
+            color: isHighlight
+                ? AppColors.primary
+                : (isFinal ? Colors.black87 : Colors.black45),
           ),
-          maxLines: 1,
+          maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          textAlign: isNext ? TextAlign.end : TextAlign.start,
+          textAlign: TextAlign.center,
         ),
       ],
     );

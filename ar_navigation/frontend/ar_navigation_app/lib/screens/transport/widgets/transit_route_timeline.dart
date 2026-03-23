@@ -18,10 +18,18 @@ class TransitRouteTimeline extends StatelessWidget {
   /// 실시간 데이터 (정거장 수 기반 현재 위치 계산)
   final RealtimePanelData? realtimePanel;
 
+  /// 탑승(출발) 정류장의 후속 차량 정보
+  final List<BusArrivalSnapshot>? boardingSnapshots;
+
+  /// 출발 정류장 기준 실시간 여부 (true면 stops를 출발지부터의 거리로 해석)
+  final bool isOriginRelative;
+
   const TransitRouteTimeline({
     super.key,
     required this.segment,
     this.realtimePanel,
+    this.boardingSnapshots,
+    this.isOriginRelative = false,
   });
 
   @override
@@ -37,8 +45,14 @@ class TransitRouteTimeline extends StatelessWidget {
     // stops = 목적지까지 남은 정거장 수 → currentIdx = total - stops - 1
     final remainingStops = realtimePanel?.stops;
     final int currentIdx;
-    if (remainingStops != null && remainingStops >= 0) {
-      currentIdx = (totalCount - 1 - remainingStops).clamp(0, totalCount - 1);
+    if (remainingStops != null) {
+      if (isOriginRelative) {
+        // 출발지 기준: index = 0(출발지) - 남은정거장
+        currentIdx = (0 - remainingStops).toInt();
+      } else {
+        // 목적지 기준: index = (전체-1) - 남은정거장
+        currentIdx = (totalCount - 1 - remainingStops).toInt();
+      }
     } else {
       currentIdx = 0; // 실시간 데이터 없으면 첫 정류장 강조
     }
@@ -63,6 +77,7 @@ class TransitRouteTimeline extends StatelessWidget {
           transportType: segment.trafficType == 1
               ? TransportType.subway
               : TransportType.bus,
+          snapshots: isStart ? boardingSnapshots : null,
         );
       },
     );
@@ -92,6 +107,7 @@ class _TimelineNode extends StatelessWidget {
   final bool isStart;
   final bool isLast;
   final TransportType transportType;
+  final List<BusArrivalSnapshot>? snapshots;
 
   const _TimelineNode({
     required this.name,
@@ -100,6 +116,7 @@ class _TimelineNode extends StatelessWidget {
     required this.isStart,
     required this.isLast,
     required this.transportType,
+    this.snapshots,
   });
 
   Color get _lineColor {
@@ -225,6 +242,22 @@ class _TimelineNode extends StatelessWidget {
                       style: TextStyle(fontSize: 11, color: Colors.grey[500]),
                     ),
                   ],
+                  if (snapshots != null && snapshots!.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    ...snapshots!.take(3).map((s) => Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Row(
+                        children: [
+                          Icon(Icons.history_rounded, size: 12, color: Colors.blue.withValues(alpha: 0.6)),
+                          const SizedBox(width: 4),
+                          Text(
+                            '${s.plateNo != null ? "${s.plateNo} · " : ""}다음 ${s.remainMinutes > 0 ? "${s.remainMinutes}분" : "곧 도착"}',
+                            style: const TextStyle(fontSize: 11, color: Colors.blue, fontWeight: FontWeight.bold),
+                          ),
+                        ],
+                      ),
+                    )),
+                  ],
                   if (isLast && !isCurrent) ...[
                     const SizedBox(height: 2),
                     Text(
@@ -253,6 +286,8 @@ void showTransitRouteSheet(
   BuildContext context, {
   required RouteSegmentDetail segment,
   RealtimePanelData? realtimePanel,
+  List<BusArrivalSnapshot>? boardingSnapshots,
+  bool isOriginRelative = false,
 }) {
   showModalBottomSheet(
     context: context,
@@ -261,6 +296,8 @@ void showTransitRouteSheet(
     builder: (ctx) => _TransitRouteSheet(
       segment: segment,
       realtimePanel: realtimePanel,
+      boardingSnapshots: boardingSnapshots,
+      isOriginRelative: isOriginRelative,
     ),
   );
 }
@@ -268,10 +305,14 @@ void showTransitRouteSheet(
 class _TransitRouteSheet extends StatelessWidget {
   final RouteSegmentDetail segment;
   final RealtimePanelData? realtimePanel;
+  final List<BusArrivalSnapshot>? boardingSnapshots;
+  final bool isOriginRelative;
 
   const _TransitRouteSheet({
     required this.segment,
     this.realtimePanel,
+    this.boardingSnapshots,
+    this.isOriginRelative = false,
   });
 
   String get _headerTitle {
@@ -350,6 +391,8 @@ class _TransitRouteSheet extends StatelessWidget {
               child: TransitRouteTimeline(
                 segment: segment,
                 realtimePanel: realtimePanel,
+                boardingSnapshots: boardingSnapshots,
+                isOriginRelative: isOriginRelative,
               ),
             ),
           ),

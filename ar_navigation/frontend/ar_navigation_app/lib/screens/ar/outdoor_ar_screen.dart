@@ -102,6 +102,10 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
   double? _headingDegrees;
   double? _lastHeadingSent;
 
+  // [Mock 전용] 테스트용 가상 위치 이동 상태
+  bool _isMockLocation = false;
+  int _mockPointIndex = 0;
+
   @override
   void initState() {
     super.initState();
@@ -483,163 +487,187 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
           locationSettings: AndroidSettings(
             accuracy: LocationAccuracy.high,
             distanceFilter: 1,
-            intervalDuration: const Duration(milliseconds: 500), // [개선] 0.5초 주기로 갱신 속도 향상
+            intervalDuration: const Duration(milliseconds: 500),
           ),
         ).listen((Position position) {
-          if (!mounted) return;
-          final corrected = _applyLocationCorrection(position);
-          final heading = _headingDegrees ?? 0;
-          final arState = _computeArState(corrected, headingDegrees: heading);
+          if (_isMockLocation) return; // Mock 모드면 실제 GPS 무시
+          _updateCurrentLocation(position);
+        });
+  }
 
-          // 이미 경로가 패치되지 않았다면 현재 위치 기반으로 패치
-          if (!_hasFetchedRoute &&
-              !_isFetchingRoute &&
-              _destinationLatitude != null &&
-              _destinationLongitude != null) {
-            _isFetchingRoute = true;
-            _fetchAndSetRoute(corrected);
+  /// 공통 위치 업데이트 처리 로직 (실제 GPS + Mock 버튼 공유)
+  void _updateCurrentLocation(Position position) {
+    if (!mounted) return;
+    final corrected = _applyLocationCorrection(position);
+    final heading = _headingDegrees ?? 0;
+    final arState = _computeArState(corrected, headingDegrees: heading);
+
+    // 이미 경로가 패치되지 않았다면 현재 위치 기반으로 패치
+    if (!_hasFetchedRoute &&
+        !_isFetchingRoute &&
+        _destinationLatitude != null &&
+        _destinationLongitude != null) {
+      _isFetchingRoute = true;
+      _fetchAndSetRoute(corrected);
+    }
+
+    setState(() {
+      _currentPosition = corrected;
+      final destLat = _destinationLatitude;
+      final destLng = _destinationLongitude;
+      if (destLat != null && destLng != null) {
+        remainingDistance = Geolocator.distanceBetween(
+          corrected.latitude,
+          corrected.longitude,
+          destLat,
+          destLng,
+        );
+
+        if (remainingDistance > 1000000) {
+          remainingDistance = 0;
+        }
+
+        if (remainingDistance <= 50 && !_notifiedApproaching) {
+          _notifiedApproaching = true;
+          _notifyVibration(isArrival: false);
+        }
+
+        if (remainingDistance < 15) {
+          if (!_notifiedArrived) {
+            _notifiedArrived = true;
+            _notifyVibration(isArrival: true);
           }
+          if (!_exitConfirmShown) {
+            final seg = _routeStep?.segment;
+            if (seg != null) {
+              final rm = RouteManager.instance;
+              final nextIndex = rm.currentIndex + 1;
+              final nextStep = (nextIndex < rm.steps.length)
+                  ? rm.steps[nextIndex]
+                  : null;
+              final nextSeg = nextStep?.segment;
 
-          setState(() {
-            _currentPosition = corrected;
-            final destLat = _destinationLatitude;
-            final destLng = _destinationLongitude;
-            if (destLat != null && destLng != null) {
-              remainingDistance = Geolocator.distanceBetween(
-                corrected.latitude,
-                corrected.longitude,
-                destLat,
-                destLng,
-              );
+              final exitLat =
+                  nextSeg?.startExitY ?? seg.endExitY ?? seg.startExitY;
+              final exitLng =
+                  nextSeg?.startExitX ?? seg.endExitX ?? seg.startExitX;
 
-              // 0,0 좌표 등으로 인한 터무니없는 거리 오차 방지 (1000km 이상일 경우 0으로 처리)
-              if (remainingDistance > 1000000) {
-                remainingDistance = 0;
-              }
-
-              if (remainingDistance <= 50 && !_notifiedApproaching) {
-                _notifiedApproaching = true;
-                _notifyVibration(isArrival: false);
-              }
-
-              // 최종 목적지 도착 자동 전환 처리
-              if (remainingDistance < 15) {
-                if (!_notifiedArrived) {
-                  _notifiedArrived = true;
-                  _notifyVibration(isArrival: true);
-                }
-                // 지하철 출구 좌표 도착 감지: 출구 확인 화면 표시
-              if (!_exitConfirmShown) {
-                final seg = _routeStep?.segment;
-                if (seg != null) {
-                  // 지하철 세그먼트(타입 1) 바로 다음에 있는지 확인
-                  final rm = RouteManager.instance;
-                  final nextIndex = rm.currentIndex + 1;
-                  final nextStep = (nextIndex < rm.steps.length)
-                      ? rm.steps[nextIndex]
-                      : null;
-                  final nextSeg = nextStep?.segment;
-
-                  // 다음 단계가 지하철 탑승이고, 해당 출구 좌표가 유효한 경우
-                  final exitLat =
-                      nextSeg?.startExitY ?? seg.endExitY ?? seg.startExitY;
-                  final exitLng =
-                      nextSeg?.startExitX ?? seg.endExitX ?? seg.startExitX;
-
-                  if (exitLat != null &&
-                      exitLng != null &&
-                      exitLat != 0.0 &&
-                      exitLng != 0.0) {
-                    final distToExit = Geolocator.distanceBetween(
-                      corrected.latitude,
-                      corrected.longitude,
-                      exitLat,
-                      exitLng,
-                    );
-
-                    // 출구 반경 25m 이내에 도착
-                    if (distToExit <= 25) {
-                      _exitConfirmShown = true;
-                      // 진동 알림
-                      _notifyVibration(isArrival: true);
-
-                      // 못폰트 수정: 다음 프레임에서 화면 전환
-                      final stationName =
-                          nextStep?.title ?? seg.endName ?? '역';
-                      // 출구 이름 추출: endExitX/Y에 매쳨릴 이름이 없으므로 필드에서 직접 가져옴
-                      String exitName = nextSeg != null
-                          ? ('가장 가까운 출구')
-                          : ('출구');
-
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (!mounted) return;
-                        RouteManager.instance.navigatorKey.currentState
-                            ?.pushNamed(
-                          Routes.subwayExitConfirm,
-                          arguments: {
-                            'exitName': exitName,
-                            'stationName': stationName,
-                            'routeStep': _routeStep,
-                          },
-                        );
-                      });
-                    }
-                  }
-                }
-              }
-
-              // 언제나: 최종 목적지 또는 중간 도보 목적지(정류장/역 등) 도착 자동 전환 처리
-              // 단, 출구 확인 화면이 표시된 경우(_exitConfirmShown)에는 자동 전환 안 함
-              // → 사용자가 출구 확인 화면에서 직접 다음 단계를 선택해야 함
-              if (!_exitConfirmShown) {
-                if (_routeStep?.stepType == StepType.destination ||
-                    _routeStep?.stepType == StepType.arOutdoor) {
-                  if (RouteManager.instance.isActive) {
-                    RouteManager.instance.nextStep();
-                  }
-                }
-              }
-              }
-
-              // 경로 이탈 감지 및 재탐색
-              if (_hasFetchedRoute &&
-                  !_isFetchingRoute &&
-                  _segmentPathPoints.isNotEmpty) {
-                final snapped = _snapToPath(
+              if (exitLat != null &&
+                  exitLng != null &&
+                  exitLat != 0.0 &&
+                  exitLng != 0.0) {
+                final distToExit = Geolocator.distanceBetween(
                   corrected.latitude,
                   corrected.longitude,
+                  exitLat,
+                  exitLng,
                 );
-                if (snapped != null) {
-                  final distToPath = Geolocator.distanceBetween(
-                    corrected.latitude,
-                    corrected.longitude,
-                    snapped['lat']!,
-                    snapped['lng']!,
-                  );
-                  // 이탈 기준을 30m로 단축하여 신속히 재로딩
-                  if (distToPath > 30) {
-                    _isFetchingRoute = true;
-                    // 경로 이탈 시에는 해당(현재 위치 기준) 경로를 재검색
-                    _fetchAndSetRoute(corrected);
-                  }
+
+                if (distToExit <= 25) {
+                  _exitConfirmShown = true;
+                  _notifyVibration(isArrival: true);
+
+                  final stationName =
+                      nextStep?.title ?? seg.endName ?? '역';
+                  String exitName = nextSeg != null
+                      ? ('가장 가까운 출구')
+                      : ('출구');
+
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (!mounted) return;
+                    RouteManager.instance.navigatorKey.currentState
+                        ?.pushNamed(
+                      Routes.subwayExitConfirm,
+                      arguments: {
+                        'exitName': exitName,
+                        'stationName': stationName,
+                        'routeStep': _routeStep,
+                      },
+                    );
+                  });
                 }
               }
             }
-
-            if (arState.anchor != null) {
-              _arAnchorPosition = arState.anchor;
-              // anchorUpdated 시점에 수행할 작업이 현재는 없으므로 할당 제거
-            }
-            _arTargetOffsetMeters = arState.offset;
-            _arTargetDistanceMeters = arState.distance;
-          });
-
-          if (_isMapReady) {
-            _webViewController?.runJavaScript(
-              '__moveTo(${corrected.latitude}, ${corrected.longitude})',
-            );
           }
-        });
+
+          if (!_exitConfirmShown) {
+            if (_routeStep?.stepType == StepType.destination ||
+                _routeStep?.stepType == StepType.arOutdoor) {
+              if (RouteManager.instance.isActive) {
+                RouteManager.instance.nextStep();
+              }
+            }
+          }
+        }
+
+        if (_hasFetchedRoute &&
+            !_isFetchingRoute &&
+            _segmentPathPoints.isNotEmpty) {
+          final snapped = _snapToPath(
+            corrected.latitude,
+            corrected.longitude,
+          );
+          if (snapped != null) {
+            final distToPath = Geolocator.distanceBetween(
+              corrected.latitude,
+              corrected.longitude,
+              snapped['lat']!,
+              snapped['lng']!,
+            );
+            if (distToPath > 30) {
+              _isFetchingRoute = true;
+              _fetchAndSetRoute(corrected);
+            }
+          }
+        }
+      }
+
+      if (arState.anchor != null) {
+        _arAnchorPosition = arState.anchor;
+      }
+      _arTargetOffsetMeters = arState.offset;
+      _arTargetDistanceMeters = arState.distance;
+    });
+
+    if (_isMapReady) {
+      _webViewController?.runJavaScript(
+        '__moveTo(${corrected.latitude}, ${corrected.longitude})',
+      );
+    }
+  }
+
+  /// [Mock 전용] 경로의 다음 포인트로 가상 위치를 갱신합니다.
+  void _moveMockNext() {
+    if (_segmentPathPoints.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('경로 데이터가 없습니다. (패치 전일 수 있습니다)')),
+      );
+      return;
+    }
+
+    if (_mockPointIndex >= _segmentPathPoints.length) {
+      _mockPointIndex = 0; // 한 바퀴 돌면 다시 처음부터
+    }
+
+    final point = _segmentPathPoints[_mockPointIndex];
+    
+    // 점프를 더 세분화하거나 다음 포인트를 선택
+    _mockPointIndex = (_mockPointIndex + 1) % _segmentPathPoints.length;
+
+    final mockPos = Position(
+      latitude: point['lat']!,
+      longitude: point['lng']!,
+      timestamp: DateTime.now(),
+      accuracy: 5.0,
+      altitude: 0.0,
+      heading: _headingDegrees ?? 0.0,
+      speed: 1.4,
+      speedAccuracy: 0.0,
+      altitudeAccuracy: 0.0,
+      headingAccuracy: 0.0,
+    );
+
+    _updateCurrentLocation(mockPos);
   }
 
   ({Position? anchor, bool anchorUpdated, Offset? offset, double? distance})
@@ -892,9 +920,49 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
             _buildArTargetIndicator(),
             _buildMiniMap(),
             _buildHudOverlay(),
+            _buildDebugControls(), // [Mock 테스트 버튼]
             SafeArea(child: _buildTopBar(context)),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildDebugControls() {
+    return Positioned(
+      left: 16,
+      bottom: 270, // 미니맵 위쪽
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          FloatingActionButton.small(
+            heroTag: 'toggle_mock',
+            onPressed: () {
+              setState(() {
+                _isMockLocation = !_isMockLocation;
+                _mockPointIndex = 0;
+              });
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(_isMockLocation ? 'Mock GPS 모드 켬' : 'Mock GPS 모드 끔')),
+              );
+            },
+            backgroundColor: _isMockLocation ? Colors.orange : Colors.grey,
+            child: Icon(
+              _isMockLocation ? Icons.location_disabled : Icons.location_searching,
+              color: Colors.white,
+            ),
+          ),
+          if (_isMockLocation) ...[
+            const SizedBox(height: 8),
+            FloatingActionButton.extended(
+              heroTag: 'move_mock',
+              onPressed: _moveMockNext,
+              backgroundColor: Colors.blueAccent,
+              icon: const Icon(Icons.directions_walk, color: Colors.white),
+              label: const Text("가상 이동", style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        ],
       ),
     );
   }

@@ -44,8 +44,26 @@ class _RidingScreenState extends State<RidingScreen> {
   RouteSegmentDetail? _routeSegment;
   Timer? _realtimeTimer;
   bool _isRealtimeLoading = false;
-  RealtimePanelData? _realtimePanel;
+
+  RealtimePanelData? _realtimeOrigin;
+  RealtimePanelData? _realtimeDest;
+  RealtimePanelData? _realtimePanel; // UI 출력용 메인 패널
   bool _approachingNotified = false;
+
+  /// 버스가 출발지 정류장을 지나치면(=탑승 완료) true로 세팅 후 돌아오지 않음
+  bool _busHasBoarded = false;
+
+  /// 이전에 arrival1.leftStation > 0 이 확인됨 (기본값 0으로 오판정 방지)
+  bool _originWasSeen = false;
+
+  /// 탑승 직후 저장한 마지막 정류장 idx (백업 보호용)
+  int _lastKnownBoardedIdx = 0;
+  /// arrival1 기준 위치 추적 상태
+  int? _destStopsLeft; // 도착지기준 타겟 버스의 leftStation
+  /// build에서 읽는 현재 정류장 인덱스 (state 필드로 격상)
+  int? _currentIdx;
+  /// 탑승 후 버스 위치 API에서 가져온 타겟 버스 스냅샷
+  BusLocationSnapshot? _busLocSnapshot;
 
   List<String> get _tips => switch (widget.transportType) {
     TransportType.bus => const [
@@ -60,7 +78,6 @@ class _RidingScreenState extends State<RidingScreen> {
     ],
     TransportType.walk => const ["안전을 위해 횡단보도에서 주위를 살펴 주세요."],
   };
-
 
   String get _label => switch (widget.transportType) {
     TransportType.bus => "버스 이동",
@@ -101,7 +118,7 @@ class _RidingScreenState extends State<RidingScreen> {
 
   void _startRealtimePolling() {
     _realtimeTimer?.cancel();
-    _realtimeTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+    _realtimeTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (!mounted) return;
       if (_isRealtimeLoading) return;
       _loadRealtimePanel();
@@ -115,61 +132,202 @@ class _RidingScreenState extends State<RidingScreen> {
 
     setState(() => _isRealtimeLoading = true);
     try {
-      // 1. 기본 실시간 데이터 로드 (가장 빠른 버스 기준 정보 포함)
-      var data = await _realtimeLoader.load(segment, isRiding: true);
+      // 1. 출발지/도착지 기준 실시간 도착 정보 조회
+      final dataOrigin = await _realtimeLoader.load(segment, isRiding: false);
+      final dataDest = await _realtimeLoader.load(segment, isRiding: true);
+
+      // 2. 탑승 후라면 bus_id 기반 위치 API도 조회 (fromStationSeq로 정확한 위치 파악)
+      List<BusLocationSnapshot> busLocations = const [];
+      if (_busHasBoarded && segment.trafficType == 2) {
+        busLocations = await _realtimeLoader.loadBusLocations(
+          segment,
+          matchedPlateNo: RouteManager.instance.matchedPlateNo,
+        );
+      }
       if (!mounted) return;
 
       final rm = RouteManager.instance;
-      // 2. 사용자 요청: 탑승한 특정 버스(vehId 또는 plateNo 뒷자리 등)로 필터링 시도
-      if (rm.matchedVehId != null || rm.matchedPlateNo != null) {
-        // 찾고자 하는 차량 번호의 뒷 4자리 추출
-        final targetPlateSuffix = (rm.matchedPlateNo != null && rm.matchedPlateNo!.length >= 4)
-            ? rm.matchedPlateNo!.substring(rm.matchedPlateNo!.length - 4)
-            : rm.matchedPlateNo;
 
-        final matches = data.snapshots.where((s) {
-          // 1. vehId 직접 비교
-          if (rm.matchedVehId != null && s.vehId == rm.matchedVehId) return true;
-          // 2. plateNo 뒷자리 4자리 정밀 비교
-          if (targetPlateSuffix != null && s.plateNo != null && s.plateNo!.length >= 4) {
-             final sP = s.plateNo!;
-             final sPSuffix = sP.substring(sP.length - 4);
-             if (sPSuffix == targetPlateSuffix) return true;
-          }
-          return false;
-        }).toList();
+      // 2. 타겟 버스 선정: 사용자가 매칭한 버스 번호를 우선 사용.
+      String? targetPlate = rm.matchedPlateNo;
+      String? targetVehId = rm.matchedVehId;
 
-        if (matches.isNotEmpty) {
-          final best = matches.first;
-          // 일치하는 차량이 있으면 해당 차량 정보로 덮어쓰기
-          data = RealtimePanelData(
-            headline: best.routeNo,
-            details: data.details,
-            expandLabel: data.expandLabel,
-            minutes: best.remainMinutes,
-            stops: best.stationsLeft,
-            message: best.isArrivingSoon ? '곧 도착' : (best.remainMinutes <= 0 && best.stationsLeft <= 0 ? '곧 도착' : null),
-            extraInfo: [best.congestion, best.plateNo].whereType<String>().where((e) => e.isNotEmpty).join(' · '),
-            snapshots: matches,
-          );
-        } else {
-          // 일치하는 특정 차량 데이터가 없을 경우:
-          // 이미 'data' 변수에 로드된 '가장 빨리 오는 버스' 정보를 그대로 사용하여 안내 중단 방지
-          debugPrint('[RidingScreen] 매칭 실패 - 타겟번호: $targetPlateSuffix, 현재목록: ${data.snapshots.map((s) => s.plateNo).toList()}');
+      if (targetPlate == null && targetVehId == null) {
+        // "출발지정류장ID에 버스가 없으면 그 직전 버스 기준으로..."
+        if (dataOrigin.snapshots.isNotEmpty) {
+          targetPlate = dataOrigin.snapshots.first.plateNo;
+          targetVehId = dataOrigin.snapshots.first.vehId;
+        }
+
+        // 새로 매칭된 타겟 버스를 상태에 영구 등록하여
+        // 버스가 정류장을 지나도 도착지 기준 API(dataDest)를 통해 추적을 이어가게 함!
+        if (targetPlate != null || targetVehId != null) {
+          rm.setMatchedVehicle(vehId: targetVehId, plateNo: targetPlate);
         }
       }
 
-      setState(() {
-        _realtimePanel = data;
+      // 3. 타겟 버스의 뒷자리 4자리 추출
+      final targetPlateSuffix = (targetPlate != null && targetPlate.length >= 4)
+          ? targetPlate.substring(targetPlate.length - 4)
+          : targetPlate;
 
-        // 하차 알림 및 화면 전환 로직
-        final leftStops = data.stops ?? 999;
-        if (leftStops == 1) {
+      // 4. 각 API에서 타겟 버스 필터링 함수
+      BusArrivalSnapshot? findTarget(RealtimePanelData panel) {
+        if (targetPlateSuffix == null && targetVehId == null) return null;
+        try {
+          return panel.snapshots.firstWhere((s) {
+            if (targetVehId != null && s.vehId == targetVehId) return true;
+            if (targetPlateSuffix != null &&
+                s.plateNo != null &&
+                s.plateNo!.length >= 4) {
+              return s.plateNo!.substring(s.plateNo!.length - 4) ==
+                  targetPlateSuffix;
+            }
+            return false;
+          });
+        } catch (_) {
+          return null;
+        }
+      }
+
+      final matchedAtOrigin = findTarget(dataOrigin);
+      final matchedAtDest = findTarget(dataDest);
+
+      // 패널 구성 헬퍼
+      RealtimePanelData buildMatchedPanel(
+        RealtimePanelData basePanel,
+        BusArrivalSnapshot matchedData,
+      ) {
+        return RealtimePanelData(
+          headline: matchedData.routeNo,
+          details: basePanel.details,
+          expandLabel: basePanel.expandLabel,
+          minutes: matchedData.remainMinutes,
+          stops: matchedData.stationsLeft,
+          message: matchedData.isArrivingSoon
+              ? '곧 도착'
+              : (matchedData.remainMinutes <= 0 && matchedData.stationsLeft <= 0
+                    ? '곧 도착'
+                    : null),
+          extraInfo: [
+            matchedData.congestion,
+            matchedData.plateNo,
+          ].whereType<String>().where((e) => e.isNotEmpty).join(' · '),
+          snapshots: [matchedData],
+        );
+      }
+
+      setState(() {
+        // ── 위치 추적: vehId 매칭 독립적으로 arrival1.leftStation 직접 저장 ──
+        // 출발지: 단순 첫 번째 버스(arrival1)의 leftStation 사용
+        final rawOriginStops = dataOrigin.snapshots.isNotEmpty
+            ? dataOrigin.snapshots.first.stationsLeft
+            : null;
+
+        // leftStation > 0 이면 버스가 접근 중임이 확인됨 (기본값 0과 구분)
+        if (rawOriginStops != null && rawOriginStops > 0) {
+          _originWasSeen = true;
+        }
+
+        // 도착지: 타겟 버스 우선, 없으면 첫 번째 버스 사용
+        final destSnap =
+            matchedAtDest ??
+            (dataDest.snapshots.isNotEmpty ? dataDest.snapshots.first : null);
+        _destStopsLeft = destSnap?.stationsLeft;
+
+        // ── 탑승 확정 ──
+        // 조건 A: 출발지 정류장에서 버스가 도착했거나 지나감
+        // 조건 B: 도착지 기준 API에서 버스가 이미 경로상에 있음 (남은 정거장 <= 전체 정거장)
+        final stations = segment.stations;
+        final totalSegmentStops = stations.length;
+        final stopsToDest = destSnap?.stationsLeft;
+
+        if (!_busHasBoarded) {
+          if (_originWasSeen && (rawOriginStops == null || rawOriginStops <= 0)) {
+            _busHasBoarded = true;
+          } else if (stopsToDest != null && stopsToDest < totalSegmentStops) {
+            // 도착지까지 남은 거리가 전체 경로보다 짧다면 이미 출발지를 지났거나 이동 중
+            _busHasBoarded = true;
+          }
+        }
+
+        // ── currentIdx 계산 ──
+        if (stations.isNotEmpty) {
+          final totalStops = stations.length;
+          if (_busHasBoarded) {
+            // [1순위] 실시간 위치 API (fromStationId/Seq)
+            BusLocationSnapshot? targetLoc;
+            if (busLocations.isNotEmpty) {
+              final plate = RouteManager.instance.matchedPlateNo;
+              if (plate != null && plate.length >= 4) {
+                final suffix = plate.substring(plate.length - 4);
+                targetLoc = busLocations.where((s) => s.busPlateNo.endsWith(suffix)).firstOrNull;
+              }
+              targetLoc ??= busLocations.first;
+            }
+            _busLocSnapshot = targetLoc;
+
+            if (targetLoc != null) {
+              int? matchedIdx;
+              if (targetLoc.fromStationId != null) {
+                final tid = targetLoc.fromStationId;
+                matchedIdx = stations.indexWhere((st) => st.stationId?.toString() == tid);
+              }
+              if (matchedIdx == null || matchedIdx < 0) {
+                if (targetLoc.fromStationSeq != null) {
+                  // Seq 기반 (1-based)
+                  matchedIdx = (targetLoc.fromStationSeq! - 1).clamp(0, totalStops - 1);
+                }
+              }
+              if (matchedIdx != null && matchedIdx >= 0) {
+                _lastKnownBoardedIdx = matchedIdx;
+                _currentIdx = matchedIdx;
+              }
+            } else {
+              // [2순위] 도착지 기준 남은 정거장(destStopsLeft) 역산
+              if (stopsToDest != null) {
+                // 예: 전체 10개 정류장, 3개 남음 -> 현재는 7번째(idx 6)
+                final calcIdx = (totalStops - 1 - stopsToDest).clamp(0, totalStops - 1);
+                _lastKnownBoardedIdx = calcIdx;
+                _currentIdx = calcIdx;
+              } else {
+                _currentIdx = _lastKnownBoardedIdx;
+              }
+            }
+          } else {
+            // 탑승 전: 출발지 기준 남은 정거장 표시
+            _busLocSnapshot = null;
+            if (rawOriginStops != null) {
+              _currentIdx = 0 - rawOriginStops; // -3, -2, -1, 0
+            } else {
+              _currentIdx = null;
+            }
+          }
+        }
+
+        // ── UI 패널 ──
+        _realtimeOrigin = matchedAtOrigin != null
+            ? buildMatchedPanel(dataOrigin, matchedAtOrigin)
+            : (dataOrigin.snapshots.isNotEmpty
+                  ? buildMatchedPanel(dataOrigin, dataOrigin.snapshots.first)
+                  : null);
+        _realtimeDest = destSnap != null
+            ? buildMatchedPanel(dataDest, destSnap)
+            : null;
+
+        // 타임라인 패널: 탑승 전엔 출발지, 탑승 후엔 도착지
+        _realtimePanel =
+            _realtimeOrigin ?? _realtimeDest ?? const RealtimePanelData.empty();
+
+        // 하차 알림 로직
+        final leftStopsDest = _destStopsLeft ?? 999;
+        if (leftStopsDest == 1) {
           if (!_approachingNotified) {
             VibrationUtil.notifyApproaching();
             _approachingNotified = true;
           }
-        } else if (leftStops == 0 || (data.message?.contains('곧 도착') ?? false)) {
+        } else if (leftStopsDest == 0 ||
+            (_realtimeDest?.message?.contains('곧 도착') ?? false)) {
           if (rm.isActive && rm.currentStep?.stepType == StepType.riding) {
             rm.nextStep();
           }
@@ -183,121 +341,6 @@ class _RidingScreenState extends State<RidingScreen> {
     } finally {
       if (mounted) setState(() => _isRealtimeLoading = false);
     }
-  }
-
-  // ─── Realtime 위젯 ─────────────────────────────────────────────────────────
-
-  Widget _buildRealtimeBadge() {
-    final realtime = _realtimePanel;
-    if (_routeSegment == null) return const SizedBox.shrink();
-
-    if (_isRealtimeLoading) {
-      return const _RealtimeShimmer();
-    }
-
-    if (realtime == null ||
-        (realtime.headline.isEmpty && realtime.message == null)) {
-      return const SizedBox.shrink();
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFF5F5),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFFFDDDD)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: const Color(0xFFD64545),
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: const Text(
-              '실시간',
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.bold,
-                color: Colors.white,
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(child: _buildRealtimeText(realtime)),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRealtimeText(RealtimePanelData realtime) {
-    if (realtime.minutes != null || realtime.stops != null) {
-      return RichText(
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        text: TextSpan(
-          style: AppTextStyles.body13Bold.copyWith(color: Colors.black87),
-          children: [
-            if (realtime.minutes != null)
-              TextSpan(
-                text: '${realtime.minutes}분 ',
-                style: const TextStyle(color: Color(0xFFD64545)),
-              ),
-            if (realtime.stops != null)
-              TextSpan(
-                text: '${realtime.stops}정거장 전',
-                style: const TextStyle(
-                  color: Color(0xFF99A1AD),
-                  fontWeight: FontWeight.normal,
-                ),
-              ),
-            if (realtime.extraInfo != null && realtime.extraInfo!.isNotEmpty) ...() {
-              final info = realtime.extraInfo!;
-              if (info.contains('(') && info.contains(')')) {
-                final parts = info.split('(');
-                final plate = parts[0];
-                final congestion = parts[1].replaceAll(')', '');
-                
-                final isLow = congestion.contains('여유');
-                final isMid = congestion.contains('보통');
-                final isHigh = congestion.contains('혼잡');
-                final tColor = isLow 
-                    ? const Color(0xFF1E8E3E) 
-                    : (isMid ? const Color(0xFF1A73E8) : (isHigh ? const Color(0xFFD93025) : const Color(0xFF6B7280)));
-                
-                return [
-                  TextSpan(text: ' · $plate'),
-                  TextSpan(
-                    text: ' ($congestion)', 
-                    style: TextStyle(color: tColor, fontWeight: FontWeight.bold),
-                  ),
-                ];
-              }
-              return [TextSpan(text: ' · $info')];
-            }(),
-          ],
-        ),
-      );
-    }
-
-    if (realtime.message != null && realtime.message!.isNotEmpty) {
-      return Text(
-        realtime.message!,
-        style: AppTextStyles.body13Bold.copyWith(
-          color: const Color(0xFFD64545),
-        ),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      );
-    }
-
-    return Text(
-      realtime.headline,
-      style: AppTextStyles.body13Bold.copyWith(color: const Color(0xFFD64545)),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-    );
   }
 
   // ─── Build ─────────────────────────────────────────────────────────────────
@@ -336,11 +379,9 @@ class _RidingScreenState extends State<RidingScreen> {
                   context,
                   segment: _routeSegment!,
                   realtimePanel: _realtimePanel,
+                  isOriginRelative: _realtimeOrigin != null,
                 ),
-                icon: const Icon(
-                  Icons.format_list_bulleted_rounded,
-                  size: 16,
-                ),
+                icon: const Icon(Icons.format_list_bulleted_rounded, size: 16),
                 label: const Text('전체 경로'),
                 style: TextButton.styleFrom(
                   foregroundColor: AppColors.primary,
@@ -368,8 +409,12 @@ class _RidingScreenState extends State<RidingScreen> {
                       context,
                       segment: _routeSegment!,
                       realtimePanel: _realtimePanel,
+                      isOriginRelative: _realtimeOrigin != null,
                     ),
-                    icon: const Icon(Icons.format_list_bulleted_rounded, size: 18),
+                    icon: const Icon(
+                      Icons.format_list_bulleted_rounded,
+                      size: 18,
+                    ),
                     label: Text(
                       "${widget.transportType == TransportType.bus ? '버스' : '지하철'} 전체 경로 확인",
                       style: const TextStyle(fontWeight: FontWeight.bold),
@@ -390,14 +435,6 @@ class _RidingScreenState extends State<RidingScreen> {
                   ),
                   const SizedBox(height: 14),
                 ],
-
-                // ── 실시간 정보 ──
-                _buildRealtimeBadge(),
-                if (_realtimePanel != null &&
-                    (_realtimePanel!.minutes != null ||
-                        _realtimePanel!.stops != null ||
-                        _realtimePanel!.message != null))
-                  const SizedBox(height: 14),
 
                 // ── 여정 전체 단계 탐색 ──
                 if (rm.isActive) ...[
@@ -455,10 +492,7 @@ class _RidingScreenState extends State<RidingScreen> {
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size(double.infinity, 44),
                     foregroundColor: Colors.redAccent,
-                    side: const BorderSide(
-                      color: Colors.redAccent,
-                      width: 1.2,
-                    ),
+                    side: const BorderSide(color: Colors.redAccent, width: 1.2),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -479,30 +513,75 @@ class _RidingScreenState extends State<RidingScreen> {
     final currentName = seg?.startName ?? widget.title;
     final nextName = seg?.endName;
 
-    // 실시간 stops으로 중간 역 계산
     final stations = seg?.stations ?? [];
-    final remainingStops = _realtimePanel?.stops;
+    final currentIdx = _currentIdx; 
+    
     String? currentStation;
     String? nextStation;
+    String? finalStation = nextName;
+    double progress = 0.0;
 
-    if (stations.isNotEmpty && remainingStops != null) {
-      final currentIdx = (stations.length - 1 - remainingStops)
-          .clamp(0, stations.length - 1)
-          .toInt();
-      final nextIdx = currentIdx + 1;
-      currentStation = stations[currentIdx].name;
-      nextStation = nextIdx < stations.length
-          ? stations[nextIdx].name
-          : nextName;
+    // 1. 버스 실시간 위치 API 스냅샷이 있으면 최우선 반영
+    if (_busLocSnapshot != null && stations.isNotEmpty) {
+      final loc = _busLocSnapshot!;
+      int? matchedIdx;
+      final totalStops = stations.length;
+      
+      if (loc.fromStationId != null) {
+        final targetId = int.tryParse(loc.fromStationId!);
+        for (int i = 0; i < totalStops; i++) {
+          if (stations[i].stationId == targetId) {
+            matchedIdx = i;
+            break;
+          }
+        }
+      }
+      if (matchedIdx == null && loc.fromStationSeq != null) {
+        matchedIdx = (loc.fromStationSeq! - 1).clamp(0, totalStops - 1);
+      }
+
+      if (matchedIdx != null) {
+        currentStation = stations[matchedIdx].name;
+        final nextIdx = matchedIdx + 1;
+        nextStation = nextIdx < totalStops ? stations[nextIdx].name : (nextName ?? "도착");
+        progress = (totalStops > 1) ? (matchedIdx / (totalStops - 1)).clamp(0.0, 1.0) : 1.0;
+      }
     }
 
-    final progress = (stations.isNotEmpty && remainingStops != null && stations.length > 1)
-        ? ((stations.length - remainingStops - 1) / (stations.length - 1)).toDouble().clamp(0.0, 1.0)
-        : 0.0;
+    // 2. 폴백: 기존 인덱스 방식 (접근 중 처리 포함)
+    if (currentStation == null && stations.isNotEmpty && currentIdx != null) {
+      final totalStops = stations.length;
+      if (currentIdx < 0) {
+        // 탑승 전 (접근 중): 현재 정류장을 출발지로 고정
+        currentStation = stations[0].name;
+        nextStation = totalStops > 1 ? stations[1].name : (nextName ?? "도착");
+        progress = 0.0;
+      } else {
+        final safeIdx = currentIdx.clamp(0, totalStops - 1);
+        final nextIdx = safeIdx + 1;
+        currentStation = stations[safeIdx].name;
+        nextStation = nextIdx < totalStops ? stations[nextIdx].name : (nextName ?? "도착");
+        progress = (totalStops > 1) ? (safeIdx / (totalStops - 1)).clamp(0.0, 1.0) : 1.0;
+      }
+    }
+
+    String? finalStatusMessage;
+    if (stations.isNotEmpty && currentIdx != null) {
+      if (currentIdx < 0) {
+        final absIdx = currentIdx.abs();
+        finalStatusMessage = "$absIdx정거장 전 접근 중";
+      } else {
+        final remaining = stations.length - 1 - currentIdx;
+        if (remaining > 0) {
+          finalStatusMessage = "$remaining정거장 남음";
+        } else {
+          finalStatusMessage = "곧 도착";
+        }
+      }
+    }
 
     return Row(
       children: [
-        // 왼쪽 화살표 (이전 단계)
         _NavigationArrow(
           direction: AxisDirection.left,
           onTap: () => RouteManager.instance.previousStep(),
@@ -515,15 +594,23 @@ class _RidingScreenState extends State<RidingScreen> {
             transportType: widget.transportType,
             vehicleName: _vehicleName,
             vehicleId: (widget.transportType == TransportType.bus)
-                ? RouteManager.instance.matchedVehId
+                ? (RouteManager.instance.matchedPlateNo ??
+                      RouteManager.instance.matchedVehId ??
+                      (_realtimeOrigin?.snapshots.isNotEmpty == true
+                          ? _realtimeOrigin!.snapshots.first.plateNo
+                          : null))
                 : (widget.transportType == TransportType.subway
-                    ? RouteManager.instance.matchedVehId // trainNo 저장되어 있을 수 있음
-                    : null),
+                      ? RouteManager.instance.matchedVehId 
+                      : null),
             currentStation: currentStation ?? currentName,
             nextStation: nextStation ?? nextName ?? '도착',
+            finalStation: finalStation,
             progress: progress,
-            statusMessage: _realtimePanel?.message ?? 
-                (remainingStops != null ? "$remainingStops정거장 남음" : null),
+            statusMessage: finalStatusMessage,
+            busLocationInfo: _busLocSnapshot,
+            followingSnapshots: (currentIdx != null && currentIdx < 0)
+                ? _realtimeOrigin?.snapshots
+                : null,
           ),
         ),
 
@@ -532,7 +619,9 @@ class _RidingScreenState extends State<RidingScreen> {
         _NavigationArrow(
           direction: AxisDirection.right,
           onTap: () => RouteManager.instance.nextStep(),
-          enabled: RouteManager.instance.currentIndex < RouteManager.instance.steps.length - 1,
+          enabled:
+              RouteManager.instance.currentIndex <
+              RouteManager.instance.steps.length - 1,
         ),
       ],
     );
@@ -653,72 +742,6 @@ class _NavigationArrow extends StatelessWidget {
           isLeft ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
           color: enabled ? AppColors.primary : Colors.grey.shade400,
           size: 28,
-        ),
-      ),
-    );
-  }
-}
-
-/// 로딩 중 shimmer 효과 위젯
-class _RealtimeShimmer extends StatefulWidget {
-  const _RealtimeShimmer();
-
-  @override
-  State<_RealtimeShimmer> createState() => _RealtimeShimmerState();
-}
-
-class _RealtimeShimmerState extends State<_RealtimeShimmer>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late Animation<double> _anim;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 900),
-    )..repeat(reverse: true);
-    _anim = Tween<double>(begin: 0.4, end: 0.9).animate(_controller);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _anim,
-      builder: (context, child) => Container(
-        height: 36,
-        decoration: BoxDecoration(
-          color: Colors.grey.withValues(alpha: _anim.value * 0.15),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Row(
-          children: [
-            const SizedBox(width: 14),
-            Container(
-              width: 44,
-              height: 16,
-              decoration: BoxDecoration(
-                color: Colors.grey.withValues(alpha: _anim.value * 0.3),
-                borderRadius: BorderRadius.circular(4),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Container(
-              width: 120,
-              height: 14,
-              decoration: BoxDecoration(
-                color: Colors.grey.withValues(alpha: _anim.value * 0.2),
-                borderRadius: BorderRadius.circular(4),
-              ),
-            ),
-          ],
         ),
       ),
     );
