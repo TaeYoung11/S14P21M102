@@ -9,6 +9,7 @@ use std::time::Instant;
 use tokio::sync::Mutex;
 use tokio::time;
 
+use crate::services::config::SharedConfig;
 use crate::services::kafka::KafkaProducer;
 
 const BASE_URL: &str = "http://swopenapi.seoul.go.kr/api/subway";
@@ -131,26 +132,25 @@ pub struct ArrivalInfoResult {
 #[derive(Clone)]
 pub struct SeoulService {
     client: Client,
-    api_key: String,
+    config: SharedConfig,
 }
 
 impl SeoulService {
-    pub fn new(api_key: String) -> Self {
+    pub fn new(config: SharedConfig) -> Self {
         Self {
             client: Client::builder()
                 .timeout(Duration::from_secs(10))
                 .build()
                 .expect("HTTP 클라이언트 생성 실패"),
-            api_key,
+            config,
         }
     }
 
     pub async fn get_train_position(&self, line: &str) -> Result<Vec<TrainPositionResult>, String> {
+        let api_key = self.config.read().await.seoul_api_key.clone();
         let url = format!(
             "{}/{}/json/realtimePosition/0/100/{}",
-            BASE_URL,
-            self.api_key,
-            urlencoding::encode(line)
+            BASE_URL, api_key, urlencoding::encode(line)
         );
 
         let resp = self
@@ -200,11 +200,10 @@ impl SeoulService {
     }
 
     pub async fn get_arrival_info(&self, station: &str) -> Result<Vec<ArrivalInfoResult>, String> {
+        let api_key = self.config.read().await.seoul_api_key.clone();
         let url = format!(
             "{}/{}/json/realtimeStationArrival/0/30/{}",
-            BASE_URL,
-            self.api_key,
-            urlencoding::encode(station)
+            BASE_URL, api_key, urlencoding::encode(station)
         );
 
         let resp = self
@@ -259,18 +258,13 @@ impl SeoulService {
     }
 }
 
-// 카프카 프로듀서
-
 pub async fn run_subway_producer(
     service: SeoulService,
     producer: KafkaProducer,
     is_navigating: Arc<AtomicUsize>,
     nav_sessions: Arc<Mutex<HashMap<String, Instant>>>,
-    target_lines: Vec<String>,
-    target_stations: Vec<String>,
+    config: SharedConfig,
 ) {
-    println!("[Seoul] 지하철 실시간 Kafka 프로듀서 시작");
-
     let mut location_interval = time::interval(Duration::from_secs(POSITION_INTERVAL_SECS));
     let mut arrival_interval = time::interval(Duration::from_secs(ARRIVAL_INTERVAL_SECS));
 
@@ -289,12 +283,14 @@ pub async fn run_subway_producer(
                     }
                 }
                 if is_navigating.load(Ordering::Relaxed) > 0 {
-                    produce_train_location(&service, &producer, &target_lines).await;
+                    let lines = config.read().await.subway_lines.clone();
+                    produce_train_location(&service, &producer, &lines).await;
                 }
             }
             _ = arrival_interval.tick() => {
                 if is_navigating.load(Ordering::Relaxed) > 0 {
-                    produce_arrival_info(&service, &producer, &target_stations).await;
+                    let stations = config.read().await.subway_stations.clone();
+                    produce_arrival_info(&service, &producer, &stations).await;
                 }
             }
         }

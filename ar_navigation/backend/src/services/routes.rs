@@ -1,18 +1,15 @@
 use reqwest::Client;
+use crate::services::config::SharedConfig;
 
 pub struct RoutesService {
     client: Client,
-    api_key: String,
+    config: SharedConfig,
 }
 
 impl RoutesService {
-    pub fn new(api_key: String) -> Self {
-        RoutesService {
-            client: Client::new(),
-            api_key,
-        }
+    pub fn new(config: SharedConfig) -> Self {
+        RoutesService { client: Client::new(), config }
     }
-
     pub async fn search_walking_route(
         &self,
         origin_lat: f64,
@@ -21,6 +18,8 @@ impl RoutesService {
         dest_lng: f64,
     ) -> Result<serde_json::Value, reqwest::Error> {
         let url = "https://apis.openapi.sk.com/tmap/routes/pedestrian?version=1";
+
+        let api_key = self.config.read().await.tmap_api_key.clone();
 
         let body = serde_json::json!({
             "startX": origin_lng,
@@ -34,7 +33,7 @@ impl RoutesService {
         let response = self
             .client
             .post(url)
-            .header("appKey", &self.api_key)
+            .header("appKey", &api_key)
             .header("Content-Type", "application/json")
             .json(&body)
             .send()

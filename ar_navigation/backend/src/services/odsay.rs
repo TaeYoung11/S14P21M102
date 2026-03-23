@@ -1,6 +1,7 @@
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use urlencoding::encode;
+use crate::services::config::SharedConfig;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct FareInfo {
@@ -90,14 +91,15 @@ pub struct StationPoint {
 
 pub struct OdsayService {
     client: Client,
-    api_key: String,
+    config: SharedConfig,
 }
 
 impl OdsayService {
-    pub fn new(api_key: String) -> Self {
+
+    pub fn new(config: SharedConfig) -> Self {
         OdsayService {
             client: Client::new(),
-            api_key,
+            config,
         }
     }
 
@@ -109,12 +111,13 @@ impl OdsayService {
         ex: f64, // 목적지 경도
         ey: f64, // 목적지 위도
     ) -> Result<serde_json::Value, reqwest::Error> {
-        let encoded_key = encode(&self.api_key).to_string();
+        let api_key = self.config.read().await.odsay_api_key.clone();
+        println!("[ODSay] 키 앞 5자: {}", &api_key[..5.min(api_key.len())]);
+        let encoded_key = encode(&api_key).to_string();
         let url = format!(
             "https://api.odsay.com/v1/api/searchPubTransPathT?SX={}&SY={}&EX={}&EY={}&apiKey={}",
             sx, sy, ex, ey, encoded_key
         );
-
         let response = self
             .client
             .get(&url)
@@ -293,7 +296,8 @@ impl OdsayService {
         &self,
         station_id: &str,
     ) -> Result<serde_json::Value, reqwest::Error> {
-        let encoded_key = encode(&self.api_key).to_string();
+        let api_key = self.config.read().await.odsay_api_key.clone();
+        let encoded_key = encode(&api_key).to_string();
         let url = format!(
             "https://api.odsay.com/v1/api/realtimeStation?stationID={}&apiKey={}",
             station_id, encoded_key
@@ -311,7 +315,8 @@ impl OdsayService {
         &self,
         bus_id: &str,
     ) -> Result<serde_json::Value, reqwest::Error> {
-        let encoded_key = encode(&self.api_key).to_string();
+        let api_key = self.config.read().await.odsay_api_key.clone();
+        let encoded_key = encode(&api_key).to_string();
 
         let url = format!(
             "https://api.odsay.com/v1/api/realtimeRoute?busID={}&apiKey={}",
@@ -331,8 +336,8 @@ impl OdsayService {
         map_object: &str,
     ) -> Result<serde_json::Value, reqwest::Error> {
         let converted = map_object.to_string();
-
-        let encoded_key = encode(&self.api_key).to_string();
+        let api_key = self.config.read().await.odsay_api_key.clone();
+        let encoded_key = encode(&api_key).to_string();
         let encoded_map = encode(&converted).to_string();
 
         // loadLane을 사용하고 lang=0을 고정합니다.

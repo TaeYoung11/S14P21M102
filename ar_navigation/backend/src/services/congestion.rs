@@ -1,10 +1,11 @@
 use chrono::{Datelike, Local, Timelike};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
+use crate::services::config::SharedConfig;
 
 pub struct CongestionService {
     client: Client,
-    ai_url: String,
+    config: SharedConfig,
 }
 
 #[derive(Serialize)]
@@ -40,11 +41,8 @@ pub fn current_day_type() -> String {
 }
 
 impl CongestionService {
-    pub fn new(ai_url: String) -> Self {
-        CongestionService {
-            client: Client::new(),
-            ai_url,
-        }
+    pub fn new(config: SharedConfig) -> Self {
+        CongestionService { client: Client::new(), config }
     }
 
     /// 단건 예측
@@ -52,7 +50,8 @@ impl CongestionService {
         &self,
         req: CongestionRequest,
     ) -> Result<CongestionResponse, reqwest::Error> {
-        let url = format!("{}/predict", self.ai_url);
+        let ai_url = self.config.read().await.ai_server_url.clone();
+        let url = format!("{}/predict", ai_url);
         self.client
             .post(&url)
             .json(&req)
@@ -70,7 +69,8 @@ impl CongestionService {
         if reqs.is_empty() {
             return Ok(vec![]);
         }
-        let url = format!("{}/predict/batch", self.ai_url);
+        let ai_url = self.config.read().await.ai_server_url.clone();
+        let url = format!("{}/predict/batch", ai_url);
         self.client
             .post(&url)
             .json(&reqs)

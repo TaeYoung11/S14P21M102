@@ -1,9 +1,10 @@
 use reqwest::Client;
 use serde::Serialize;
+use crate::services::config::SharedConfig;
 
 pub struct GyeonggiService {
     client: Client,
-    api_key: String,
+    config: SharedConfig,
 }
 
 #[derive(Serialize)]
@@ -30,11 +31,8 @@ pub struct BusArrivalInfo {
 }
 
 impl GyeonggiService {
-    pub fn new(api_key: String) -> Self {
-        GyeonggiService {
-            client: Client::new(),
-            api_key,
-        }
+    pub fn new(config: SharedConfig) -> Self {
+        GyeonggiService { client: Client::new(), config }
     }
 
     // 경기 버스 도착정보 조회
@@ -43,10 +41,11 @@ impl GyeonggiService {
         local_station_id: &str,
         local_route_id: &str,
     ) -> Result<Option<BusArrivalInfo>, String> {
+        let api_key = self.config.read().await.gyeonggi_api_key.clone();
         let url = format!(
             "http://apis.data.go.kr/6410000/busarrivalservice/v2/getBusArrivalListv2\
             ?serviceKey={}&stationId={}&format=json",
-            self.api_key, local_station_id
+            api_key, local_station_id
         );
 
         let resp_text = self

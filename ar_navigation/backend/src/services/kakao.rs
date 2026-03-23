@@ -1,16 +1,14 @@
 use reqwest::Client;
+use crate::services::config::SharedConfig;
 
 pub struct KakaoService {
     client: Client,
-    api_key: String,
+    config: SharedConfig,
 }
 
 impl KakaoService {
-    pub fn new(api_key: String) -> Self {
-        KakaoService {
-            client: Client::new(),
-            api_key,
-        }
+    pub fn new(config: SharedConfig) -> Self {
+        KakaoService { client: Client::new(), config }
     }
 
     // 주소 -> 좌표 변환
@@ -18,6 +16,7 @@ impl KakaoService {
         &self,
         address: &str,
     ) -> Result<serde_json::Value, reqwest::Error> {
+        let api_key = self.config.read().await.kakao_api_key.clone();
         let url = format!(
             "https://dapi.kakao.com/v2/local/search/keyword.json?query={}",
             urlencoding::encode(address)
@@ -26,7 +25,7 @@ impl KakaoService {
         let response = self
             .client
             .get(&url)
-            .header("Authorization", format!("KakaoAK {}", self.api_key))
+            .header("Authorization", format!("KakaoAK {}", api_key))
             .header("KA", "sdk/1.0.0 os/server")
             .send()
             .await?;

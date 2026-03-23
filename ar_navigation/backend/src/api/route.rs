@@ -211,6 +211,11 @@ pub async fn search_route(
             .search_route(query.sx, query.sy, query.ex, query.ey),
     );
 
+    match &transit_raw {
+        Ok(raw) => println!("[ODSay 원본]: {:.300}", raw.to_string()),
+        Err(e)  => println!("[ODSay 에러]: {}", e),
+    }
+
     // 도보 결과
     let walking = match walking_result {
         Ok(r) => Some(r),

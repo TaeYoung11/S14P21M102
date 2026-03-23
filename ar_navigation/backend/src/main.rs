@@ -14,15 +14,16 @@ mod api;
 mod services;
 
 pub struct AppState {
-    pub odsay: services::odsay::OdsayService,
-    pub routes: services::routes::RoutesService,
-    pub kakao: services::kakao::KakaoService,
-    pub congestion: services::congestion::CongestionService,
-    pub cache: services::cache::CacheService,
-    pub seoul: services::seoul::SeoulService,
-    pub gyeonggi: services::gyeonggi::GyeonggiService,
+    pub odsay:         services::odsay::OdsayService,
+    pub routes:        services::routes::RoutesService,
+    pub kakao:         services::kakao::KakaoService,
+    pub congestion:    services::congestion::CongestionService,
+    pub cache:         services::cache::CacheService,
+    pub seoul:         services::seoul::SeoulService,
+    pub gyeonggi:      services::gyeonggi::GyeonggiService,
     pub is_navigating: Arc<AtomicUsize>,
-    pub nav_sessions: Arc<Mutex<HashMap<String, Instant>>>,
+    pub nav_sessions:  Arc<Mutex<HashMap<String, Instant>>>,
+    pub config:        services::config::SharedConfig,
 }
 
 // OpenAPI 문서 정의
@@ -76,14 +77,38 @@ async fn main() -> std::io::Result<()> {
     let tmap_key = env::var("TMAP_API_KEY").expect("TMAP_API_KEY가 설정되지 않았습니다");
     let kakao_key = env::var("KAKAO_API_KEY").expect("KAKAO_API_KEY가 설정되지 않았습니다");
     let seoul_key = env::var("SEOUL_API_KEY").expect("SEOUL_API_KEY가 설정되지 않았습니다");
-    let gyeonggi_key =
-        env::var("GYEONGGI_API_KEY").expect("GYEONGGI_API_KEY가 설정되지 않았습니다");
+    let gyeonggi_key = env::var("GYEONGGI_API_KEY").expect("GYEONGGI_API_KEY가 설정되지 않았습니다");
     let ai_url = env::var("AI_SERVER_URL").expect("AI_SERVER_URL이 설정되지 않았습니다");
     let valkey_url = env::var("VALKEY_URL").unwrap_or("redis://127.0.0.1:6379".to_string());
 
     let is_navigating = Arc::new(AtomicUsize::new(0));
     let nav_sessions: Arc<Mutex<HashMap<String, Instant>>> = Arc::new(Mutex::new(HashMap::new()));
 
+    let subway_lines: Vec<String> = env::var("SUBWAY_LINES")
+        .unwrap_or("2호선".to_string())
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .collect();
+
+    let subway_stations: Vec<String> = env::var("SUBWAY_STATIONS")
+        .unwrap_or("역삼,강남".to_string())
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .collect();
+
+    let config = services::config::new_shared_config(
+        services::config::DynamicConfig::new(
+            odsay_key,
+            tmap_key,
+            kakao_key,
+            seoul_key,
+            gyeonggi_key,
+            ai_url,
+            subway_lines,
+            subway_stations,
+        )
+    );
+    
     if let Ok(broker) = env::var("KAFKA_BROKER") {
         let cache_for_consumer = services::cache::CacheService::new(&valkey_url);
         let consumer = services::kafka::KafkaConsumer::new(&broker, "ar-navigation-group");
@@ -93,33 +118,20 @@ async fn main() -> std::io::Result<()> {
         });
         println!("Kafka Consumer 백그라운드 스폰 완료");
 
-        let subway_lines: Vec<String> = env::var("SUBWAY_LINES")
-            .unwrap_or("2호선".to_string())
-            .split(',')
-            .map(|s| s.trim().to_string())
-            .collect();
-
-        let subway_stations: Vec<String> = env::var("SUBWAY_STATIONS")
-            .unwrap_or("역삼,강남".to_string())
-            .split(',')
-            .map(|s| s.trim().to_string())
-            .collect();
-
-        let seoul_producer = services::seoul::SeoulService::new(seoul_key.clone());
+        let seoul_producer = services::seoul::SeoulService::new(Arc::clone(&config));
         let kafka_producer = services::kafka::KafkaProducer::new(&broker);
-        let is_nav_clone = Arc::clone(&is_navigating);
+        let is_nav_clone   = Arc::clone(&is_navigating);
         let sessions_clone = Arc::clone(&nav_sessions);
-    
+        let config_clone   = Arc::clone(&config);
+
         tokio::spawn(async move {
             services::seoul::run_subway_producer(
                 seoul_producer,
                 kafka_producer,
                 is_nav_clone,
                 sessions_clone,
-                subway_lines,
-                subway_stations,
-            )
-            .await;
+                config_clone,
+            ).await;
         });
         println!("Seoul 지하철 Kafka Producer 스폰 완료");
     } else {
@@ -127,15 +139,16 @@ async fn main() -> std::io::Result<()> {
     }
 
     let state = web::Data::new(AppState {
-        odsay: services::odsay::OdsayService::new(odsay_key),
-        routes: services::routes::RoutesService::new(tmap_key),
-        kakao: services::kakao::KakaoService::new(kakao_key),
-        congestion: services::congestion::CongestionService::new(ai_url),
-        cache: services::cache::CacheService::new(&valkey_url),
-        seoul: services::seoul::SeoulService::new(seoul_key),
-        gyeonggi: services::gyeonggi::GyeonggiService::new(gyeonggi_key),
+        odsay:         services::odsay::OdsayService::new(Arc::clone(&config)),
+        routes:        services::routes::RoutesService::new(Arc::clone(&config)),
+        kakao:         services::kakao::KakaoService::new(Arc::clone(&config)),
+        congestion:    services::congestion::CongestionService::new(Arc::clone(&config)),
+        cache:         services::cache::CacheService::new(&valkey_url),
+        seoul:         services::seoul::SeoulService::new(Arc::clone(&config)),
+        gyeonggi:      services::gyeonggi::GyeonggiService::new(Arc::clone(&config)),
         is_navigating: Arc::clone(&is_navigating),
-        nav_sessions: Arc::clone(&nav_sessions),
+        nav_sessions:  Arc::clone(&nav_sessions),
+        config:        Arc::clone(&config),
     });
 
     let openapi = ApiDoc::openapi();
@@ -188,8 +201,10 @@ async fn main() -> std::io::Result<()> {
                 web::post().to(api::navigation::navigation_stop),
             )
             .route("/route/lane", web::get().to(api::route::get_lane_graphic))
+            .route("/admin/config", web::get().to(api::admin::get_config))
+            .route("/admin/config", web::post().to(api::admin::update_config))
     })
-    .bind("0.0.0.0:8080")?
+    .bind(format!("0.0.0.0:{}", env::var("PORT").unwrap_or("8080".to_string())))?
     .run()
     .await
 }
