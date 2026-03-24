@@ -729,13 +729,6 @@ class _RidingScreenState extends State<RidingScreen> {
 
     return Row(
       children: [
-        _NavigationArrow(
-          direction: AxisDirection.left,
-          onTap: () => RouteManager.instance.previousStep(),
-          enabled: RouteManager.instance.currentIndex > 0,
-        ),
-        const SizedBox(width: 8),
-
         Expanded(
           child: TransportStatusCard(
             transportType: widget.transportType,
@@ -760,16 +753,6 @@ class _RidingScreenState extends State<RidingScreen> {
                 ? _realtimeOrigin?.snapshots
                 : null,
           ),
-        ),
-
-        const SizedBox(width: 8),
-        // 오른쪽 화살표 (다음 단계)
-        _NavigationArrow(
-          direction: AxisDirection.right,
-          onTap: () => RouteManager.instance.nextStep(),
-          enabled:
-              RouteManager.instance.currentIndex <
-              RouteManager.instance.steps.length - 1,
         ),
       ],
     );
