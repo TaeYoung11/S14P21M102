@@ -127,7 +127,7 @@ class _RidingScreenState extends State<RidingScreen> {
 
   void _startRealtimePolling() {
     _realtimeTimer?.cancel();
-    _realtimeTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+    _realtimeTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (!mounted) return;
       if (_isRealtimeLoading) return;
       _loadRealtimePanel();
@@ -273,33 +273,6 @@ class _RidingScreenState extends State<RidingScreen> {
         } else if (nextOriginWasSeen && (matchedOriginStops == null || matchedOriginStops <= 0)) {
           // 출발지에 들어오는 버스를 한 번이라도 봤고, 이제 남은 정거장이 0이거나 리스트에서 사라졌다면 탑승으로 간주
           nextBusHasBoarded = true;
-        }
-
-        // [Logic Upgrade] Arrivals API(DataOrigin)가 느릴 경우를 대비해 Positions API(busLocations)도 체크합니다.
-        // 타겟 버스의 현재 위치가 출발 정류장 인덱스에 도달했거나 지나쳤다면 탑승으로 간주합니다.
-        if (!nextBusHasBoarded && segment.trafficType == 2 && busLocations.isNotEmpty && targetPlateSuffix != null) {
-          final busLoc = busLocations.where((s) => s.busPlateNo.endsWith(targetPlateSuffix)).firstOrNull;
-          if (busLoc != null) {
-            // 출발 정류장의 인덱스 찾기 (보통 0이지만 안전을 위해 검색)
-            final startIdx = stations.indexWhere((st) => 
-                (segment.stationId != null && st.stationId == segment.stationId) || 
-                (segment.localStationId != null && st.localStationId == segment.localStationId) ||
-                (segment.arsId != null && st.arsId == segment.arsId));
-            
-            int? currentBusStationIdx;
-            if (busLoc.fromStationId != null) {
-              final tid = busLoc.fromStationId;
-              currentBusStationIdx = stations.indexWhere((st) => 
-                  st.stationId?.toString() == tid ||
-                  st.localStationId == tid ||
-                  st.arsId == tid);
-            }
-            
-            if (startIdx >= 0 && currentBusStationIdx != null && currentBusStationIdx >= startIdx) {
-              debugPrint('🚀 [Auto-Boarding] Target Bus arrived at/passed Origin via Positions API.');
-              nextBusHasBoarded = true;
-            }
-          }
         }
       }
 
