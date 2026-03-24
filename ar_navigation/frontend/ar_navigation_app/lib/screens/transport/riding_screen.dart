@@ -321,6 +321,8 @@ class _RidingScreenState extends State<RidingScreen> {
             nextSubwayLoc = null;
 
             int? midx;
+            
+            // 1. fromStationId로 매칭
             if (nextBusLoc.fromStationId != null) {
               final tid = nextBusLoc.fromStationId;
               midx = stations.indexWhere((st) => 
@@ -328,17 +330,39 @@ class _RidingScreenState extends State<RidingScreen> {
                   st.localStationId == tid ||
                   st.arsId == tid);
             }
+            
+            // 2. toStationId로 매칭 (성공시 midx - 1 지점이 현재 위치와 가까움)
+            if (midx == null || midx < 0) {
+              if (nextBusLoc.toStationId != null) {
+                final tid = nextBusLoc.toStationId;
+                final tmidx = stations.indexWhere((st) => 
+                    st.stationId?.toString() == tid ||
+                    st.localStationId == tid ||
+                    st.arsId == tid);
+                if (tmidx > 0) midx = tmidx - 1;
+                else if (tmidx == 0) midx = -1; // 탑승 정류장이 '다음 역'이므로 접근 중
+              }
+            }
+
+            // 3. 순번(Seq)으로 매칭
             if (midx == null || midx < 0) {
               if (nextBusLoc.fromStationSeq != null) {
                 final seq = nextBusLoc.fromStationSeq!;
                 midx = stations.indexWhere((st) => st.index == seq);
-                if (midx < 0) {
-                  midx = stations.indexWhere((st) => st.index == seq - 1);
-                }
+                if (midx < 0) midx = stations.indexWhere((st) => st.index == seq - 1);
               }
             }
             
-            // [New Fallback] 이름 기반 매칭 추가 (ID나 순번이 일치하지 않을 때 대비)
+            // 4. toStationSeq로 매칭
+            if (midx == null || midx < 0) {
+              if (nextBusLoc.toStationSeq != null) {
+                final tseq = nextBusLoc.toStationSeq!;
+                final tmidx = stations.indexWhere((st) => st.index == tseq);
+                if (tmidx > 0) midx = tmidx - 1;
+              }
+            }
+
+            // 5. [New Fallback] 이름 기반 매칭 추가
             if (midx == null || midx < 0) {
               final stNm = nextBusLoc.fromStationName;
               if (stNm != null && stNm.isNotEmpty) {
@@ -351,10 +375,20 @@ class _RidingScreenState extends State<RidingScreen> {
             if (midx != null && midx >= 0) {
               nextLastKnownIdx = midx;
               nextCurrentIdx = midx;
-              debugPrint('📏 [Match-Found] midx: $midx / $totalSegmentStops (${nextBusLoc.fromStationName})');
+              debugPrint('📏 [Match-Found] midx: $midx / $totalSegmentStops (from: ${nextBusLoc.fromStationId}, to: ${nextBusLoc.toStationId})');
+            } else if (midx == -1 || (matchedOriginStops != null && matchedOriginStops > 0)) {
+               // 아직 도착 전 (midx = -1이거나 출발역까지 남은 정거장이 있음)
+               final stopsAway = matchedOriginStops ?? 1; // 기본값 1
+               nextCurrentIdx = 0 - stopsAway;
+               debugPrint('🕒 [Approaching-Boarding] Bus is $stopsAway stops away.');
+            } else if (stopsToDest != null && stopsToDest == 0) {
+              // 목적지 부근이거나 지나쳤을 가능성
+               nextCurrentIdx = totalSegmentStops;
+               debugPrint('🏁 [Passed-Alighting] Bus seems to have passed or arrived at destination.');
             } else {
-              debugPrint('❓ [Match-Failed] midx was -1 or null. Reverting to last known: $_lastKnownBoardedIdx');
-              nextCurrentIdx = _lastKnownBoardedIdx;
+               // 알 수 없는 상태, 이전 위치 유지
+               debugPrint('❓ [Match-Failed] midx was null or invalid. Reverting to last known: $_lastKnownBoardedIdx');
+               nextCurrentIdx = _lastKnownBoardedIdx;
             }
           } else if (segment.trafficType == 1 && subwayLocations.isNotEmpty) {
             final vehId = rm.matchedVehId;
@@ -502,6 +536,7 @@ class _RidingScreenState extends State<RidingScreen> {
                   segment: _routeSegment!,
                   realtimePanel: _realtimePanel,
                   isOriginRelative: _realtimeOrigin != null,
+                  currentIdx: _currentIdx,
                 ),
                 icon: const Icon(Icons.format_list_bulleted_rounded, size: 16),
                 label: const Text('전체 경로'),
@@ -532,6 +567,7 @@ class _RidingScreenState extends State<RidingScreen> {
                       segment: _routeSegment!,
                       realtimePanel: _realtimePanel,
                       isOriginRelative: _realtimeOrigin != null,
+                      currentIdx: _currentIdx,
                     ),
                     icon: const Icon(
                       Icons.format_list_bulleted_rounded,
@@ -643,55 +679,12 @@ class _RidingScreenState extends State<RidingScreen> {
     String? finalStation = nextName;
     double progress = 0.0;
 
-    // 1-1. 버스 실시간 매칭
-    if (_busLocSnapshot != null && stations.isNotEmpty) {
-      final loc = _busLocSnapshot!;
-      int? matchedIdx;
-      final totalStops = stations.length;
-      
-      if (loc.fromStationId != null) {
-        final targetId = int.tryParse(loc.fromStationId!);
-        for (int i = 0; i < totalStops; i++) {
-          if (stations[i].stationId == targetId) {
-            matchedIdx = i;
-            break;
-          }
-        }
-      }
-      if (matchedIdx == null && loc.fromStationSeq != null) {
-        matchedIdx = (loc.fromStationSeq! - 1).clamp(0, totalStops - 1);
-      }
-
-      if (matchedIdx != null) {
-        currentStation = stations[matchedIdx].name;
-        final nextIdx = matchedIdx + 1;
-        nextStation = nextIdx < totalStops ? stations[nextIdx].name : (nextName ?? "도착");
-        progress = (totalStops > 1) ? (matchedIdx / (totalStops - 1)).clamp(0.0, 1.0) : 1.0;
-      }
-    }
-
-    // 1-2. 지하철 실시간 매칭
-    if (_subwayLocSnapshot != null && stations.isNotEmpty) {
-      final loc = _subwayLocSnapshot!;
-      final totalStops = stations.length;
-      final normName = RouteRealtimeAdapter.normalizeStationName(loc.stationName);
-      final matchedIdx = stations.indexWhere((st) => 
-          RouteRealtimeAdapter.normalizeStationName(st.name) == normName);
-
-      if (matchedIdx >= 0) {
-        currentStation = stations[matchedIdx].name;
-        final nextIdx = matchedIdx + 1;
-        nextStation = nextIdx < totalStops ? stations[nextIdx].name : (nextName ?? "도착");
-        progress = (totalStops > 1) ? (matchedIdx / (totalStops - 1)).clamp(0.0, 1.0) : 1.0;
-      }
-    }
-
-    // 2. 폴백: 기존 인덱스 방식 (접근 중 처리 포함)
-    if (currentStation == null && stations.isNotEmpty && currentIdx != null) {
+    // 메인 로직(updateBusLocation)에서 공들여 계산한 _currentIdx를 최우선으로 사용합니다.
+    if (stations.isNotEmpty && currentIdx != null) {
       final totalStops = stations.length;
       if (currentIdx < 0) {
         // 탑승 전 (접근 중): 현재 정류장을 출발지로 고정
-        currentStation = stations[0].name;
+        currentStation = stations.first.name;
         nextStation = totalStops > 1 ? stations[1].name : (nextName ?? "도착");
         progress = 0.0;
       } else {
@@ -701,6 +694,10 @@ class _RidingScreenState extends State<RidingScreen> {
         nextStation = nextIdx < totalStops ? stations[nextIdx].name : (nextName ?? "도착");
         progress = (totalStops > 1) ? (safeIdx / (totalStops - 1)).clamp(0.0, 1.0) : 1.0;
       }
+    } else {
+      currentStation = currentName;
+      nextStation = nextName ?? "도착";
+      progress = 0.0;
     }
 
     String? finalStatusMessage;
@@ -740,8 +737,8 @@ class _RidingScreenState extends State<RidingScreen> {
                 : (widget.transportType == TransportType.subway
                       ? RouteManager.instance.matchedVehId 
                       : null),
-            currentStation: currentStation ?? currentName,
-            nextStation: nextStation ?? nextName ?? '도착',
+            currentStation: currentStation,
+            nextStation: nextStation,
             finalStation: finalStation,
             progress: progress,
             statusMessage: finalStatusMessage,

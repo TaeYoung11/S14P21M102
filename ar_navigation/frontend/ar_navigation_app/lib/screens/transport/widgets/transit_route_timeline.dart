@@ -21,8 +21,8 @@ class TransitRouteTimeline extends StatelessWidget {
   /// 탑승(출발) 정류장의 후속 차량 정보
   final List<BusArrivalSnapshot>? boardingSnapshots;
 
-  /// 출발 정류장 기준 실시간 여부 (true면 stops를 출발지부터의 거리로 해석)
   final bool isOriginRelative;
+  final int? currentIdx;
 
   const TransitRouteTimeline({
     super.key,
@@ -30,6 +30,7 @@ class TransitRouteTimeline extends StatelessWidget {
     this.realtimePanel,
     this.boardingSnapshots,
     this.isOriginRelative = false,
+    this.currentIdx,
   });
 
   @override
@@ -41,20 +42,23 @@ class TransitRouteTimeline extends StatelessWidget {
       return _buildEmptyState();
     }
 
-    // 실시간 stops 값으로 현재 위치 추정
-    // stops = 목적지까지 남은 정거장 수 → currentIdx = total - stops - 1
-    final remainingStops = realtimePanel?.stops;
-    final int currentIdx;
-    if (remainingStops != null) {
-      if (isOriginRelative) {
-        // 출발지 기준: index = 0(출발지) - 남은정거장
-        currentIdx = (0 - remainingStops).toInt();
-      } else {
-        // 목적지 기준: index = (전체-1) - 남은정거장
-        currentIdx = (totalCount - 1 - remainingStops).toInt();
-      }
+    // 명시적 인덱스가 우선, 없으면 실시간 stops 값으로 현재 위치 추정
+    final int computedIdx;
+    if (currentIdx != null) {
+      computedIdx = currentIdx!;
     } else {
-      currentIdx = 0; // 실시간 데이터 없으면 첫 정류장 강조
+      final remainingStops = realtimePanel?.stops;
+      if (remainingStops != null) {
+        if (isOriginRelative) {
+          // 출발지 기준: index = 0(출발지) - 남은정거장
+          computedIdx = (0 - remainingStops).toInt();
+        } else {
+          // 목적지 기준: index = (전체-1) - 남은정거장
+          computedIdx = (totalCount - 1 - remainingStops).toInt();
+        }
+      } else {
+        computedIdx = 0; // 실시간 데이터 없으면 첫 정류장 강조
+      }
     }
 
     return ListView.builder(
@@ -63,8 +67,8 @@ class TransitRouteTimeline extends StatelessWidget {
       itemCount: totalCount,
       itemBuilder: (context, i) {
         final station = stations[i];
-        final isPassed = i < currentIdx;
-        final isCurrent = i == currentIdx;
+        final isPassed = i < computedIdx;
+        final isCurrent = i == computedIdx;
         final isLast = i == totalCount - 1;
         final isStart = i == 0;
 
@@ -288,6 +292,7 @@ void showTransitRouteSheet(
   RealtimePanelData? realtimePanel,
   List<BusArrivalSnapshot>? boardingSnapshots,
   bool isOriginRelative = false,
+  int? currentIdx,
 }) {
   showModalBottomSheet(
     context: context,
@@ -298,6 +303,7 @@ void showTransitRouteSheet(
       realtimePanel: realtimePanel,
       boardingSnapshots: boardingSnapshots,
       isOriginRelative: isOriginRelative,
+      currentIdx: currentIdx,
     ),
   );
 }
@@ -307,12 +313,14 @@ class _TransitRouteSheet extends StatelessWidget {
   final RealtimePanelData? realtimePanel;
   final List<BusArrivalSnapshot>? boardingSnapshots;
   final bool isOriginRelative;
+  final int? currentIdx;
 
   const _TransitRouteSheet({
     required this.segment,
     this.realtimePanel,
     this.boardingSnapshots,
     this.isOriginRelative = false,
+    this.currentIdx,
   });
 
   String get _headerTitle {
@@ -393,6 +401,7 @@ class _TransitRouteSheet extends StatelessWidget {
                 realtimePanel: realtimePanel,
                 boardingSnapshots: boardingSnapshots,
                 isOriginRelative: isOriginRelative,
+                currentIdx: currentIdx,
               ),
             ),
           ),

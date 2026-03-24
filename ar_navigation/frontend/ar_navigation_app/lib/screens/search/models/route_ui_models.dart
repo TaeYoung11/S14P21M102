@@ -67,6 +67,7 @@ class BusLocationSnapshot {
     this.fromStationId,
     this.toStationId,
     this.fromStationSeq,
+    this.toStationSeq,
     this.congestion,
     this.lowBusYn,
     this.fromStationName,
@@ -78,6 +79,7 @@ class BusLocationSnapshot {
   final String? fromStationId;    // 현재 출발 정류장 ID
   final String? toStationId;      // 다음 도착 정류장 ID
   final int? fromStationSeq;      // 현재 정류장 순번 (1-based)
+  final int? toStationSeq;        // 다음 정류장 순번 (1-based)
   final String? congestion;       // 혼잡도 레이블
   final String? lowBusYn;         // 저상버스 여부 (Y/N)
   final String? fromStationName;  // 현재 출발 정류장 이름
@@ -109,6 +111,7 @@ class BusLocationSnapshot {
       fromStationId: json['fromStationId']?.toString() ?? json['from_station_id']?.toString(),
       toStationId: json['toStationId']?.toString() ?? json['to_station_id']?.toString(),
       fromStationSeq: tryInt(json['fromStationSeq'] ?? json['from_station_seq']),
+      toStationSeq: tryInt(json['toStationSeq'] ?? json['to_station_seq']),
       congestion: congInt != null ? congestionLabels[congInt] : null,
       lowBusYn: json['lowBusYn']?.toString() ?? json['low_bus_yn']?.toString(),
       fromStationName: json['stNm']?.toString() ?? json['fromStationName']?.toString() ?? json['from_station_name']?.toString(),
