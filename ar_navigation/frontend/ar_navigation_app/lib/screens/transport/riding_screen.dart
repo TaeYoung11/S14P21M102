@@ -180,10 +180,14 @@ class _RidingScreenState extends State<RidingScreen> {
           targetVehId = dataOrigin.snapshots.first.vehId;
         }
 
-        if (targetPlate != null || targetVehId != null) {
+        if ((targetPlate != null && targetPlate.isNotEmpty) || (targetVehId != null && targetVehId.isNotEmpty)) {
           rm.setMatchedVehicle(vehId: targetVehId, plateNo: targetPlate);
         }
       }
+
+      // 빈 문자열인 경우 명시적 null 처리 (잘못된 매칭 방지)
+      if (targetPlate != null && targetPlate.trim().isEmpty) targetPlate = null;
+      if (targetVehId != null && targetVehId.trim().isEmpty) targetVehId = null;
 
       // 새로 매칭된 타겟 버스를 상태에 영구 등록하여
       // 버스가 정류장을 지나도 도착지 기준 API(dataDest)를 통해 추적을 이어가게 함!
@@ -256,10 +260,7 @@ class _RidingScreenState extends State<RidingScreen> {
         nextOriginWasSeen = true;
       }
 
-      final destSnap = matchedAtDest ??
-          (((targetPlate == null && targetVehId == null) && dataDest.snapshots.isNotEmpty)
-              ? dataDest.snapshots.first
-              : null);
+      final destSnap = matchedAtDest; // 탑승 후 알 수 없는 열차의 목적지 예측을 막기 위해 무작위 첫 번째 열차(fallback) 삭제
       final nextDestStopsLeft = destSnap?.stationsLeft;
 
       final stations = segment.stations;
@@ -312,8 +313,11 @@ class _RidingScreenState extends State<RidingScreen> {
                     st.stationId?.toString() == tid ||
                     st.localStationId == tid ||
                     st.arsId == tid);
-                if (tmidx > 0) midx = tmidx - 1;
-                else if (tmidx == 0) midx = -1; // 탑승 정류장이 '다음 역'이므로 접근 중
+                if (tmidx > 0) {
+                  midx = tmidx - 1;
+                } else if (tmidx == 0) {
+                  midx = -1; // 탑승 정류장이 '다음 역'이므로 접근 중
+                }
               }
             }
 
@@ -364,19 +368,55 @@ class _RidingScreenState extends State<RidingScreen> {
                nextCurrentIdx = _lastKnownBoardedIdx;
             }
           } else if (segment.trafficType == 1 && subwayLocations.isNotEmpty) {
-            final vehId = rm.matchedVehId;
+            String? vehId = rm.matchedVehId;
+
+            // [Auto-Targeting] 탑승 시 API 한계로 vehId가 없을 경우, 현재 우리가 있다고 예상하는 역의 열차를 자동으로 물려줍니다.
+            if ((vehId == null || vehId.isEmpty)) {
+              final searchStartIdx = nextLastKnownIdx;
+              final searchLimitIdx = (searchStartIdx + 1).clamp(0, stations.length - 2); 
+              for (int i = searchStartIdx; i <= searchLimitIdx; i++) {
+                final normSt = RouteRealtimeAdapter.normalizeStationName(stations[i].name);
+                final trainAtSt = subwayLocations.where((s) => 
+                    RouteRealtimeAdapter.normalizeStationName(s.stationName) == normSt
+                ).firstOrNull;
+                
+                if (trainAtSt != null) {
+                  vehId = trainAtSt.trainNo;
+                  rm.setMatchedVehicle(vehId: vehId);
+                  debugPrint('🚇 [Auto-Target] Locked onto train $vehId at $normSt');
+                  break;
+                }
+              }
+            }
+
             if (vehId != null && vehId.isNotEmpty) {
               nextSubwayLoc = subwayLocations.where((s) => s.trainNo == vehId).firstOrNull;
             }
-            nextSubwayLoc ??= subwayLocations.first;
-            nextBusLoc = null;
-
-            final norm = RouteRealtimeAdapter.normalizeStationName(nextSubwayLoc.stationName);
-            final midx = stations.indexWhere((st) => 
-                RouteRealtimeAdapter.normalizeStationName(st.name) == norm);
-            if (midx >= 0) {
-              nextLastKnownIdx = midx;
-              nextCurrentIdx = midx;
+            
+            if (nextSubwayLoc != null) {
+              final norm = RouteRealtimeAdapter.normalizeStationName(nextSubwayLoc.stationName);
+              final midx = stations.indexWhere((st) => 
+                  RouteRealtimeAdapter.normalizeStationName(st.name) == norm);
+              if (midx >= 0) {
+                nextLastKnownIdx = midx;
+                nextCurrentIdx = midx;
+              } else {
+                nextCurrentIdx = _lastKnownBoardedIdx;
+                // [Auto-Targeting Correction] 잡은 열차가 다음 역이 아닌 엉뚱한 역으로 빠졌다면(반대 방향 등) 타겟팅을 버립니다.
+                if (nextCurrentIdx < totalSegmentStops - 2) {
+                   rm.setMatchedVehicle(vehId: null, plateNo: targetPlate);
+                   debugPrint('🚇 [Auto-Target-Drop] Train $vehId went off-route (Wrong direction?). Dropping target.');
+                }
+              }
+            } else {
+              // 지하철 실시간 조회가 안 되거나, vehId를 알 수 없는 경우 fallback 로직
+              if (stopsToDest != null) {
+                final cidx = (totalSegmentStops - 1 - stopsToDest).clamp(0, totalSegmentStops - 1);
+                nextLastKnownIdx = cidx;
+                nextCurrentIdx = cidx;
+              } else {
+                nextCurrentIdx = _lastKnownBoardedIdx;
+              }
             }
           } else {
             if (stopsToDest != null) {
@@ -406,11 +446,10 @@ class _RidingScreenState extends State<RidingScreen> {
           : ((targetPlate == null && targetVehId == null) && dataOrigin.snapshots.isNotEmpty
                 ? localBuildMatchedPanel(dataOrigin, dataOrigin.snapshots.first)
                 : null);
+      
       final nextRealtimeDest = matchedAtDest != null
           ? localBuildMatchedPanel(dataDest, matchedAtDest)
-          : ((targetPlate == null && targetVehId == null) && dataDest.snapshots.isNotEmpty
-                ? localBuildMatchedPanel(dataDest, dataDest.snapshots.first)
-                : null);
+          : null; // [Critical Fix] 탑승 후 목적지 API에서 임의의 첫 번째 열차를 내 열차로 착각하지 않도록 방지
 
       final nextRealtimePanel = nextRealtimeOrigin ?? nextRealtimeDest ?? const RealtimePanelData.empty();
 
@@ -433,7 +472,7 @@ class _RidingScreenState extends State<RidingScreen> {
       }
 
       bool shouldNavigate = false;
-      if (isArrived) {
+      if (isArrived || isOneStopAway) {
         if (rm.isActive && rm.currentStep?.stepType == StepType.riding) {
           shouldNavigate = true;
         }

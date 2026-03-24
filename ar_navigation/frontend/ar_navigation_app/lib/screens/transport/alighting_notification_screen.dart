@@ -79,12 +79,6 @@ class _AlightingNotificationScreenState
       TransportType.walk => Icons.directions_walk_rounded,
     };
 
-    final vehicleLabel = switch (widget.transportType) {
-      TransportType.bus => "버스",
-      TransportType.subway => "지하철",
-      TransportType.walk => "이동",
-    };
-
     return PopScope(
       canPop: !routeManager.isActive,
       onPopInvokedWithResult: (didPop, result) async {
@@ -115,7 +109,7 @@ class _AlightingNotificationScreenState
                   ),
                   const SizedBox(height: 40),
                   Text(
-                    "'${widget.destination}'에 도착했습니다.",
+                    "곧 '${widget.destination}' 도착입니다.",
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 22,
@@ -125,10 +119,10 @@ class _AlightingNotificationScreenState
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    "지금 $vehicleLabel에서 내리셨나요?",
+                    "안전하게 하차 후 버튼을 눌러주세요.",
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 28,
+                      fontSize: 24,
                       fontWeight: FontWeight.w900,
                     ),
                   ),
@@ -157,10 +151,10 @@ class _AlightingNotificationScreenState
                             ),
                           ),
                           child: const Text(
-                            "아니오",
+                            "아직 안 내렸어요",
                             style: TextStyle(
                               color: Colors.white70,
-                              fontSize: 18,
+                              fontSize: 16,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
@@ -196,10 +190,10 @@ class _AlightingNotificationScreenState
                             ),
                           ),
                           child: const Text(
-                            "하차",
+                            "하차 완료",
                             style: TextStyle(
                               color: Colors.white,
-                              fontSize: 18,
+                              fontSize: 16,
                               fontWeight: FontWeight.bold,
                             ),
                           ),

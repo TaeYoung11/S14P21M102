@@ -140,12 +140,23 @@ class RouteRealtimeAdapter {
       final msg = _toString(item['arvl_msg2']);
       final isArrived = msg.contains('당역') || msg.contains('도착') || msg.contains('진입') || (minutes <= 0 && stops <= 0);
       
+      final bt1 = item['btrainNo'];
+      final bt2 = item['btrain_no'];
+      final bt3 = item['trainNo'];
+      final extractedVehId = _toString(bt1 ?? bt2 ?? bt3);
+      
+      if (kDebugMode) {
+        debugPrint('🚇 [Subway-Parse] Raw Item keys -> ${item.keys.join(', ')}');
+        debugPrint('🚇 [Subway-Parse] Raw Item -> btrainNo: $bt1, btrain_no: $bt2, trainNo: $bt3');
+        debugPrint('🚇 [Subway-Parse] Extracted VehID: $extractedVehId');
+      }
+
       return BusArrivalSnapshot(
         routeNo: (laneName != null && laneName.isNotEmpty) ? laneName : lineText,
         remainMinutes: minutes,
         stationsLeft: stops,
-        plateNo: _toString(item['btrainNo'] ?? item['btrain_no'] ?? item['trainNo']), // 지하철 열차 번호를 plateNo 필드에 저장
-        vehId: _toString(item['btrainNo'] ?? item['btrain_no'] ?? item['trainNo']),
+        plateNo: extractedVehId,
+        vehId: extractedVehId,
         isArrivingSoon: isArrived,
         congestion: _toString(item['trainStatus'] ?? item['train_status']),
       );
