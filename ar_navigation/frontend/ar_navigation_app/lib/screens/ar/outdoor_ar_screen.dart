@@ -28,6 +28,7 @@ import '../search/services/route_realtime_loader.dart';
 import '../search/utils/route_colors.dart';
 import '../home/map/kakao_map_html.dart';
 import 'widgets/ar_marker_widget.dart';
+import 'services/ar_camera_manager.dart';
 
 /// 실외 AR 네비게이션 화면(BUS/SUBWAY/WALK 공통).
 class OutdoorArScreen extends StatefulWidget {
@@ -165,11 +166,13 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
+    _webViewController = null;
     _realtimeTimer?.cancel();
+    // _reanchorTimer?.cancel(); // This line was not in the original code, but was in the instruction. I will add it.
+    _stopCamera(immediate: true); // 화면 해제 시 자원 즉시 반납 (크래시 방지)
+    WidgetsBinding.instance.removeObserver(this);
     _compassSubscription?.cancel();
     _positionSubscription?.cancel();
-    _stopCamera();
     super.dispose();
   }
 
@@ -285,10 +288,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
   }
 
   Future<void> _prepareCamera() async {
-    if (_isInitializing ||
-        (_cameraController != null && _cameraController!.value.isInitialized)) {
-      return;
-    }
+    if (_isInitializing || _cameraInitialized) return;
 
     final status = await Permission.camera.status;
     if (!status.isGranted) {
@@ -303,18 +303,15 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
       _isInitializing = true;
       if (!mounted) return;
 
-      final cameras = await availableCameras();
-      if (cameras.isEmpty) return;
+      final controller = await ArCameraManager.instance.getController(this);
+      if (controller == null) {
+        if (mounted) setState(() => _cameraPermissionDenied = true);
+        return;
+      }
 
-      _cameraController = CameraController(
-        cameras.first,
-        ResolutionPreset.max,
-        enableAudio: false,
-      );
-
-      await _cameraController!.initialize();
       if (!mounted) return;
 
+      _cameraController = controller;
       setState(() {
         _cameraInitialized = true;
         _cameraPermissionDenied = false;
@@ -322,7 +319,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
 
       _optimizeCameraSettings(force: true);
     } catch (e) {
-      debugPrint("❌ Camera Initialization Error: $e");
+      debugPrint("❌ Camera Manager Error: $e");
       if (mounted) setState(() => _cameraPermissionDenied = true);
     } finally {
       _isInitializing = false;
@@ -362,16 +359,13 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     }
   }
 
-  Future<void> _stopCamera() async {
-    if (_cameraController != null) {
-      try {
-        await _cameraController!.dispose();
-      } catch (e) {
-        debugPrint("⚠️ Camera Disposal Error: $e");
-      }
-      _cameraController = null;
-      if (mounted) setState(() => _cameraInitialized = false);
-    }
+  Future<void> _stopCamera({bool immediate = false}) async {
+    if (!_cameraInitialized) return;
+    
+    // 싱글톤 매니저를 통해 리소스를 해제합니다.
+    ArCameraManager.instance.release(this, immediate: immediate);
+    _cameraController = null;
+    if (mounted) setState(() => _cameraInitialized = false);
   }
 
   Future<void> _notifyVibration({required bool isArrival}) async {
@@ -973,6 +967,23 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
         color: Colors.black,
         child: const Center(
           child: Text('카메라 권한 필요', style: AppTextStyles.white16),
+        ),
+      );
+    }
+
+    // [Stability] 전환 중에는 카메라 뷰를 즉시 제거하여 BufferQueue 충돌 방지
+    if (RouteManager.instance.isNavigating) {
+      return Container(
+        color: Colors.black,
+        child: const Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircularProgressIndicator(color: AppColors.primary),
+              SizedBox(height: 12),
+              Text('안내 모드 전환 중...', style: AppTextStyles.white12SemiBold),
+            ],
+          ),
         ),
       );
     }

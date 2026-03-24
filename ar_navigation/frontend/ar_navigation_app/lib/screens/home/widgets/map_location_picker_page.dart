@@ -84,7 +84,7 @@ class _MapLocationPickerPageState extends State<MapLocationPickerPage> {
       } else {
         // 2. 안되면 현재 위치를 직접 가져옴
         final currentPos = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(accuracy: LocationAccuracy.low),
+          desiredAccuracy: LocationAccuracy.low,
         );
         _currentLat = currentPos.latitude;
         _currentLng = currentPos.longitude;
@@ -122,7 +122,7 @@ class _MapLocationPickerPageState extends State<MapLocationPickerPage> {
   Future<void> _jumpToCurrentLocation() async {
     try {
       final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+        desiredAccuracy: LocationAccuracy.high,
       );
       if (!mounted) return;
       

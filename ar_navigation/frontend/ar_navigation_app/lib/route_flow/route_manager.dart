@@ -6,6 +6,7 @@ import '../router.dart';
 import '../screens/ar/models/route_step.dart';
 import '../screens/ar/models/step_type.dart';
 import '../screens/search/models/route_api_models.dart';
+import '../screens/ar/services/ar_camera_manager.dart';
 
 /// [통합본] RouteStep 기반 화면 전환 + 실시간 여정 상태 관리 매니저
 class RouteManager extends ChangeNotifier {
@@ -24,11 +25,14 @@ class RouteManager extends ChangeNotifier {
   String? _matchedVehId;
   String? _matchedPlateNo;
   
+  bool _isNavigating = false;
+
   List<RouteStep> get steps => _steps;
   int get currentIndex => _currentIndex;
   List<RouteSegmentDetail> get segments => _segments;
   Position? get lastPosition => _lastPosition;
   bool get isActive => _steps.isNotEmpty;
+  bool get isNavigating => _isNavigating;
 
   void updateLastPosition(Position pos) {
     _lastPosition = pos;
@@ -40,6 +44,7 @@ class RouteManager extends ChangeNotifier {
   void setMatchedVehicle({String? vehId, String? plateNo}) {
     _matchedVehId = vehId;
     _matchedPlateNo = plateNo;
+    debugPrint('🏁 [RouteManager] Vehicle Matched -> ID: $vehId, Plate: $plateNo');
     notifyListeners();
   }
   
@@ -110,38 +115,80 @@ class RouteManager extends ChangeNotifier {
     _steps = [];
     _segments = [];
     _currentIndex = 0;
+    ArCameraManager.instance.forceDispose();
     notifyListeners();
   }
 
   void searchAgain() {
     endRoute();
+    ArCameraManager.instance.forceDispose();
     navigatorKey.currentState?.popUntil((route) => route.isFirst);
   }
 
   static List<RouteStep> buildSampleRoute() => [];
 
   /// 2. 다음 단계로 이동 (체크 버튼 클릭 시 호출)
-  /// 단순히 화면만 넘기는 게 아니라, 필요시 실시간 데이터를 다시 갱신하도록 설계합니다.
   Future<void> nextStep() async {
-    if (_currentIndex < _steps.length - 1) {
-      _currentIndex++;
+    if (_isNavigating) {
+      debugPrint('⚠️ [RouteManager] nextStep ignores (already navigating)');
+      return;
+    }
+
+    try {
+      if (_currentIndex < _steps.length - 1) {
+        final currentStep = _steps[_currentIndex];
+        final nextStep = _steps[_currentIndex + 1];
+        
+        final isNowAr = currentStep.stepType == StepType.arIndoor || currentStep.stepType == StepType.arOutdoor;
+        final isNextAr = nextStep.stepType == StepType.arIndoor || nextStep.stepType == StepType.arOutdoor;
+        
+        if (isNowAr && !isNextAr) {
+          debugPrint('🧹 [RouteManager] AR -> Non-AR transition. Triggering background disposal...');
+          _isNavigating = true; 
+          notifyListeners();
+          
+          // 카메라 정리를 백그라운드에서 즉시 시작 (기다리지 않음)
+          ArCameraManager.instance.forceDispose(); 
+          
+          // UI 스레드 점유를 최소화하기 위해 아주 짧은 딜레이만 적용
+          await Future.delayed(const Duration(milliseconds: 100));
+        } else {
+          _isNavigating = true;
+          notifyListeners();
+        }
+
+        _currentIndex++;
+        debugPrint('🚀 [RouteManager] Advancing to step $_currentIndex: ${_steps[_currentIndex].title}');
+        _navigate(replace: true);
+      } else {
+        debugPrint('🏁 [RouteManager] Reached the end of steps.');
+      }
+    } catch (e, stack) {
+      debugPrint('❌ [RouteManager] Error in nextStep: $e\n$stack');
+    } finally {
+      _isNavigating = false;
       notifyListeners();
-      _navigate();
     }
   }
 
   /// 3. 이전 단계로 이동 (뒤로가기 대응)
   Future<void> previousStep() async {
+    if (_isNavigating) return;
     if (_currentIndex > 0) {
+      _isNavigating = true;
       _currentIndex--;
+      debugPrint('🔙 [RouteManager] Back to step $_currentIndex: ${_steps[_currentIndex].title}');
       notifyListeners();
       _navigate(replace: true);
+      _isNavigating = false;
     } else {
       // 첫 단계에서 뒤로가기 시 경로 안내 종료 및 이전 화면으로 복귀
+      debugPrint('🚪 [RouteManager] First step reached. Ending route.');
       endRoute();
       navigatorKey.currentState?.pop();
     }
   }
+
   
   /// 4. 경로 재탐색 (경로 이탈 또는 잡못 탑승 시)
   /// 현재 진행 중인 여정을 종료하고 route_selection_screen으로 이동합니다.
@@ -156,6 +203,7 @@ class RouteManager extends ChangeNotifier {
     _segments = [];
     _currentIndex = 0;
     _isRecalculating = false;
+    ArCameraManager.instance.forceDispose();
     notifyListeners();
 
     // route_selection_screen으로 이동 (모든 이전 화면 스택 제거)

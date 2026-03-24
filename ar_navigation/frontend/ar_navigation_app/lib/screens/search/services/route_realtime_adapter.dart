@@ -7,13 +7,25 @@ class RouteRealtimeAdapter {
   static RealtimePanelData buildSubwayFromArrival(
     List<Map<String, dynamic>> records, {
     List<String>? targetStationNames,
+    String? laneName,
   }) {
     if (records.isEmpty) {
       return const RealtimePanelData.empty();
     }
 
-    // 방면 필터링: 가야할 역 목록이 주어지면 해당 방면(상/하행/내외선)만 남긴다.
     var filteredRecords = records;
+
+    if (laneName != null && laneName.isNotEmpty) {
+      final targetSubwayId = _getSubwayId(laneName);
+      if (targetSubwayId != null) {
+        final lineRecords = filteredRecords
+            .where((r) => _toString(r['subwayId']) == targetSubwayId)
+            .toList();
+        if (lineRecords.isNotEmpty) {
+          filteredRecords = lineRecords;
+        }
+      }
+    }
     if (targetStationNames != null && targetStationNames.isNotEmpty) {
       final normalizedTargets = targetStationNames
           .map(normalizeStationName)
@@ -47,10 +59,10 @@ class RouteRealtimeAdapter {
         // 2) 전체 레코드 중 가장 적합한 방면(최소 인덱스)을 찾았다면, 
         //    해당 방면과 같은 'updnLine'을 가진 레코드들만 남긴다.
         if (overallMinIndex < 999) {
-          final bestRecords = records.where((r) => recordScores[r] == overallMinIndex).toList();
+          final bestRecords = filteredRecords.where((r) => recordScores[r] == overallMinIndex).toList();
           final bestDirection = _toString(bestRecords.first['updnLine'] ?? bestRecords.first['updn_line']);
           
-          filteredRecords = records.where((r) {
+          filteredRecords = filteredRecords.where((r) {
             final dir = _toString(r['updnLine'] ?? r['updn_line']);
             return dir == bestDirection;
           }).toList();
@@ -129,7 +141,7 @@ class RouteRealtimeAdapter {
       final isArrived = msg.contains('당역') || msg.contains('도착') || msg.contains('진입') || (minutes <= 0 && stops <= 0);
       
       return BusArrivalSnapshot(
-        routeNo: lineText,
+        routeNo: (laneName != null && laneName.isNotEmpty) ? laneName : lineText,
         remainMinutes: minutes,
         stationsLeft: stops,
         plateNo: _toString(item['btrainNo'] ?? item['btrain_no'] ?? item['trainNo']), // 지하철 열차 번호를 plateNo 필드에 저장
@@ -169,7 +181,7 @@ class RouteRealtimeAdapter {
           return normalizedStations.contains(currentStation);
         })
         .map((item) {
-          return _SubwayLocationSnapshot(
+          return SubwayLocationSnapshot(
             trainNo: _toString(item['train_no']),
             stationName: normalizeStationName(item['statn_nm']),
             trainStatus: _toInt(item['train_status']),
@@ -191,7 +203,7 @@ class RouteRealtimeAdapter {
     if (matched.isEmpty) {
       final moving = records
           .map((item) {
-            return _SubwayLocationSnapshot(
+            return SubwayLocationSnapshot(
               trainNo: _toString(item['train_no']),
               stationName: normalizeStationName(item['statn_nm']),
               trainStatus: _toInt(item['train_status']),
@@ -296,8 +308,13 @@ class RouteRealtimeAdapter {
                 'route',
               ]),
             );
-            if (routeName.isEmpty && _isLikelyGyeonggiRecord(raw)) {
-              return true;
+            
+            // [Bug Fix] routeName이 비어있더라도 Gyeonggi/ODSay 데이터인 경우 무조건 true를 반환하던 로직을 수정.
+            // 요청된 canonicalLaneName이 있다면 반드시 일치해야 함.
+            if (routeName.isEmpty) {
+               // route_id가 있다면 보조적으로 활용 가능하지만, 
+               // 현재는 이름 기반 매칭이 주력이므로 이름이 비어있으면 매칭 실패로 간주하는 것이 안전함.
+               return false;
             }
             return routeName == canonicalLaneName;
           }).toList();
@@ -515,14 +532,41 @@ class RouteRealtimeAdapter {
       return '';
     }
 
-    var normalized = text
+    final normalized = text
         .replaceAll(RegExp(r'\([^)]*\)'), '')
         .replaceAll(RegExp(r'\s+'), '')
         .trim();
+    
+    String result = normalized;
     if (normalized.endsWith('역') && normalized.length > 1) {
-      normalized = normalized.substring(0, normalized.length - 1);
+      result = normalized.substring(0, normalized.length - 1);
     }
-    return normalized;
+    
+    // 너무 잦은 호출이므로 상세 디버깅 시에만 주석 해제하여 사용
+    // debugPrint('[Normalize] "$text" -> "$result"');
+    return result;
+  }
+
+  static String? _getSubwayId(String laneName) {
+    if (laneName.contains('1호선')) return '1001';
+    if (laneName.contains('2호선')) return '1002';
+    if (laneName.contains('3호선')) return '1003';
+    if (laneName.contains('4호선')) return '1004';
+    if (laneName.contains('5호선')) return '1005';
+    if (laneName.contains('6호선')) return '1006';
+    if (laneName.contains('7호선')) return '1007';
+    if (laneName.contains('8호선')) return '1008';
+    if (laneName.contains('9호선')) return '1009';
+    if (laneName.contains('중앙선') || laneName.contains('경의중앙선')) return '1063';
+    if (laneName.contains('공항철도')) return '1065';
+    if (laneName.contains('경춘선')) return '1067';
+    if (laneName.contains('수인분당선') || laneName.contains('분당선') || laneName.contains('수인선')) return '1075';
+    if (laneName.contains('신분당선')) return '1077';
+    if (laneName.contains('우이신설')) return '1092';
+    if (laneName.contains('서해선')) return '1093';
+    if (laneName.contains('신림선')) return '1094';
+    if (laneName.contains('GTX')) return '1095';
+    return null;
   }
 
   /// 특정 세그먼트와 현재 역 정보를 기반으로, 해당 세그먼트 내에서 가야 할 미래 역 목록을 추출한다.
@@ -575,13 +619,7 @@ class RouteRealtimeAdapter {
     return _parseCongestionFromValue(value, source: source);
   }
 
-  static bool _isLikelyGyeonggiRecord(Map<String, dynamic> source) {
-    return source.containsKey('predict_time1') ||
-        source.containsKey('predict_time_sec1') ||
-        source.containsKey('location_no1') ||
-        source.containsKey('route_id') ||
-        source.containsKey('crowded1');
-  }
+
 
   static List<BusArrivalSnapshot> _buildBusSnapshotsFromRecord(
     Map<String, dynamic> raw, {
@@ -933,19 +971,3 @@ class RouteRealtimeAdapter {
   }
 }
 
-
-class _SubwayLocationSnapshot {
-  const _SubwayLocationSnapshot({
-    required this.trainNo,
-    required this.stationName,
-    required this.trainStatus,
-    required this.updnLine,
-    required this.delaySeconds,
-  });
-
-  final String trainNo;
-  final String stationName;
-  final int trainStatus;
-  final int updnLine;
-  final int delaySeconds;
-}

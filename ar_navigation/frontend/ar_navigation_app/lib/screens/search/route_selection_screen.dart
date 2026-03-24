@@ -29,7 +29,7 @@ import '../ar/models/route_step.dart';
 import '../ar/models/step_type.dart';
 import '../ar/models/transport_type.dart';
 import 'services/route_mapping_adapter.dart';
-import 'services/route_mapping_loader.dart';
+
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 // 경로 목록 정렬 기준
@@ -170,10 +170,8 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
       }
 
       final current = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.low, // 상세 경로 검색 시 다시 고정확도로 가져올 것이므로 여기선 저전력/저정밀도
-          timeLimit: Duration(seconds: 3),
-        ),
+        desiredAccuracy: LocationAccuracy.low,
+        timeLimit: const Duration(seconds: 3),
       );
       
       _cachedUserLatitude = current.latitude;
@@ -553,8 +551,8 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
   Future<List<RoutePathSummary>> _enrichRoutesWithRealtime(List<RoutePathSummary> paths) async {
     // 실시간 정보를 기반으로 추천 순서를 보정한다.
     // 상위 N개 경로에 대해 상세 정보를 fetch하고 전 구간의 실시간 도착 가능 여부를 확인한다.
-    final topPaths = paths.take(6).toList();
-    final remainingPaths = paths.skip(6).toList();
+    final topPaths = paths.take(3).toList();
+    final remainingPaths = paths.skip(3).toList();
     
     final List<_EnrichedPath> enriched = [];
     
@@ -567,15 +565,9 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
           pathIndex: path.pathIndex,
         );
 
-        // Mapping loader를 통해 정확한 좌표와 ID 보완
-        final loader = RouteMappingLoader();
-        final detailedSegments = await loader.loadDetailedSegments(
-          detail,
-          start: _startLocation!,
-          destination: _destinationLocation!,
-        );
-        
-        final updatedDetail = detail.copyWith(segments: detailedSegments);
+        // [Optimization] 목록 화면에서는 고정밀 좌표(DetailedSegments) 로딩이 필요 없으므로 생략합니다.
+        // 이는 수십 건의 불필요한 Mapping API(TMap/ODSay) 호출을 차단합니다.
+        final updatedDetail = detail;
         
         double totalPenalty = 0;
         bool firstTransitFound = false;
@@ -586,33 +578,40 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
           if (s.trafficType != 1 && s.trafficType != 2) continue;
 
           final rt = await _fetchRealtimeForEnrichment(s);
-          if (rt == null) {
-            // 정보 호출 자체가 실패한 경우 약간의 패널티
-            totalPenalty += (s.trafficType == 2) ? 10 : 5;
-            continue;
-          }
-
-          if (rt.message != null) {
-            final msg = rt.message!;
-            if (msg.contains('종료') || msg.contains('차고지') || msg.contains('운행없음')) {
-              totalPenalty += 120; // 운행 불가 시 큰 패널티
-            } else if (!firstTransitFound && (msg.contains('곧 도착') || msg.contains('도착'))) {
-              totalPenalty -= 2; // 첫 수단이 곧 도착하면 가산점
+          if (rt != null) {
+            // [Optimization] 정렬 가중치 계산 후, 해당 경로의 상세 카드에서 바로 쓸 수 있도록 실시간 데이터도 캐싱합니다.
+            final cardCacheKey = DetailedRouteCard.buildCacheKey(
+              pathIndex: path.pathIndex,
+              start: _startLocation!,
+              destination: _destinationLocation!,
+            );
+            final existingEntry = _DetailedRouteCardState._memoryCache[cardCacheKey];
+            if (existingEntry != null) {
+              existingEntry.realtimeCache[i] = rt;
             }
-          }
 
-          if (rt.headline.isEmpty && (rt.message == null || rt.message!.isEmpty)) {
-            // 실시간 정보가 아예 없는 경우 (막차 이후거나 API 응답 없음 등)
-            // 버스는 실제 운행하지 않을 확률이 매우 높으므로 강력한 패널티 부여 (기존 15 -> 60)
-            totalPenalty += (s.trafficType == 2) ? 60 : 20;
-          } else if (rt.minutes != null && !firstTransitFound) {
-            // 첫 수단의 대기 시간이 긴 경우 가중치 부여
-            if (rt.minutes! > 8) {
-              totalPenalty += (rt.minutes! - 8) * 0.8;
+            if (rt.message != null) {
+              final msg = rt.message!;
+              if (msg.contains('종료') || msg.contains('차고지') || msg.contains('운행없음')) {
+                totalPenalty += 120;
+              } else if (!firstTransitFound && (msg.contains('곧 도착') || msg.contains('도착'))) {
+                totalPenalty -= 2;
+              }
             }
+
+            if (rt.headline.isEmpty && (rt.message == null || rt.message!.isEmpty)) {
+              totalPenalty += (s.trafficType == 2) ? 60 : 20;
+            } else if (rt.minutes != null && !firstTransitFound) {
+              if (rt.minutes! > 8) {
+                totalPenalty += (rt.minutes! - 8) * 0.8;
+              }
+            }
+            
+            firstTransitFound = true;
+            // [Optimization] 첫 번째 대중교통 수단의 대기 시간만 확인해도 충분하므로 루프를 중단합니다.
+            // 이를 통해 전 구간에 대한 불필요한 실시간 API 호출을 줄입니다.
+            break; 
           }
-          
-          firstTransitFound = true;
         }
 
         if (!firstTransitFound) {
@@ -723,8 +722,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
         try {
           // 1. 정확한 최신 위치 정보 가져오기
           final pos = await Geolocator.getCurrentPosition(
-            locationSettings:
-                const LocationSettings(accuracy: LocationAccuracy.high),
+            desiredAccuracy: LocationAccuracy.high,
           );
 
           // 2. 주소로 변환 (역지오코딩)
@@ -1434,13 +1432,15 @@ class DetailedRouteCard extends StatefulWidget {
 }
 
 class _RouteCardMemoryCacheEntry {
-  const _RouteCardMemoryCacheEntry({
+  _RouteCardMemoryCacheEntry({
     required this.detail,
     required this.detailFetchedAt,
-  });
+    Map<int, RealtimePanelData>? realtimeCache,
+  }) : realtimeCache = realtimeCache ?? {};
 
   final RouteDetailResponse detail;
   final DateTime detailFetchedAt;
+  final Map<int, RealtimePanelData> realtimeCache;
 }
 
 class _DetailedRouteCardState extends State<DetailedRouteCard> {
@@ -1473,8 +1473,10 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
     if (!restored) {
       _loadRouteDetail();
     } else {
-      // 캐시에서 복구했을 때도 실시간 정보는 바로 가져옴
-      _fetchSegmentRealtime();
+      // 캐시에서 복구했을 때, 실시간 정보도 이미 있다면 추가 호출을 생략합니다.
+      if (!_isRealtimeCheckingDone) {
+        _fetchSegmentRealtime();
+      }
     }
   }
 
@@ -1503,6 +1505,11 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
     }
 
     _routeDetail = cached.detail;
+    // 캐시된 실시간 정보가 있다면 복구
+    if (cached.realtimeCache.isNotEmpty) {
+      _segmentRealtime.addAll(cached.realtimeCache);
+      _isRealtimeCheckingDone = true;
+    }
     _isLoadingDetail = false;
     _errorMessage = null;
 
@@ -1536,26 +1543,16 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
 
       if (!mounted) return;
 
-      // 고정밀 좌표 정보가 포함된 세그먼트 리스트 로드 (Detail Screen과 동일하게)
-      final loader = RouteMappingLoader();
-      final detailedSegments = await loader.loadDetailedSegments(
-        detail,
-        start: widget.startLocation,
-        destination: widget.destinationLocation,
-      );
+      if (!mounted) return;
 
-      final updatedDetail = RouteDetailResponse(
-        pathIndex: detail.pathIndex,
-        pathType: detail.pathType,
-        totalTime: detail.totalTime,
-        totalFare: detail.totalFare,
-        totalWalk: detail.totalWalk,
-        segments: detailedSegments,
-      );
+      // [Optimization] 목록 화면에서는 고정밀 좌표(DetailedSegments) 로딩이 필요 없으므로 생략합니다.
+      // 실제 내비게이션 시작 시점에만 좌표를 로드함으로써 수십 건의 불필요한 Mapping API 호출을 제거합니다.
+      final updatedDetail = detail;
 
       setState(() {
         _routeDetail = updatedDetail;
         _isLoadingDetail = false;
+        _errorMessage = null;
       });
 
       _saveDetailCache(updatedDetail);

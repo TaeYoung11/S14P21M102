@@ -20,6 +20,8 @@ class TransportStatusCard extends StatelessWidget {
   final List<BusArrivalSnapshot>? followingSnapshots;
   /// 탑승 후 버스 위치 API에서 가져온 실시간 정보 (혼잡도, 저상버스 등)
   final BusLocationSnapshot? busLocationInfo;
+  /// 탑승 후 지하철 위치 API에서 가져온 실시간 정보
+  final SubwayLocationSnapshot? subwayLocationInfo;
 
   const TransportStatusCard({
     super.key,
@@ -33,6 +35,7 @@ class TransportStatusCard extends StatelessWidget {
     this.vehicleId,
     this.followingSnapshots,
     this.busLocationInfo,
+    this.subwayLocationInfo,
   });
 
   IconData get _icon => switch (transportType) {
@@ -214,6 +217,21 @@ class TransportStatusCard extends StatelessWidget {
                   _infoChip(
                     icon: Icons.directions_bus_rounded,
                     label: busLocationInfo!.busPlateNo,
+                    color: Colors.blueGrey,
+                  ),
+              ],
+            ),
+          ] else if (subwayLocationInfo != null) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                if (subwayLocationInfo!.trainNo.isNotEmpty)
+                  _infoChip(
+                    icon: Icons.train_rounded,
+                    label: '열차 ${subwayLocationInfo!.trainNo}',
                     color: Colors.blueGrey,
                   ),
               ],

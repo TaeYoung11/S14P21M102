@@ -9,6 +9,7 @@ import '../ar/models/route_step.dart';
 import '../ar/models/step_type.dart';
 import '../search/models/route_api_models.dart';
 import '../search/models/route_ui_models.dart';
+import '../search/services/route_realtime_adapter.dart';
 import '../search/services/route_realtime_loader.dart';
 import '../ar/models/transport_type.dart';
 import 'widgets/transit_route_timeline.dart';
@@ -46,7 +47,6 @@ class _RidingScreenState extends State<RidingScreen> {
   bool _isRealtimeLoading = false;
 
   RealtimePanelData? _realtimeOrigin;
-  RealtimePanelData? _realtimeDest;
   RealtimePanelData? _realtimePanel; // UI 출력용 메인 패널
   bool _approachingNotified = false;
 
@@ -59,11 +59,11 @@ class _RidingScreenState extends State<RidingScreen> {
   /// 탑승 직후 저장한 마지막 정류장 idx (백업 보호용)
   int _lastKnownBoardedIdx = 0;
   /// arrival1 기준 위치 추적 상태
-  int? _destStopsLeft; // 도착지기준 타겟 버스의 leftStation
-  /// build에서 읽는 현재 정류장 인덱스 (state 필드로 격상)
   int? _currentIdx;
   /// 탑승 후 버스 위치 API에서 가져온 타겟 버스 스냅샷
   BusLocationSnapshot? _busLocSnapshot;
+  /// 탑승 후 지하철 위치 API에서 가져온 타겟 지하철 스냅샷
+  SubwayLocationSnapshot? _subwayLocSnapshot;
 
   List<String> get _tips => switch (widget.transportType) {
     TransportType.bus => const [
@@ -97,6 +97,15 @@ class _RidingScreenState extends State<RidingScreen> {
     super.initState();
     _routeStep = widget.routeStep;
     _routeSegment = _routeStep?.segment;
+    
+    // [Initialization Upgrade] RouteManager에 이미 매칭된 차량 정보가 있다면 
+    // 탑승 확인 단계를 거쳐 온 것이므로 즉시 '탑승 완료' 상태로 초기화합니다.
+    final rm = RouteManager.instance;
+    if (rm.matchedPlateNo != null || rm.matchedVehId != null) {
+      _busHasBoarded = true;
+      debugPrint('🚌 [RidingScreen] Detected pre-matched vehicle. Initializing as Boarded.');
+    }
+
     if (_routeSegment != null) {
       _loadRealtimePanel();
       _startRealtimePolling();
@@ -132,17 +141,29 @@ class _RidingScreenState extends State<RidingScreen> {
 
     setState(() => _isRealtimeLoading = true);
     try {
-      // 1. 출발지/도착지 기준 실시간 도착 정보 조회
-      final dataOrigin = await _realtimeLoader.load(segment, isRiding: false);
-      final dataDest = await _realtimeLoader.load(segment, isRiding: true);
-
-      // 2. 탑승 후라면 bus_id 기반 위치 API도 조회 (fromStationSeq로 정확한 위치 파악)
+      // [Optimization] 탑승 상태에 따라 필요한 API만 선별적으로 호출하여 트래픽과 부하를 줄입니다.
+      RealtimePanelData dataOrigin = const RealtimePanelData.empty();
+      RealtimePanelData dataDest = const RealtimePanelData.empty();
       List<BusLocationSnapshot> busLocations = const [];
-      if (_busHasBoarded && segment.trafficType == 2) {
-        busLocations = await _realtimeLoader.loadBusLocations(
-          segment,
-          matchedPlateNo: RouteManager.instance.matchedPlateNo,
-        );
+      List<SubwayLocationSnapshot> subwayLocations = const [];
+
+      if (!_busHasBoarded) {
+        // 탑승 전: 내가 탈 버스가 오고 있는지(Departure)만 확인
+        dataOrigin = await _realtimeLoader.load(segment, isRiding: false);
+      } else {
+        // 탑승 후: 내릴 정거장 정보(Destination)와 현재 차량의 실시간 위치만 조회
+        dataDest = await _realtimeLoader.load(segment, isRiding: true);
+        if (segment.trafficType == 2) {
+          busLocations = await _realtimeLoader.loadBusLocations(
+            segment,
+            matchedPlateNo: RouteManager.instance.matchedPlateNo,
+          );
+        } else if (segment.trafficType == 1) {
+          subwayLocations = await _realtimeLoader.loadSubwayLocations(
+            segment,
+            matchedVehId: RouteManager.instance.matchedVehId,
+          );
+        }
       }
       if (!mounted) return;
 
@@ -159,11 +180,15 @@ class _RidingScreenState extends State<RidingScreen> {
           targetVehId = dataOrigin.snapshots.first.vehId;
         }
 
-        // 새로 매칭된 타겟 버스를 상태에 영구 등록하여
-        // 버스가 정류장을 지나도 도착지 기준 API(dataDest)를 통해 추적을 이어가게 함!
         if (targetPlate != null || targetVehId != null) {
           rm.setMatchedVehicle(vehId: targetVehId, plateNo: targetPlate);
         }
+      }
+
+      // 새로 매칭된 타겟 버스를 상태에 영구 등록하여
+      // 버스가 정류장을 지나도 도착지 기준 API(dataDest)를 통해 추적을 이어가게 함!
+      if (rm.matchedPlateNo == null && rm.matchedVehId == null && (targetPlate != null || targetVehId != null)) {
+        rm.setMatchedVehicle(vehId: targetVehId, plateNo: targetPlate);
       }
 
       // 3. 타겟 버스의 뒷자리 4자리 추출
@@ -176,12 +201,15 @@ class _RidingScreenState extends State<RidingScreen> {
         if (targetPlateSuffix == null && targetVehId == null) return null;
         try {
           return panel.snapshots.firstWhere((s) {
-            if (targetVehId != null && s.vehId == targetVehId) return true;
+            // [Optimization] 노선 번호(routeNo)도 일치하는지 확인하여 타 노선과의 중복 방지
+            final bool routeMatch = s.routeNo.isNotEmpty && 
+                (segment.laneName?.contains(s.routeNo) ?? true);
+            
+            if (targetVehId != null && s.vehId == targetVehId) return routeMatch;
             if (targetPlateSuffix != null &&
                 s.plateNo != null &&
                 s.plateNo!.length >= 4) {
-              return s.plateNo!.substring(s.plateNo!.length - 4) ==
-                  targetPlateSuffix;
+              return s.plateNo!.substring(s.plateNo!.length - 4) == targetPlateSuffix && routeMatch;
             }
             return false;
           });
@@ -193,8 +221,8 @@ class _RidingScreenState extends State<RidingScreen> {
       final matchedAtOrigin = findTarget(dataOrigin);
       final matchedAtDest = findTarget(dataDest);
 
-      // 패널 구성 헬퍼
-      RealtimePanelData buildMatchedPanel(
+      // 패널 구성 헬퍼 (지역 변수로 캡처)
+      RealtimePanelData localBuildMatchedPanel(
         RealtimePanelData basePanel,
         BusArrivalSnapshot matchedData,
       ) {
@@ -217,124 +245,218 @@ class _RidingScreenState extends State<RidingScreen> {
         );
       }
 
-      setState(() {
-        // ── 위치 추적: vehId 매칭 독립적으로 arrival1.leftStation 직접 저장 ──
-        // 출발지: 단순 첫 번째 버스(arrival1)의 leftStation 사용
-        final rawOriginStops = dataOrigin.snapshots.isNotEmpty
-            ? dataOrigin.snapshots.first.stationsLeft
-            : null;
+      // --- 상태 업데이트용 로컬 변수 계산 ---
+      bool nextOriginWasSeen = _originWasSeen;
+      
+      // [Critical Fix] 특정 타겟 버스(9691번 등)의 남은 정거장 정보를 전용으로 추출합니다.
+      // 기존에는 snapshots.first를 사용해서, 타겟 버스 뒤에 오는 버스가 있으면 인덱스가 튀는 현상이 있었습니다.
+      final matchedOriginStops = matchedAtOrigin?.stationsLeft;
 
-        // leftStation > 0 이면 버스가 접근 중임이 확인됨 (기본값 0과 구분)
-        if (rawOriginStops != null && rawOriginStops > 0) {
-          _originWasSeen = true;
+      if (matchedOriginStops != null && matchedOriginStops > 0) {
+        nextOriginWasSeen = true;
+      }
+
+      final destSnap = matchedAtDest ??
+          (((targetPlate == null && targetVehId == null) && dataDest.snapshots.isNotEmpty)
+              ? dataDest.snapshots.first
+              : null);
+      final nextDestStopsLeft = destSnap?.stationsLeft;
+
+      final stations = segment.stations;
+      final totalSegmentStops = stations.length;
+      final stopsToDest = destSnap?.stationsLeft;
+
+      bool nextBusHasBoarded = _busHasBoarded;
+      if (!nextBusHasBoarded) {
+        if (matchedOriginStops != null && matchedOriginStops > 0) {
+          nextBusHasBoarded = false;
+        } else if (nextOriginWasSeen && (matchedOriginStops == null || matchedOriginStops <= 0)) {
+          // 출발지에 들어오는 버스를 한 번이라도 봤고, 이제 남은 정거장이 0이거나 리스트에서 사라졌다면 탑승으로 간주
+          nextBusHasBoarded = true;
         }
 
-        // 도착지: 타겟 버스 우선, 없으면 첫 번째 버스 사용
-        final destSnap =
-            matchedAtDest ??
-            (dataDest.snapshots.isNotEmpty ? dataDest.snapshots.first : null);
-        _destStopsLeft = destSnap?.stationsLeft;
-
-        // ── 탑승 확정 ──
-        // 조건 A: 출발지 정류장에서 버스가 도착했거나 지나감
-        // 조건 B: 도착지 기준 API에서 버스가 이미 경로상에 있음 (남은 정거장 <= 전체 정거장)
-        final stations = segment.stations;
-        final totalSegmentStops = stations.length;
-        final stopsToDest = destSnap?.stationsLeft;
-
-        if (!_busHasBoarded) {
-          if (_originWasSeen && (rawOriginStops == null || rawOriginStops <= 0)) {
-            _busHasBoarded = true;
-          } else if (stopsToDest != null && stopsToDest < totalSegmentStops) {
-            // 도착지까지 남은 거리가 전체 경로보다 짧다면 이미 출발지를 지났거나 이동 중
-            _busHasBoarded = true;
+        // [Logic Upgrade] Arrivals API(DataOrigin)가 느릴 경우를 대비해 Positions API(busLocations)도 체크합니다.
+        // 타겟 버스의 현재 위치가 출발 정류장 인덱스에 도달했거나 지나쳤다면 탑승으로 간주합니다.
+        if (!nextBusHasBoarded && segment.trafficType == 2 && busLocations.isNotEmpty && targetPlateSuffix != null) {
+          final busLoc = busLocations.where((s) => s.busPlateNo.endsWith(targetPlateSuffix)).firstOrNull;
+          if (busLoc != null) {
+            // 출발 정류장의 인덱스 찾기 (보통 0이지만 안전을 위해 검색)
+            final startIdx = stations.indexWhere((st) => 
+                (segment.stationId != null && st.stationId == segment.stationId) || 
+                (segment.localStationId != null && st.localStationId == segment.localStationId) ||
+                (segment.arsId != null && st.arsId == segment.arsId));
+            
+            int? currentBusStationIdx;
+            if (busLoc.fromStationId != null) {
+              final tid = busLoc.fromStationId;
+              currentBusStationIdx = stations.indexWhere((st) => 
+                  st.stationId?.toString() == tid ||
+                  st.localStationId == tid ||
+                  st.arsId == tid);
+            }
+            
+            if (startIdx >= 0 && currentBusStationIdx != null && currentBusStationIdx >= startIdx) {
+              debugPrint('🚀 [Auto-Boarding] Target Bus arrived at/passed Origin via Positions API.');
+              nextBusHasBoarded = true;
+            }
           }
         }
+      }
 
-        // ── currentIdx 계산 ──
-        if (stations.isNotEmpty) {
-          final totalStops = stations.length;
-          if (_busHasBoarded) {
-            // [1순위] 실시간 위치 API (fromStationId/Seq)
-            BusLocationSnapshot? targetLoc;
-            if (busLocations.isNotEmpty) {
-              final plate = RouteManager.instance.matchedPlateNo;
-              if (plate != null && plate.length >= 4) {
-                final suffix = plate.substring(plate.length - 4);
-                targetLoc = busLocations.where((s) => s.busPlateNo.endsWith(suffix)).firstOrNull;
-              }
-              targetLoc ??= busLocations.first;
+      int? nextLastKnownIdx = _lastKnownBoardedIdx;
+      int? nextCurrentIdx = _currentIdx;
+      BusLocationSnapshot? nextBusLoc;
+      SubwayLocationSnapshot? nextSubwayLoc;
+
+      if (stations.isNotEmpty) {
+        if (nextBusHasBoarded) {
+          // [기존 탑승 중 로직]
+          if (segment.trafficType == 2 && busLocations.isNotEmpty) {
+            final plate = rm.matchedPlateNo;
+            if (plate != null && plate.length >= 4) {
+              final suffix = plate.substring(plate.length - 4);
+              nextBusLoc = busLocations.where((s) => s.busPlateNo.endsWith(suffix)).firstOrNull;
             }
-            _busLocSnapshot = targetLoc;
+            nextBusLoc ??= busLocations.first;
+            nextSubwayLoc = null;
 
-            if (targetLoc != null) {
-              int? matchedIdx;
-              if (targetLoc.fromStationId != null) {
-                final tid = targetLoc.fromStationId;
-                matchedIdx = stations.indexWhere((st) => st.stationId?.toString() == tid);
-              }
-              if (matchedIdx == null || matchedIdx < 0) {
-                if (targetLoc.fromStationSeq != null) {
-                  // Seq 기반 (1-based)
-                  matchedIdx = (targetLoc.fromStationSeq! - 1).clamp(0, totalStops - 1);
+            int? midx;
+            if (nextBusLoc.fromStationId != null) {
+              final tid = nextBusLoc.fromStationId;
+              midx = stations.indexWhere((st) => 
+                  st.stationId?.toString() == tid ||
+                  st.localStationId == tid ||
+                  st.arsId == tid);
+            }
+            if (midx == null || midx < 0) {
+              if (nextBusLoc.fromStationSeq != null) {
+                final seq = nextBusLoc.fromStationSeq!;
+                midx = stations.indexWhere((st) => st.index == seq);
+                if (midx < 0) {
+                  midx = stations.indexWhere((st) => st.index == seq - 1);
                 }
               }
-              if (matchedIdx != null && matchedIdx >= 0) {
-                _lastKnownBoardedIdx = matchedIdx;
-                _currentIdx = matchedIdx;
+            }
+            
+            // [New Fallback] 이름 기반 매칭 추가 (ID나 순번이 일치하지 않을 때 대비)
+            if (midx == null || midx < 0) {
+              final stNm = nextBusLoc.fromStationName;
+              if (stNm != null && stNm.isNotEmpty) {
+                final normalizedLive = RouteRealtimeAdapter.normalizeStationName(stNm);
+                midx = stations.indexWhere((st) => 
+                    RouteRealtimeAdapter.normalizeStationName(st.name) == normalizedLive);
               }
+            }
+
+            if (midx != null && midx >= 0) {
+              nextLastKnownIdx = midx;
+              nextCurrentIdx = midx;
+              debugPrint('📏 [Match-Found] midx: $midx / $totalSegmentStops (${nextBusLoc.fromStationName})');
             } else {
-              // [2순위] 도착지 기준 남은 정거장(destStopsLeft) 역산
-              if (stopsToDest != null) {
-                // 예: 전체 10개 정류장, 3개 남음 -> 현재는 7번째(idx 6)
-                final calcIdx = (totalStops - 1 - stopsToDest).clamp(0, totalStops - 1);
-                _lastKnownBoardedIdx = calcIdx;
-                _currentIdx = calcIdx;
-              } else {
-                _currentIdx = _lastKnownBoardedIdx;
-              }
+              debugPrint('❓ [Match-Failed] midx was -1 or null. Reverting to last known: $_lastKnownBoardedIdx');
+              nextCurrentIdx = _lastKnownBoardedIdx;
+            }
+          } else if (segment.trafficType == 1 && subwayLocations.isNotEmpty) {
+            final vehId = rm.matchedVehId;
+            if (vehId != null && vehId.isNotEmpty) {
+              nextSubwayLoc = subwayLocations.where((s) => s.trainNo == vehId).firstOrNull;
+            }
+            nextSubwayLoc ??= subwayLocations.first;
+            nextBusLoc = null;
+
+            final norm = RouteRealtimeAdapter.normalizeStationName(nextSubwayLoc.stationName);
+            final midx = stations.indexWhere((st) => 
+                RouteRealtimeAdapter.normalizeStationName(st.name) == norm);
+            if (midx >= 0) {
+              nextLastKnownIdx = midx;
+              nextCurrentIdx = midx;
             }
           } else {
-            // 탑승 전: 출발지 기준 남은 정거장 표시
-            _busLocSnapshot = null;
-            if (rawOriginStops != null) {
-              _currentIdx = 0 - rawOriginStops; // -3, -2, -1, 0
+            if (stopsToDest != null) {
+              final cidx = (totalSegmentStops - 1 - stopsToDest).clamp(0, totalSegmentStops - 1);
+              nextLastKnownIdx = cidx;
+              nextCurrentIdx = cidx;
             } else {
-              _currentIdx = null;
+              nextCurrentIdx = _lastKnownBoardedIdx;
             }
           }
+        } else {
+          // [탑승 전: 출발지 접근 로직]
+          nextBusLoc = null;
+          nextSubwayLoc = null;
+          if (matchedOriginStops != null) {
+            // [Critical Fix] 반드시 매칭된 타겟 버스의 남은 정거장 정보를 음수로 변환합니다.
+            nextCurrentIdx = 0 - matchedOriginStops; 
+            debugPrint('🕒 [Approaching] Target Bus(${rm.matchedPlateNo}) is $matchedOriginStops stops away.');
+          } else {
+            nextCurrentIdx = null;
+          }
         }
+      }
 
-        // ── UI 패널 ──
-        _realtimeOrigin = matchedAtOrigin != null
-            ? buildMatchedPanel(dataOrigin, matchedAtOrigin)
-            : (dataOrigin.snapshots.isNotEmpty
-                  ? buildMatchedPanel(dataOrigin, dataOrigin.snapshots.first)
-                  : null);
-        _realtimeDest = destSnap != null
-            ? buildMatchedPanel(dataDest, destSnap)
-            : null;
+      final nextRealtimeOrigin = matchedAtOrigin != null
+          ? localBuildMatchedPanel(dataOrigin, matchedAtOrigin)
+          : ((targetPlate == null && targetVehId == null) && dataOrigin.snapshots.isNotEmpty
+                ? localBuildMatchedPanel(dataOrigin, dataOrigin.snapshots.first)
+                : null);
+      final nextRealtimeDest = matchedAtDest != null
+          ? localBuildMatchedPanel(dataDest, matchedAtDest)
+          : ((targetPlate == null && targetVehId == null) && dataDest.snapshots.isNotEmpty
+                ? localBuildMatchedPanel(dataDest, dataDest.snapshots.first)
+                : null);
 
-        // 타임라인 패널: 탑승 전엔 출발지, 탑승 후엔 도착지
-        _realtimePanel =
-            _realtimeOrigin ?? _realtimeDest ?? const RealtimePanelData.empty();
+      final nextRealtimePanel = nextRealtimeOrigin ?? nextRealtimeDest ?? const RealtimePanelData.empty();
 
-        // 하차 알림 로직
-        final leftStopsDest = _destStopsLeft ?? 999;
-        if (leftStopsDest == 1) {
+      // 하차 알림 로직 용 계산
+      final leftStopsDestValue = nextDestStopsLeft ?? 999;
+      final totalStopsCount = stations.length;
+      
+      final isOneStopAway = leftStopsDestValue == 1 || 
+           (nextCurrentIdx != null && nextCurrentIdx >= 0 && totalStopsCount > 1 && nextCurrentIdx == totalStopsCount - 2);
+           
+      final isArrived = (leftStopsDestValue == 0 && nextDestStopsLeft != null) ||
+           (nextRealtimeDest?.message?.contains('곧 도착') ?? false) ||
+           (nextCurrentIdx != null && nextCurrentIdx >= 0 && totalStopsCount > 0 && nextCurrentIdx >= totalStopsCount - 1);
+
+      final busId = segment.busId;
+      if (segment.trafficType == 2) {
+        debugPrint('🚌 [Riding-Status] BusID: $busId, Plate: $targetPlate, CurrentIdx: $nextCurrentIdx/$totalSegmentStops, Arrived: $isArrived');
+      } else {
+        debugPrint('🚇 [Riding-Status] Train: $targetVehId, CurrentIdx: $nextCurrentIdx/$totalSegmentStops, Arrived: $isArrived');
+      }
+
+      bool shouldNavigate = false;
+      if (isArrived) {
+        if (rm.isActive && rm.currentStep?.stepType == StepType.riding) {
+          shouldNavigate = true;
+        }
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        _originWasSeen = nextOriginWasSeen;
+        _busHasBoarded = nextBusHasBoarded;
+        _lastKnownBoardedIdx = nextLastKnownIdx ?? _lastKnownBoardedIdx;
+        _currentIdx = nextCurrentIdx;
+        _busLocSnapshot = nextBusLoc;
+        _subwayLocSnapshot = nextSubwayLoc;
+        _realtimeOrigin = nextRealtimeOrigin;
+        _realtimePanel = nextRealtimePanel;
+
+        if (isOneStopAway && !isArrived) {
           if (!_approachingNotified) {
             VibrationUtil.notifyApproaching();
             _approachingNotified = true;
           }
-        } else if (leftStopsDest == 0 ||
-            (_realtimeDest?.message?.contains('곧 도착') ?? false)) {
-          if (rm.isActive && rm.currentStep?.stepType == StepType.riding) {
-            rm.nextStep();
-          }
-        } else {
+        } else if (!isOneStopAway && !isArrived) {
           _approachingNotified = false;
         }
       });
+
+      if (shouldNavigate) {
+        rm.nextStep();
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() => _realtimePanel = const RealtimePanelData.empty());
@@ -521,7 +643,7 @@ class _RidingScreenState extends State<RidingScreen> {
     String? finalStation = nextName;
     double progress = 0.0;
 
-    // 1. 버스 실시간 위치 API 스냅샷이 있으면 최우선 반영
+    // 1-1. 버스 실시간 매칭
     if (_busLocSnapshot != null && stations.isNotEmpty) {
       final loc = _busLocSnapshot!;
       int? matchedIdx;
@@ -541,6 +663,22 @@ class _RidingScreenState extends State<RidingScreen> {
       }
 
       if (matchedIdx != null) {
+        currentStation = stations[matchedIdx].name;
+        final nextIdx = matchedIdx + 1;
+        nextStation = nextIdx < totalStops ? stations[nextIdx].name : (nextName ?? "도착");
+        progress = (totalStops > 1) ? (matchedIdx / (totalStops - 1)).clamp(0.0, 1.0) : 1.0;
+      }
+    }
+
+    // 1-2. 지하철 실시간 매칭
+    if (_subwayLocSnapshot != null && stations.isNotEmpty) {
+      final loc = _subwayLocSnapshot!;
+      final totalStops = stations.length;
+      final normName = RouteRealtimeAdapter.normalizeStationName(loc.stationName);
+      final matchedIdx = stations.indexWhere((st) => 
+          RouteRealtimeAdapter.normalizeStationName(st.name) == normName);
+
+      if (matchedIdx >= 0) {
         currentStation = stations[matchedIdx].name;
         final nextIdx = matchedIdx + 1;
         nextStation = nextIdx < totalStops ? stations[nextIdx].name : (nextName ?? "도착");
@@ -608,6 +746,7 @@ class _RidingScreenState extends State<RidingScreen> {
             progress: progress,
             statusMessage: finalStatusMessage,
             busLocationInfo: _busLocSnapshot,
+            subwayLocationInfo: _subwayLocSnapshot,
             followingSnapshots: (currentIdx != null && currentIdx < 0)
                 ? _realtimeOrigin?.snapshots
                 : null,

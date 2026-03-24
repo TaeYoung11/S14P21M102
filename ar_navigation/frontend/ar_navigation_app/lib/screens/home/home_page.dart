@@ -399,9 +399,7 @@ class _HomePageState extends State<HomePage>
 
       // 2. 정확한 현재 위치를 비동기로 다시 가져와 갱신
       final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-        ),
+        desiredAccuracy: LocationAccuracy.high,
       );
 
       if (!mounted) {

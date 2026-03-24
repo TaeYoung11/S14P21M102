@@ -393,16 +393,22 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
   }
 
   void _confirmBoarding(BuildContext context) {
+    debugPrint('🚩 [BoardingConfirmScreen] Confirm boarding button clicked.');
     if (RouteManager.instance.isActive) {
       // 탑승 확인 시 매칭된 차량 정보를 RouteManager에 저장
       final matched = _getBestMatchedBus();
       if (matched != null) {
+        debugPrint('🏁 [BoardingConfirmScreen] Match Found: ${matched.plateNo} (${matched.vehId})');
         RouteManager.instance.setMatchedVehicle(
           vehId: matched.vehId,
           plateNo: matched.plateNo,
         );
+      } else {
+        debugPrint('⚠️ [BoardingConfirmScreen] No bus matched from available snapshots.');
       }
       RouteManager.instance.nextStep();
+    } else {
+      debugPrint('⚠️ [BoardingConfirmScreen] RouteManager is NOT active. Journey may have ended.');
     }
   }
 
@@ -447,23 +453,30 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
     );
   }
 
-  /// 사용자 요청에 따른 매칭 로직
+  /// 사용자 요청에 따른 매칭 로직 (개선: 가장 가까운 버스 우선)
   BusArrivalSnapshot? _getBestMatchedBus() {
     final panel = _realtimePanel;
     if (panel == null || panel.snapshots.isEmpty) return null;
 
+    final busId = _routeSegment?.busId;
     final targetLane = _routeSegment?.laneName?.trim() ?? '';
+    debugPrint('🚩 [Boarding-Confirm] Target Route: $targetLane, BusID: $busId');
+    
+    // 노선명이 일치하는 스냅샷들만 필터링
+    final candidates = panel.snapshots.where((s) => s.routeNo.contains(targetLane)).toList();
+    if (candidates.isEmpty) return panel.snapshots.first;
 
-    // 1순위: 현재 노선명(예: 360, 241 등)이 포함된 실시간 정보 찾기
-    if (targetLane.isNotEmpty) {
-      for (final snapshot in panel.snapshots) {
-        if (snapshot.routeNo.contains(targetLane)) {
-          return snapshot;
-        }
-      }
-    }
+    // [Optimization] 도착 시간이 가장 짧거나 정거장이 가장 적게 남은 차량을 우선 매칭합니다. (사용자가 탈 확률이 가장 높음)
+    candidates.sort((a, b) {
+      final aTime = a.remainMinutes;
+      final bTime = b.remainMinutes;
+      if (aTime != bTime) return aTime.compareTo(bTime);
+      
+      final aStops = a.stationsLeft;
+      final bStops = b.stationsLeft;
+      return aStops.compareTo(bStops);
+    });
 
-    // 2순위: 노선명이 정확히 일치하지 않더라도 현재 정류장 데이터라면 첫 번째 버스 반환
-    return panel.snapshots.first;
+    return candidates.first;
   }
 }

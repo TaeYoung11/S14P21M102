@@ -44,7 +44,7 @@ Future<void> main() async {
   try {
     await BackgroundNavigationService.configure();
 
-    final backgroundEnabled =
+    final backgroundEnabled =                                                                                                                 
         await AppSettingsStorage.getBackgroundPlaybackEnabled();
     if (backgroundEnabled) {
       await BackgroundNavigationService.start();
@@ -95,12 +95,15 @@ class MyApp extends StatelessWidget {
                       opacity: 0.85,
                       child: FloatingActionButton.extended(
                         heroTag: 'debug_next_step',
-                        onPressed: () => RouteManager.instance.nextStep(),
-                        backgroundColor: Colors.redAccent,
+                        onPressed: RouteManager.instance.isNavigating ? null : () async {
+                          if (kDebugMode) debugPrint('🚨 [DEBUG] Next Step button clicked manually at ${DateTime.now()}');
+                          await RouteManager.instance.nextStep();
+                        },
+                        backgroundColor: RouteManager.instance.isNavigating ? Colors.grey : Colors.redAccent,
                         icon: const Icon(Icons.skip_next, color: Colors.white),
-                        label: const Text(
-                          "테스트: 다음단계",
-                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                        label: Text(
+                          RouteManager.instance.isNavigating ? "전환 중..." : "테스트: 다음단계",
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
                         ),
                       ),
                     ),

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import '../models/route_api_models.dart';
 import '../models/route_ui_models.dart';
 import 'route_api_service.dart';
@@ -38,13 +39,17 @@ class RouteRealtimeLoader {
       try {
         final arrivals = await _api.searchSubwayArrival(station: station);
         if (arrivals.isNotEmpty) {
-          return RouteRealtimeAdapter.buildSubwayFromArrival(
+          final panel = RouteRealtimeAdapter.buildSubwayFromArrival(
             arrivals,
             targetStationNames: RouteRealtimeAdapter.buildFutureStationNames(
               segment,
               station,
             ),
+            laneName: segment.laneName,
           );
+          if (panel.headline.isNotEmpty || panel.message != null) {
+            return panel;
+          }
         }
       } catch (_) {}
     }
@@ -224,10 +229,52 @@ class RouteRealtimeLoader {
           final bMatch = b.busPlateNo.endsWith(suffix) ? 0 : 1;
           return aMatch.compareTo(bMatch);
         });
+        
+        final hasMatch = snapshots.any((s) => s.busPlateNo.endsWith(suffix));
+        debugPrint('🚌 [Bus-Loader] BusID: $busId, Found ${snapshots.length} buses. Target($suffix) match: $hasMatch');
+      } else {
+        debugPrint('🚌 [Bus-Loader] BusID: $busId, Found ${snapshots.length} buses (No target filter).');
       }
       return snapshots;
-    } catch (_) {
+    } catch (e) {
+      debugPrint('❌ [Bus-Loader-Error] $e');
       return const [];
     }
+  }
+
+  /// 탑승 후: 지하철 호선 전체 실시간 위치 목록 반환
+  Future<List<SubwayLocationSnapshot>> loadSubwayLocations(
+    RouteSegmentDetail segment, {
+    String? matchedVehId,
+  }) async {
+    final lineCandidates = RouteRealtimeAdapter.buildSubwayLineCandidates(
+      segment.laneName,
+    );
+    if (lineCandidates.isEmpty) return const [];
+
+    for (final line in lineCandidates) {
+      try {
+        final rawList = await _api.searchSubwayLocation(line: line);
+        final snapshots = rawList
+            .map((json) => SubwayLocationSnapshot.fromJson(json))
+            .toList();
+
+        if (matchedVehId != null && matchedVehId.isNotEmpty) {
+          final matched = snapshots.where((s) => s.trainNo == matchedVehId).toList();
+          if (matched.isNotEmpty) {
+             debugPrint('🚇 [Subway-Loader] Found target train $matchedVehId at ${matched.first.stationName}');
+             return matched;
+          }
+          debugPrint('🚇 [Subway-Loader] Train $matchedVehId not found on $line. (Total trains: ${snapshots.length})');
+        }
+        if (snapshots.isNotEmpty) {
+          debugPrint('🚇 [Subway-Loader] Found ${snapshots.length} trains on $line.');
+          return snapshots;
+        }
+      } catch (e) {
+        debugPrint('❌ [Subway-Loader-Error] $e');
+      }
+    }
+    return const [];
   }
 }

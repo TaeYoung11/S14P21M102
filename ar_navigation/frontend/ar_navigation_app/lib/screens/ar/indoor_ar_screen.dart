@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+
 import '../../css_style.dart';
 import '../../route_flow/route_manager.dart';
 import '../search/models/route_api_models.dart';
@@ -11,6 +12,7 @@ import '../search/models/route_ui_models.dart';
 import '../search/services/route_realtime_loader.dart';
 import 'models/route_step.dart';
 import '../transport/subway_check_dialogs.dart';
+import 'services/ar_camera_manager.dart';
 
 /// 실내 AR 네비게이션 화면
 /// 카메라 프리뷰 위에 AR 안내 화살표와 목적지 정보를 표시합니다.
@@ -80,7 +82,7 @@ class _IndoorArScreenState extends State<IndoorArScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _realtimeTimer?.cancel();
-    _stopCamera();
+    _stopCamera(immediate: true); // 화면 Unmount 시 카메라 즉시 정리
     super.dispose();
   }
 
@@ -292,10 +294,7 @@ class _IndoorArScreenState extends State<IndoorArScreen>
 
   /// 카메라 초기화 및 설정
   Future<void> _prepareCamera() async {
-    if (_isInitializing ||
-        (_cameraController != null && _cameraController!.value.isInitialized)) {
-      return;
-    }
+    if (_isInitializing || _isCameraInitialized) return;
 
     // 권한 확인 최적화
     final status = await Permission.camera.status;
@@ -311,18 +310,15 @@ class _IndoorArScreenState extends State<IndoorArScreen>
       _isInitializing = true;
       if (!mounted) return;
 
-      final cameras = await availableCameras();
-      if (cameras.isEmpty) return;
+      final controller = await ArCameraManager.instance.getController(this);
+      if (controller == null) {
+        if (mounted) setState(() => _cameraPermissionDenied = true);
+        return;
+      }
 
-      _cameraController = CameraController(
-        cameras.first,
-        ResolutionPreset.max,
-        enableAudio: false,
-      );
-
-      await _cameraController!.initialize();
       if (!mounted) return;
 
+      _cameraController = controller;
       // 프리뷰 즉시 표시를 위해 우선 상태 업데이트
       setState(() {
         _isCameraInitialized = true;
@@ -332,7 +328,7 @@ class _IndoorArScreenState extends State<IndoorArScreen>
       // 하드웨어 설정 최적화 (비동기 처리)
       _optimizeCameraSettings(force: true);
     } catch (e) {
-      debugPrint("❌ Camera Initialization Error: $e");
+      debugPrint("❌ Camera Manager Error: $e");
       if (mounted) setState(() => _cameraPermissionDenied = true);
     } finally {
       _isInitializing = false;
@@ -376,16 +372,12 @@ class _IndoorArScreenState extends State<IndoorArScreen>
   }
 
   /// 카메라 자원 해제
-  Future<void> _stopCamera() async {
-    if (_cameraController != null) {
-      try {
-        await _cameraController!.dispose();
-      } catch (e) {
-        debugPrint("⚠️ Camera Disposal Error: $e");
-      }
-      _cameraController = null;
-      if (mounted) setState(() => _isCameraInitialized = false);
-    }
+  Future<void> _stopCamera({bool immediate = false}) async {
+    if (!_isCameraInitialized) return;
+    
+    ArCameraManager.instance.release(this, immediate: immediate);
+    _cameraController = null;
+    if (mounted) setState(() => _isCameraInitialized = false);
   }
 
   /// 카메라 설정 재보정 (화면이 흐리거나 어두울 때 사용)
@@ -596,6 +588,17 @@ class _IndoorArScreenState extends State<IndoorArScreen>
   /// 카메라 프리뷰 렌더링
   Widget _buildCameraView() {
     if (_cameraPermissionDenied) return _errorView('카메라 권한이 필요합니다');
+
+    // [Stability] 전환 중에는 카메라 뷰를 리스트에서 제거하여 네이티브 렌더링 중단
+    if (RouteManager.instance.isNavigating) {
+      return Container(
+        color: Colors.black,
+        child: const Center(
+          child: CircularProgressIndicator(color: AppColors.primary),
+        ),
+      );
+    }
+
     if (_isCameraInitialized &&
         _cameraController != null &&
         _cameraController!.value.isInitialized) {
@@ -872,7 +875,8 @@ class _IndoorArScreenState extends State<IndoorArScreen>
     // 모든 하위 단계 완료 시
     final routeManager = RouteManager.instance;
     if (routeManager.isActive) {
-      await _stopCamera();
+      debugPrint('🏁 [IndoorArScreen] Last sub-step finished. Moving to next route step.');
+      await _stopCamera(); // nextStep 내부에서 forceDispose unawaited 호출하므로 여기선 기본 release
       if (!mounted) return;
       await routeManager.nextStep();
       return;
@@ -919,8 +923,9 @@ class _IndoorArScreenState extends State<IndoorArScreen>
         title: "탑승 확인",
         content: "열차에 안전하게 탑승하셨나요?\n탑승 확인 시 열차 이동 안내로 전환됩니다.",
         onConfirm: () async {
+          debugPrint('🏁 [Subway-Check] Boarding confirmed by user.');
           Navigator.pop(context);
-          await _stopCamera();
+          await _stopCamera(immediate: true); // 비-AR 화면(상태창)으로 가므로 즉시 정리
           if (!mounted) return;
           if (this.context.mounted) {
             Navigator.pushReplacementNamed(this.context, '/subway_status');

@@ -69,6 +69,7 @@ class BusLocationSnapshot {
     this.fromStationSeq,
     this.congestion,
     this.lowBusYn,
+    this.fromStationName,
   });
 
   final String busPlateNo;        // 차량 번호
@@ -79,6 +80,7 @@ class BusLocationSnapshot {
   final int? fromStationSeq;      // 현재 정류장 순번 (1-based)
   final String? congestion;       // 혼잡도 레이블
   final String? lowBusYn;         // 저상버스 여부 (Y/N)
+  final String? fromStationName;  // 현재 출발 정류장 이름
 
   factory BusLocationSnapshot.fromJson(Map<String, dynamic> json) {
     int? parseCongestion(dynamic v) {
@@ -109,8 +111,37 @@ class BusLocationSnapshot {
       fromStationSeq: tryInt(json['fromStationSeq'] ?? json['from_station_seq']),
       congestion: congInt != null ? congestionLabels[congInt] : null,
       lowBusYn: json['lowBusYn']?.toString() ?? json['low_bus_yn']?.toString(),
+      fromStationName: json['stNm']?.toString() ?? json['fromStationName']?.toString() ?? json['from_station_name']?.toString(),
     );
   }
+}
+
+/// /api/realtime/subway/location 응답 1건 (탑승 후 호선 전체 열차 위치)
+class SubwayLocationSnapshot {
+  const SubwayLocationSnapshot({
+    required this.trainNo,
+    required this.stationName,
+    required this.trainStatus,
+    required this.updnLine,
+    this.delaySeconds = 0,
+  });
+
+  /// 생성자를 통해 API 응답(JSON)을 변환
+  factory SubwayLocationSnapshot.fromJson(Map<String, dynamic> json) {
+    return SubwayLocationSnapshot(
+      trainNo: (json['train_no'] ?? '').toString().trim(),
+      stationName: (json['statn_nm'] ?? '').toString().trim(),
+      trainStatus: int.tryParse(json['train_status']?.toString() ?? '3') ?? 3,
+      updnLine: int.tryParse(json['updn_line']?.toString() ?? '0') ?? 0,
+      delaySeconds: int.tryParse(json['delay_seconds']?.toString() ?? '0') ?? 0,
+    );
+  }
+
+  final String trainNo;
+  final String stationName;
+  final int trainStatus;
+  final int updnLine;
+  final int delaySeconds;
 }
 
 /// 타임라인의 각 구간 정보를 담는 모델

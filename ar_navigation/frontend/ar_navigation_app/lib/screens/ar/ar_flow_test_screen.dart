@@ -255,6 +255,26 @@ class _ArFlowTestScreenState extends State<ArFlowTestScreen> {
                   ),
                 ),
               ),
+              const SizedBox(height: 12),
+              ElevatedButton.icon(
+                onPressed: () => Navigator.pushNamed(context, '/indoor_ar_demo'),
+                icon: const Icon(Icons.rocket_launch_rounded, color: Colors.white),
+                label: const Text(
+                  "실내 AR 시범 시연 (하드코딩)",
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFD64545),
+                  minimumSize: const Size(double.infinity, 54),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+              ),
               const SizedBox(height: 8),
               Text(
                 "TIP: OutdoorArScreen 우측 상단 메뉴에서 TransportType을 바꾸면 UI가 즉시 변경됩니다.",
