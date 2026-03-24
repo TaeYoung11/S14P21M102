@@ -472,7 +472,7 @@ class _RidingScreenState extends State<RidingScreen> {
       }
 
       bool shouldNavigate = false;
-      if (isArrived || isOneStopAway) {
+      if (isArrived) {
         if (rm.isActive && rm.currentStep?.stepType == StepType.riding) {
           shouldNavigate = true;
         }
