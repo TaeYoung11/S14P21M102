@@ -109,7 +109,7 @@ class _AlightingNotificationScreenState
                   ),
                   const SizedBox(height: 40),
                   Text(
-                    "곧 '${widget.destination}' 도착입니다.",
+                    "'${widget.destination}'에 도착했습니다",
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 22,
@@ -151,7 +151,7 @@ class _AlightingNotificationScreenState
                             ),
                           ),
                           child: const Text(
-                            "아직 안 내렸어요",
+                            "아직 못 내렸어요",
                             style: TextStyle(
                               color: Colors.white70,
                               fontSize: 16,
