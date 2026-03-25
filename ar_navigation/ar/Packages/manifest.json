@@ -1,5 +1,6 @@
 {
   "dependencies": {
+    "com.cesium.unity": "file:C:/Users/SSAFY/Downloads/com.cesium.unity-1.19.0.tgz",
     "com.google.ar.core.arfoundation.extensions": "https://github.com/google-ar/arcore-unity-extensions.git#arf5",
     "com.unity.xr.arcore": "5.2.2",
     "com.unity.xr.arfoundation": "5.2.2",
