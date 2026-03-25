@@ -103,10 +103,6 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
   double? _headingDegrees;
   double? _lastHeadingSent;
 
-  // [Mock 전용] 테스트용 가상 위치 이동 상태
-  bool _isMockLocation = false;
-  int _mockPointIndex = 0;
-
   @override
   void initState() {
     super.initState();
@@ -484,12 +480,11 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
             intervalDuration: const Duration(milliseconds: 500),
           ),
         ).listen((Position position) {
-          if (_isMockLocation) return; // Mock 모드면 실제 GPS 무시
           _updateCurrentLocation(position);
         });
   }
 
-  /// 공통 위치 업데이트 처리 로직 (실제 GPS + Mock 버튼 공유)
+  /// 공통 위치 업데이트 처리 로직
   void _updateCurrentLocation(Position position) {
     if (!mounted) return;
     final corrected = _applyLocationCorrection(position);
@@ -609,8 +604,10 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
               snapped['lng']!,
             );
             if (distToPath > 30) {
+              // 경로 이탈 시 즉시 재탐색 상태로 전환
               _isFetchingRoute = true;
-              _fetchAndSetRoute(corrected);
+              RouteManager.instance.recalculateRoute();
+              return;
             }
           }
         }
@@ -630,39 +627,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     }
   }
 
-  /// [Mock 전용] 경로의 다음 포인트로 가상 위치를 갱신합니다.
-  void _moveMockNext() {
-    if (_segmentPathPoints.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('경로 데이터가 없습니다. (패치 전일 수 있습니다)')),
-      );
-      return;
-    }
 
-    if (_mockPointIndex >= _segmentPathPoints.length) {
-      _mockPointIndex = 0; // 한 바퀴 돌면 다시 처음부터
-    }
-
-    final point = _segmentPathPoints[_mockPointIndex];
-    
-    // 점프를 더 세분화하거나 다음 포인트를 선택
-    _mockPointIndex = (_mockPointIndex + 1) % _segmentPathPoints.length;
-
-    final mockPos = Position(
-      latitude: point['lat']!,
-      longitude: point['lng']!,
-      timestamp: DateTime.now(),
-      accuracy: 5.0,
-      altitude: 0.0,
-      heading: _headingDegrees ?? 0.0,
-      speed: 1.4,
-      speedAccuracy: 0.0,
-      altitudeAccuracy: 0.0,
-      headingAccuracy: 0.0,
-    );
-
-    _updateCurrentLocation(mockPos);
-  }
 
   ({Position? anchor, bool anchorUpdated, Offset? offset, double? distance})
   _computeArState(Position current, {required double headingDegrees}) {
@@ -914,7 +879,6 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
             _buildArTargetIndicator(),
             _buildMiniMap(),
             _buildHudOverlay(),
-            _buildDebugControls(), // [Mock 테스트 버튼]
             SafeArea(child: _buildTopBar(context)),
           ],
         ),
@@ -922,44 +886,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     );
   }
 
-  Widget _buildDebugControls() {
-    return Positioned(
-      left: 16,
-      bottom: 270, // 미니맵 위쪽
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          FloatingActionButton.small(
-            heroTag: 'toggle_mock',
-            onPressed: () {
-              setState(() {
-                _isMockLocation = !_isMockLocation;
-                _mockPointIndex = 0;
-              });
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text(_isMockLocation ? 'Mock GPS 모드 켬' : 'Mock GPS 모드 끔')),
-              );
-            },
-            backgroundColor: _isMockLocation ? Colors.orange : Colors.grey,
-            child: Icon(
-              _isMockLocation ? Icons.location_disabled : Icons.location_searching,
-              color: Colors.white,
-            ),
-          ),
-          if (_isMockLocation) ...[
-            const SizedBox(height: 8),
-            FloatingActionButton.extended(
-              heroTag: 'move_mock',
-              onPressed: _moveMockNext,
-              backgroundColor: Colors.blueAccent,
-              icon: const Icon(Icons.directions_walk, color: Colors.white),
-              label: const Text("가상 이동", style: TextStyle(color: Colors.white)),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
+
 
   Widget _buildCameraView() {
     if (_cameraPermissionDenied) {

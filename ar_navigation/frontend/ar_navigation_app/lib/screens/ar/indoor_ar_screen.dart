@@ -11,7 +11,6 @@ import '../search/models/route_api_models.dart';
 import '../search/models/route_ui_models.dart';
 import '../search/services/route_realtime_loader.dart';
 import 'models/route_step.dart';
-import '../transport/subway_check_dialogs.dart';
 import 'services/ar_camera_manager.dart';
 
 /// 실내 AR 네비게이션 화면
@@ -63,6 +62,7 @@ class _IndoorArScreenState extends State<IndoorArScreen>
   // 실내 세부 단계 관리
   List<IndoorSubStep> _subSteps = [];
   int _currentSubStepIndex = 0;
+  Timer? _autoAdvanceTimer;
 
   @override
   void initState() {
@@ -76,12 +76,22 @@ class _IndoorArScreenState extends State<IndoorArScreen>
     }
     _prepareCamera();
     _initSubSteps();
+    _startAutoAdvance();
+  }
+
+  void _startAutoAdvance() {
+    _autoAdvanceTimer?.cancel();
+    _autoAdvanceTimer = Timer.periodic(const Duration(seconds: 3), (timer) {
+      if (!mounted) return;
+      _onMainActionPressed();
+    });
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _realtimeTimer?.cancel();
+    _autoAdvanceTimer?.cancel();
     _stopCamera(immediate: true); // 화면 Unmount 시 카메라 즉시 정리
     super.dispose();
   }
@@ -254,10 +264,10 @@ class _IndoorArScreenState extends State<IndoorArScreen>
     } else {
       _subSteps = [
         IndoorSubStep(
-          title: "진입 확인",
-          instruction: "[$initialTarget] 진입이 맞는지 확인하세요",
+          title: "입구 확인",
+          instruction: "[$initialTarget] 입구가 맞는지 안내를 진행 중입니다",
           icon: Icons.help_outline_rounded,
-          isActionRequired: true,
+          isActionRequired: false,
         ),
         IndoorSubStep(
           title: "$initialTarget 진입",
@@ -781,53 +791,7 @@ class _IndoorArScreenState extends State<IndoorArScreen>
     );
   }
 
-  /// 목적지(출구/역) 확인 다이얼로그
-  void _showTargetConfirmDialog() {
-    final targetType = widget.mode == 'exit_transfer' ? '출구' : '역';
-    final currentTarget = _confirmedTarget ?? widget.entranceName ?? '지정된 곳';
 
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text("$targetType 확인", style: AppTextStyles.body15Bold),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text("현재 [$currentTarget] 로 안내 중입니다.", style: AppTextStyles.muted13),
-            const SizedBox(height: 8),
-            const Text("이 곳으로 계속 안내할까요?", style: TextStyle(fontSize: 14)),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Navigator.pop(context);
-              _showManualExitInput();
-            },
-            child: const Text("아니오 (직접 입력)", style: TextStyle(color: Colors.grey)),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(context);
-              setState(() {
-                _confirmedTarget = currentTarget;
-                _initSubSteps(); // 타겟 확정 후 단계 텍스트 갱신
-                _currentSubStepIndex++;
-              });
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-            child: const Text("네, 맞아요", style: TextStyle(color: Colors.white)),
-          ),
-        ],
-      ),
-    );
-  }
 
   /// 특정 지점으로의 안내 시작
   void _startSpecificGuidance(String target) {
@@ -846,11 +810,16 @@ class _IndoorArScreenState extends State<IndoorArScreen>
     );
   }
 
-  /// 메인 액션 버튼(다음 단계/확인) 클릭 처리
+  /// 메인 액션 버튼 처리 (자동 진행 시 동작)
   void _onMainActionPressed() async {
-    // 첫 단계에서 목적지 확인 처리
+    // 자동 진행을 위해 타겟 미확인 시 자동 확정
     if (_currentSubStepIndex == 0 && _confirmedTarget == null) {
-      _showTargetConfirmDialog();
+      setState(() {
+        final initialTarget = widget.entranceName ?? (widget.mode == 'exit_transfer' ? '출구' : '역');
+        _confirmedTarget = initialTarget;
+        _initSubSteps(); // 타겟 확정 후 단계 텍스트 갱신
+        _currentSubStepIndex++;
+      });
       return;
     }
 
@@ -873,6 +842,7 @@ class _IndoorArScreenState extends State<IndoorArScreen>
     }
 
     // 모든 하위 단계 완료 시
+    _autoAdvanceTimer?.cancel();
     final routeManager = RouteManager.instance;
     if (routeManager.isActive) {
       debugPrint('🏁 [IndoorArScreen] Last sub-step finished. Moving to next route step.');
@@ -885,7 +855,12 @@ class _IndoorArScreenState extends State<IndoorArScreen>
     if (widget.mode == 'exit_transfer') {
       _goToOutdoorLoading();
     } else {
-      _showBoardingConfirmDialog();
+      // 메뉴얼한 _showBoardingConfirmDialog() 대신 자동으로 탑승 처리
+      await _stopCamera(immediate: true);
+      if (!mounted) return;
+      if (this.context.mounted) {
+        Navigator.pushReplacementNamed(this.context, '/subway_status');
+      }
     }
   }
 
@@ -914,27 +889,7 @@ class _IndoorArScreenState extends State<IndoorArScreen>
     );
   }
 
-  /// 열차 탑승 확인 다이얼로그 표시
-  void _showBoardingConfirmDialog() {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => SubwayCheckDialog(
-        title: "탑승 확인",
-        content: "열차에 안전하게 탑승하셨나요?\n탑승 확인 시 열차 이동 안내로 전환됩니다.",
-        onConfirm: () async {
-          debugPrint('🏁 [Subway-Check] Boarding confirmed by user.');
-          Navigator.pop(context);
-          await _stopCamera(immediate: true); // 비-AR 화면(상태창)으로 가므로 즉시 정리
-          if (!mounted) return;
-          if (this.context.mounted) {
-            Navigator.pushReplacementNamed(this.context, '/subway_status');
-          }
-        },
-        onCancel: () => Navigator.pop(context),
-      ),
-    );
-  }
+
 
   Widget _errorView(String msg) => Container(
     color: Colors.black,

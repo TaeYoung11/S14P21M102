@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:vibration/vibration.dart';
 import '../../app_settings.dart';
@@ -135,7 +136,7 @@ class _AlightingNotificationScreenState
                           onPressed: () {
                             Vibration.cancel();
                             if (routeManager.isActive) {
-                              routeManager.previousStep();
+                              routeManager.recalculateRoute();
                             } else {
                               Navigator.pop(context);
                             }

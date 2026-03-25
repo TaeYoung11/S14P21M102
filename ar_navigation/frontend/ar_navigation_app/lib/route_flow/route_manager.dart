@@ -128,7 +128,7 @@ class RouteManager extends ChangeNotifier {
   static List<RouteStep> buildSampleRoute() => [];
 
   /// 2. 다음 단계로 이동 (체크 버튼 클릭 시 호출)
-  Future<void> nextStep() async {
+  Future<void> nextStep({String? overrideNextTitle}) async {
     if (_isNavigating) {
       debugPrint('⚠️ [RouteManager] nextStep ignores (already navigating)');
       return;
@@ -136,6 +136,19 @@ class RouteManager extends ChangeNotifier {
 
     try {
       if (_currentIndex < _steps.length - 1) {
+        if (overrideNextTitle != null) {
+          _steps = List.from(_steps);
+          final old = _steps[_currentIndex + 1];
+          _steps[_currentIndex + 1] = RouteStep(
+            type: old.type,
+            stepType: old.stepType,
+            title: overrideNextTitle,
+            position: old.position,
+            segment: old.segment,
+            segmentIndex: old.segmentIndex,
+          );
+        }
+
         final currentStep = _steps[_currentIndex];
         final nextStep = _steps[_currentIndex + 1];
         

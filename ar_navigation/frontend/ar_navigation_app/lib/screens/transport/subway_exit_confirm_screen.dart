@@ -70,9 +70,9 @@ class _SubwayExitConfirmScreenState extends State<SubwayExitConfirmScreen>
   // ─── Actions ────────────────────────────────────────────────────────────────
 
   /// 출구가 맞을 때 → 다음 여정 단계(로딩 화면)로 이동
-  void _confirmAndProceed() {
+  void _confirmAndProceed({String? overrideExitName}) {
     if (RouteManager.instance.isActive) {
-      RouteManager.instance.nextStep();
+      RouteManager.instance.nextStep(overrideNextTitle: overrideExitName);
     } else {
       Navigator.pop(context);
     }
@@ -93,7 +93,7 @@ class _SubwayExitConfirmScreenState extends State<SubwayExitConfirmScreen>
 
     // 편집 완료 후 확인 진행
     setState(() => _isEditing = false);
-    _confirmAndProceed();
+    _confirmAndProceed(overrideExitName: newExit);
   }
 
   // ─── Build ──────────────────────────────────────────────────────────────────
@@ -278,7 +278,7 @@ class _SubwayExitConfirmScreenState extends State<SubwayExitConfirmScreen>
             // 맞아요 버튼
             Expanded(
               child: ElevatedButton.icon(
-                onPressed: _confirmAndProceed,
+                onPressed: () => _confirmAndProceed(),
                 icon: const Icon(Icons.check_circle_outline, size: 18),
                 label: const Text('맞아요!'),
                 style: ElevatedButton.styleFrom(

@@ -70,10 +70,9 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
 
   void _startRealtimePolling() {
     _realtimeTimer?.cancel();
-    // 이미 데이터를 받은 뒤엔 60초마다 갱신 (불필요한 API 호출 최소화)
-    _realtimeTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+    // 탑승 안내 화면 - 사용자 요청에 따라 30초 주기로 통일
+    _realtimeTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (!mounted) return;
-      // 이미 로딩 중이면 스킵
       if (_isRealtimeLoading) return;
       _loadRealtimePanel();
     });
@@ -89,12 +88,30 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
       final data = await _realtimeLoader.load(segment);
       if (!mounted) return;
       setState(() => _realtimePanel = data);
+      _checkAutoBoarding();
     } catch (_) {
       if (!mounted) return;
       setState(() => _realtimePanel = const RealtimePanelData.empty());
     } finally {
       if (mounted) {
         setState(() => _isRealtimeLoading = false);
+      }
+    }
+  }
+
+  void _checkAutoBoarding() {
+    final matched = _getBestMatchedBus();
+    if (matched == null) return;
+
+    // 만약 버스가 도착했거나(remainMinutes <= 0 혹은 stationsLeft <= 0) 도착 예정 상태라면 탑승으로 간주하고 자동 전환
+    if (matched.remainMinutes <= 0 || matched.stationsLeft <= 0 || matched.isArrivingSoon) {
+      debugPrint('🚩 [BoardingConfirmScreen] Target vehicle is arriving/arrived. Auto transitioning to next step.');
+      if (RouteManager.instance.isActive) {
+        RouteManager.instance.setMatchedVehicle(
+          vehId: matched.vehId,
+          plateNo: matched.plateNo,
+        );
+        RouteManager.instance.nextStep();
       }
     }
   }
@@ -393,9 +410,8 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
   }
 
   void _confirmBoarding(BuildContext context) {
-    debugPrint('🚩 [BoardingConfirmScreen] Confirm boarding button clicked.');
+    debugPrint('🚩 [BoardingConfirmScreen] Confirm boarding button clicked (Fallback).');
     if (RouteManager.instance.isActive) {
-      // 탑승 확인 시 매칭된 차량 정보를 RouteManager에 저장
       final matched = _getBestMatchedBus();
       if (matched != null) {
         debugPrint('🏁 [BoardingConfirmScreen] Match Found: ${matched.plateNo} (${matched.vehId})');
@@ -403,12 +419,8 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
           vehId: matched.vehId,
           plateNo: matched.plateNo,
         );
-      } else {
-        debugPrint('⚠️ [BoardingConfirmScreen] No bus matched from available snapshots.');
       }
       RouteManager.instance.nextStep();
-    } else {
-      debugPrint('⚠️ [BoardingConfirmScreen] RouteManager is NOT active. Journey may have ended.');
     }
   }
 
