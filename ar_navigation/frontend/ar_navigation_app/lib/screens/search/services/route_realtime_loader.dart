@@ -160,15 +160,21 @@ class RouteRealtimeLoader {
       segment.startName,
     );
 
-    for (final station in segment.stations) {
-      if (RouteRealtimeAdapter.normalizeStationName(station.name) ==
-          normalizedStart) {
-        addCandidate(station.stationId, station.localStationId);
+    if (normalizedStart.isNotEmpty) {
+      for (final station in segment.stations) {
+        if (RouteRealtimeAdapter.normalizeStationName(station.name) ==
+            normalizedStart) {
+          addCandidate(station.stationId, station.localStationId);
+          // 너무 많은 후보가 담겨 반복적인 API 호출(30번 이상)로 인한 스파이크를 막기 위해 상한 설정
+          if (candidates.length >= 3) break;
+        }
       }
     }
 
     // 2) 세그먼트 루트 레벨의 역 정보 추가
-    addCandidate(segment.stationId, segment.localStationId);
+    if (candidates.length < 3) {
+      addCandidate(segment.stationId, segment.localStationId);
+    }
 
     return candidates;
   }

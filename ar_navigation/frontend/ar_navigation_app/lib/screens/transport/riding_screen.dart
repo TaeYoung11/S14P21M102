@@ -147,11 +147,13 @@ class _RidingScreenState extends State<RidingScreen> {
       List<BusLocationSnapshot> busLocations = const [];
       List<SubwayLocationSnapshot> subwayLocations = const [];
 
-      if (!_busHasBoarded) {
-        // 탑승 전: 내가 탈 버스가 오고 있는지(Departure)만 확인
+      if (!_busHasBoarded || (_currentIdx == null || _currentIdx! <= 0)) {
+        // 탑승 전이거나 섣불리 탑승 확인을 눌러 아직 첫 정류장을 완전히 지나지 않았다면 출발지 정보도 파악
         dataOrigin = await _realtimeLoader.load(segment, isRiding: false);
-      } else {
-        // 탑승 후: 내릴 정거장 정보(Destination)와 현재 차량의 실시간 위치만 조회
+      }
+      
+      if (_busHasBoarded) {
+        // 탑승 후: 내릴 정거장 정보(Destination)와 현재 차량의 실시간 위치 조회
         dataDest = await _realtimeLoader.load(segment, isRiding: true);
         if (segment.trafficType == 2) {
           busLocations = await _realtimeLoader.loadBusLocations(
@@ -295,66 +297,59 @@ class _RidingScreenState extends State<RidingScreen> {
             nextSubwayLoc = null;
 
             int? midx;
+            bool definitiveMatch = false;
             
             // 1. fromStationId로 매칭
             if (nextBusLoc.fromStationId != null) {
               final tid = nextBusLoc.fromStationId;
-              midx = stations.indexWhere((st) => 
+              final idx = stations.indexWhere((st) => 
                   st.stationId?.toString() == tid ||
                   st.localStationId == tid ||
                   st.arsId == tid);
+              if (idx >= 0) {
+                midx = idx;
+                definitiveMatch = true;
+              }
             }
             
             // 2. toStationId로 매칭 (성공시 midx - 1 지점이 현재 위치와 가까움)
-            if (midx == null || midx < 0) {
-              if (nextBusLoc.toStationId != null) {
-                final tid = nextBusLoc.toStationId;
-                final tmidx = stations.indexWhere((st) => 
-                    st.stationId?.toString() == tid ||
-                    st.localStationId == tid ||
-                    st.arsId == tid);
-                if (tmidx > 0) {
-                  midx = tmidx - 1;
-                } else if (tmidx == 0) {
-                  midx = -1; // 탑승 정류장이 '다음 역'이므로 접근 중
+            if (!definitiveMatch && nextBusLoc.toStationId != null) {
+              final tid = nextBusLoc.toStationId;
+              final tmidx = stations.indexWhere((st) => 
+                  st.stationId?.toString() == tid ||
+                  st.localStationId == tid ||
+                  st.arsId == tid);
+              if (tmidx > 0) {
+                midx = tmidx - 1;
+                definitiveMatch = true;
+              } else if (tmidx == 0) {
+                midx = -1; // 탑승 정류장이 '다음 역'이므로 접근 중
+                definitiveMatch = true;
+              }
+            }
+
+            // 3. 글로벌 노선 Seq 값이 로컬 역 순서와 우연히 동일하게 떨어지면 엉뚱한 역으로 매칭되므로(오류 원인) Seq 매칭은 삭제합니다.
+
+            // 4. 이름 기반 매칭 추가
+            if (!definitiveMatch) {
+              final stNm = nextBusLoc.fromStationName;
+              if (stNm != null && stNm.isNotEmpty) {
+                final normalizedLive = RouteRealtimeAdapter.normalizeStationName(stNm);
+                final idx = stations.indexWhere((st) => 
+                    RouteRealtimeAdapter.normalizeStationName(st.name) == normalizedLive);
+                if (idx >= 0) {
+                  midx = idx;
+                  definitiveMatch = true;
                 }
               }
             }
 
-            // 3. 순번(Seq)으로 매칭
-            if (midx == null || midx < 0) {
-              if (nextBusLoc.fromStationSeq != null) {
-                final seq = nextBusLoc.fromStationSeq!;
-                midx = stations.indexWhere((st) => st.index == seq);
-                if (midx < 0) midx = stations.indexWhere((st) => st.index == seq - 1);
-              }
-            }
-            
-            // 4. toStationSeq로 매칭
-            if (midx == null || midx < 0) {
-              if (nextBusLoc.toStationSeq != null) {
-                final tseq = nextBusLoc.toStationSeq!;
-                final tmidx = stations.indexWhere((st) => st.index == tseq);
-                if (tmidx > 0) midx = tmidx - 1;
-              }
-            }
-
-            // 5. [New Fallback] 이름 기반 매칭 추가
-            if (midx == null || midx < 0) {
-              final stNm = nextBusLoc.fromStationName;
-              if (stNm != null && stNm.isNotEmpty) {
-                final normalizedLive = RouteRealtimeAdapter.normalizeStationName(stNm);
-                midx = stations.indexWhere((st) => 
-                    RouteRealtimeAdapter.normalizeStationName(st.name) == normalizedLive);
-              }
-            }
-
-            if (midx != null && midx >= 0) {
+            if (definitiveMatch && midx != null && midx >= 0) {
               nextLastKnownIdx = midx;
               nextCurrentIdx = midx;
               debugPrint('📏 [Match-Found] midx: $midx / $totalSegmentStops (from: ${nextBusLoc.fromStationId}, to: ${nextBusLoc.toStationId})');
-            } else if (midx == -1 || (matchedOriginStops != null && matchedOriginStops > 0)) {
-               // 아직 도착 전 (midx = -1이거나 출발역까지 남은 정거장이 있음)
+            } else if ((definitiveMatch && midx == -1) || (matchedOriginStops != null && matchedOriginStops > 0)) {
+               // 아직 도착 전 (midx = -1로 명확히 확정되었거나 혹은 출발역까지 남은 정거장이 있음)
                final stopsAway = matchedOriginStops ?? 1; // 기본값 1
                nextCurrentIdx = 0 - stopsAway;
                debugPrint('🕒 [Approaching-Boarding] Bus is $stopsAway stops away.');
@@ -840,40 +835,6 @@ class _RidingScreenState extends State<RidingScreen> {
             child: const Text('경로 재탐색'),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _NavigationArrow extends StatelessWidget {
-  final AxisDirection direction;
-  final VoidCallback onTap;
-  final bool enabled;
-
-  const _NavigationArrow({
-    required this.direction,
-    required this.onTap,
-    required this.enabled,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final isLeft = direction == AxisDirection.left;
-    return GestureDetector(
-      onTap: enabled ? onTap : null,
-      child: Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          color: enabled
-              ? AppColors.primary.withValues(alpha: 0.1)
-              : Colors.grey.withValues(alpha: 0.05),
-          shape: BoxShape.circle,
-        ),
-        child: Icon(
-          isLeft ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
-          color: enabled ? AppColors.primary : Colors.grey.shade400,
-          size: 28,
-        ),
       ),
     );
   }
