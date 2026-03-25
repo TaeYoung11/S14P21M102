@@ -1,6 +1,6 @@
+use crate::services::config::SharedConfig;
 use reqwest::Client;
 use serde::Serialize;
-use crate::services::config::SharedConfig;
 
 pub struct GyeonggiService {
     client: Client,
@@ -32,7 +32,10 @@ pub struct BusArrivalInfo {
 
 impl GyeonggiService {
     pub fn new(config: SharedConfig) -> Self {
-        GyeonggiService { client: Client::new(), config }
+        GyeonggiService {
+            client: Client::new(),
+            config,
+        }
     }
 
     // 경기 버스 도착정보 조회
@@ -87,13 +90,24 @@ impl GyeonggiService {
             }
         };
 
+        let route_id = match item["routeId"].as_i64() {
+            Some(v) => v,
+            None => return Ok(None),
+        };
+        let sta_order = match item["staOrder"].as_i64() {
+            Some(v) => v,
+            None => return Ok(None),
+        };
+        let station_id = local_station_id.parse::<i64>().map_err(|e| e.to_string())?;
+        let route_name = item["routeName"]
+            .as_str()
+            .map(|s| s.to_string())
+            .or_else(|| item["routeName"].as_i64().map(|n| n.to_string()))
+            .unwrap_or_default();
+
         Ok(Some(BusArrivalInfo {
-            route_id: item["routeId"].as_i64().unwrap_or(0),
-            route_name: item["routeName"]
-                .as_str()
-                .or_else(|| item["routeName"].as_i64().map(|_| ""))
-                .unwrap_or("")
-                .to_string(),
+            route_id,
+            route_name,
             predict_time1: item["predictTime1"].as_i64(),
             predict_time_sec1: item["predictTimeSec1"].as_i64(),
             predict_time2: item["predictTime2"].as_i64(),
@@ -109,8 +123,8 @@ impl GyeonggiService {
             remain_seat1: item["remainSeatCnt1"].as_i64(),
             remain_seat2: item["remainSeatCnt2"].as_i64(),
             flag: item["flag"].as_str().map(|s| s.to_string()),
-            station_id: local_station_id.parse::<i64>().unwrap_or(0),
-            sta_order: item["staOrder"].as_i64().unwrap_or(0),
+            station_id,
+            sta_order,
         }))
     }
 }

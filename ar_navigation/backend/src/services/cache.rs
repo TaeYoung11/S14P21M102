@@ -36,5 +36,4 @@ impl CacheService {
         let mut con: Connection = self.client.get_async_connection().await?;
         con.get(key).await
     }
-
 }

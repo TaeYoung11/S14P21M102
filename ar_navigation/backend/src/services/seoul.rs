@@ -1,4 +1,5 @@
 use chrono::{DateTime, Local, NaiveDateTime};
+use futures::future::join_all;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -150,7 +151,9 @@ impl SeoulService {
         let api_key = self.config.read().await.seoul_api_key.clone();
         let url = format!(
             "{}/{}/json/realtimePosition/0/100/{}",
-            BASE_URL, api_key, urlencoding::encode(line)
+            BASE_URL,
+            api_key,
+            urlencoding::encode(line)
         );
 
         let resp = self
@@ -203,7 +206,9 @@ impl SeoulService {
         let api_key = self.config.read().await.seoul_api_key.clone();
         let url = format!(
             "{}/{}/json/realtimeStationArrival/0/30/{}",
-            BASE_URL, api_key, urlencoding::encode(station)
+            BASE_URL,
+            api_key,
+            urlencoding::encode(station)
         );
 
         let resp = self
@@ -302,20 +307,33 @@ async fn produce_train_location(
     producer: &KafkaProducer,
     target_lines: &[String],
 ) {
-    for line in target_lines {
-        match service.get_train_position(line).await {
-            Ok(data) => {
-                match serde_json::to_string(&data) {
-                    Ok(payload) => {
-                        match producer.send_to_topic(TOPIC_TRAIN_LOCATION, line, &payload).await {
-                            Ok(_) => println!("[Seoul] 열차 위치 전송 완료: {} ({} 건)", line, data.len()),
-                            Err(e) => eprintln!("[Seoul] Kafka 전송 실패 ({}): {}", line, e),
-                        }
-                    }
-                    Err(e) => eprintln!("[Seoul] 직렬화 실패 ({}): {}", line, e),
-                }
+    // API 호출 병렬화
+    let fetches = target_lines
+        .iter()
+        .map(|line| async move { (line, service.get_train_position(line).await) });
+    let results = join_all(fetches).await;
+
+    for (line, result) in results {
+        let data = match result {
+            Ok(data) => data,
+            Err(e) => {
+                eprintln!("[Seoul] 열차 위치 조회 실패 ({}): {}", line, e);
+                continue;
             }
-            Err(e) => eprintln!("[Seoul] 열차 위치 조회 실패 ({}): {}", line, e),
+        };
+        let payload = match serde_json::to_string(&data) {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("[Seoul] 직렬화 실패 ({}): {}", line, e);
+                continue;
+            }
+        };
+        match producer
+            .send_to_topic(TOPIC_TRAIN_LOCATION, line, &payload)
+            .await
+        {
+            Ok(_) => println!("[Seoul] 열차 위치 전송 완료: {} ({} 건)", line, data.len()),
+            Err(e) => eprintln!("[Seoul] Kafka 전송 실패 ({}): {}", line, e),
         }
     }
 }
@@ -325,20 +343,36 @@ async fn produce_arrival_info(
     producer: &KafkaProducer,
     target_stations: &[String],
 ) {
-    for station in target_stations {
-        match service.get_arrival_info(station).await {
-            Ok(data) => {
-                match serde_json::to_string(&data) {
-                    Ok(payload) => {
-                        match producer.send_to_topic(TOPIC_ARRIVAL_INFO, station, &payload).await {
-                            Ok(_) => println!("[Seoul] 도착정보 전송 완료: {} ({} 건)", station, data.len()),
-                            Err(e) => eprintln!("[Seoul] Kafka 전송 실패 ({}): {}", station, e),
-                        }
-                    }
-                    Err(e) => eprintln!("[Seoul] 직렬화 실패 ({}): {}", station, e),
-                }
+    let fetches = target_stations
+        .iter()
+        .map(|station| async move { (station, service.get_arrival_info(station).await) });
+    let results = join_all(fetches).await;
+
+    for (station, result) in results {
+        let data = match result {
+            Ok(data) => data,
+            Err(e) => {
+                eprintln!("[Seoul] 도착정보 조회 실패 ({}): {}", station, e);
+                continue;
             }
-            Err(e) => eprintln!("[Seoul] 도착정보 조회 실패 ({}): {}", station, e),
+        };
+        let payload = match serde_json::to_string(&data) {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("[Seoul] 직렬화 실패 ({}): {}", station, e);
+                continue;
+            }
+        };
+        match producer
+            .send_to_topic(TOPIC_ARRIVAL_INFO, station, &payload)
+            .await
+        {
+            Ok(_) => println!(
+                "[Seoul] 도착정보 전송 완료: {} ({} 건)",
+                station,
+                data.len()
+            ),
+            Err(e) => eprintln!("[Seoul] Kafka 전송 실패 ({}): {}", station, e),
         }
     }
 }

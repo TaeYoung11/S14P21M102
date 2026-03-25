@@ -1,6 +1,6 @@
-use actix_web::{web, HttpRequest, HttpResponse};
-use serde::Deserialize;
 use crate::AppState;
+use actix_web::{HttpRequest, HttpResponse, web};
+use serde::Deserialize;
 
 #[derive(Deserialize)]
 pub struct ConfigUpdateRequest {
@@ -8,11 +8,7 @@ pub struct ConfigUpdateRequest {
     pub value: String,
 }
 
-pub async fn update_config(
-    req: HttpRequest,
-    state: web::Data<AppState>,
-    body: web::Json<ConfigUpdateRequest>,
-) -> HttpResponse {
+fn verify_admin(req: &HttpRequest) -> Result<(), HttpResponse> {
     let admin_key = std::env::var("ADMIN_SECRET_KEY").unwrap_or_default();
     let provided_key = req
         .headers()
@@ -21,28 +17,41 @@ pub async fn update_config(
         .unwrap_or("");
 
     if provided_key != admin_key || admin_key.is_empty() {
-        return HttpResponse::Unauthorized().json(serde_json::json!({
+        return Err(HttpResponse::Unauthorized().json(serde_json::json!({
             "error": "인증 실패"
-        }));
+        })));
+    }
+    Ok(())
+}
+
+pub async fn update_config(
+    req: HttpRequest,
+    state: web::Data<AppState>,
+    body: web::Json<ConfigUpdateRequest>,
+) -> HttpResponse {
+    if let Err(resp) = verify_admin(&req) {
+        return resp;
     }
 
     let mut config = state.config.write().await;
 
     match body.key.as_str() {
-        "ODSAY_API_KEY"    => config.odsay_api_key    = body.value.clone(),
-        "TMAP_API_KEY"     => config.tmap_api_key     = body.value.clone(),
-        "KAKAO_API_KEY"    => config.kakao_api_key    = body.value.clone(),
-        "SEOUL_API_KEY"    => config.seoul_api_key    = body.value.clone(),
+        "ODSAY_API_KEY" => config.odsay_api_key = body.value.clone(),
+        "TMAP_API_KEY" => config.tmap_api_key = body.value.clone(),
+        "KAKAO_API_KEY" => config.kakao_api_key = body.value.clone(),
+        "SEOUL_API_KEY" => config.seoul_api_key = body.value.clone(),
         "GYEONGGI_API_KEY" => config.gyeonggi_api_key = body.value.clone(),
-        "AI_SERVER_URL"    => config.ai_server_url    = body.value.clone(),
+        "AI_SERVER_URL" => config.ai_server_url = body.value.clone(),
         "SUBWAY_LINES" => {
-            config.subway_lines = body.value
+            config.subway_lines = body
+                .value
                 .split(',')
                 .map(|s| s.trim().to_string())
                 .collect();
         }
         "SUBWAY_STATIONS" => {
-            config.subway_stations = body.value
+            config.subway_stations = body
+                .value
                 .split(',')
                 .map(|s| s.trim().to_string())
                 .collect();
@@ -62,21 +71,9 @@ pub async fn update_config(
     }))
 }
 
-pub async fn get_config(
-    req: HttpRequest,
-    state: web::Data<AppState>,
-) -> HttpResponse {
-    let admin_key = std::env::var("ADMIN_SECRET_KEY").unwrap_or_default();
-    let provided_key = req
-        .headers()
-        .get("X-Admin-Key")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-
-    if provided_key != admin_key || admin_key.is_empty() {
-        return HttpResponse::Unauthorized().json(serde_json::json!({
-            "error": "인증 실패"
-        }));
+pub async fn get_config(req: HttpRequest, state: web::Data<AppState>) -> HttpResponse {
+    if let Err(resp) = verify_admin(&req) {
+        return resp;
     }
 
     let config = state.config.read().await;

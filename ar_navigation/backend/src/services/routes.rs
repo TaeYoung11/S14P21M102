@@ -1,5 +1,5 @@
-use reqwest::Client;
 use crate::services::config::SharedConfig;
+use reqwest::Client;
 
 pub struct RoutesService {
     client: Client,
@@ -8,7 +8,10 @@ pub struct RoutesService {
 
 impl RoutesService {
     pub fn new(config: SharedConfig) -> Self {
-        RoutesService { client: Client::new(), config }
+        RoutesService {
+            client: Client::new(),
+            config,
+        }
     }
     pub async fn search_walking_route(
         &self,
@@ -16,7 +19,7 @@ impl RoutesService {
         origin_lng: f64,
         dest_lat: f64,
         dest_lng: f64,
-    ) -> Result<serde_json::Value, reqwest::Error> {
+    ) -> Result<serde_json::Value, String> {
         let url = "https://apis.openapi.sk.com/tmap/routes/pedestrian?version=1";
 
         let api_key = self.config.read().await.tmap_api_key.clone();
@@ -30,20 +33,19 @@ impl RoutesService {
             "endName": "목적지"
         });
 
-        let response = self
+        let text = self
             .client
             .post(url)
             .header("appKey", &api_key)
             .header("Content-Type", "application/json")
             .json(&body)
             .send()
-            .await?;
+            .await
+            .map_err(|e| format!("요청 실패: {}", e))?
+            .text()
+            .await
+            .map_err(|e| format!("응답 읽기 실패: {}", e))?;
 
-        let text = response.text().await?;
-
-        let json: serde_json::Value =
-            serde_json::from_str(&text).unwrap_or(serde_json::json!({"error": "파싱 실패"}));
-
-        Ok(json)
+        serde_json::from_str(&text).map_err(|e| format!("JSON 파싱 실패: {}", e))
     }
 }

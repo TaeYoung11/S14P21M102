@@ -1,7 +1,7 @@
+use crate::services::config::SharedConfig;
 use chrono::{Datelike, Local, Timelike};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
-use crate::services::config::SharedConfig;
 
 pub struct CongestionService {
     client: Client,
@@ -42,7 +42,10 @@ pub fn current_day_type() -> String {
 
 impl CongestionService {
     pub fn new(config: SharedConfig) -> Self {
-        CongestionService { client: Client::new(), config }
+        CongestionService {
+            client: Client::new(),
+            config,
+        }
     }
 
     /// 단건 예측

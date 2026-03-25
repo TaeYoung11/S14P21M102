@@ -1,7 +1,7 @@
+use crate::services::config::SharedConfig;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use urlencoding::encode;
-use crate::services::config::SharedConfig;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct FareInfo {
@@ -95,7 +95,6 @@ pub struct OdsayService {
 }
 
 impl OdsayService {
-
     pub fn new(config: SharedConfig) -> Self {
         OdsayService {
             client: Client::new(),
@@ -112,7 +111,6 @@ impl OdsayService {
         ey: f64, // 목적지 위도
     ) -> Result<serde_json::Value, reqwest::Error> {
         let api_key = self.config.read().await.odsay_api_key.clone();
-        println!("[ODSay] 키 앞 5자: {}", &api_key[..5.min(api_key.len())]);
         let encoded_key = encode(&api_key).to_string();
         let url = format!(
             "https://api.odsay.com/v1/api/searchPubTransPathT?SX={}&SY={}&EX={}&EY={}&apiKey={}",
@@ -135,43 +133,48 @@ impl OdsayService {
             .unwrap_or(&vec![])
             .iter()
             .enumerate()
-            .map(|(i, path)| {
+            .filter_map(|(i, path)| {
                 let info = &path["info"];
                 let sub_paths = path["subPath"].as_array().unwrap_or(&vec![]).to_vec();
 
-                let segments = sub_paths
+                let segments: Vec<SegmentSummary> = sub_paths
                     .iter()
-                    .map(|sp| {
+                    .filter_map(|sp| {
                         let traffic_type = sp["trafficType"].as_i64().unwrap_or(3);
+                        let first_lane = sp["lane"].as_array().and_then(|arr| arr.first());
                         let lane_name = match traffic_type {
-                            1 => sp["lane"][0]["name"].as_str().map(|s| s.to_string()),
-                            2 => sp["lane"][0]["busNo"].as_str().map(|s| s.to_string()),
+                            1 => first_lane
+                                .and_then(|l| l["name"].as_str())
+                                .map(|s| s.to_string()),
+                            2 => first_lane
+                                .and_then(|l| l["busNo"].as_str())
+                                .map(|s| s.to_string()),
                             _ => None,
                         };
-                        SegmentSummary {
+                        Some(SegmentSummary {
                             traffic_type,
-                            section_time: sp["sectionTime"].as_i64().unwrap_or(0),
-                            distance: sp["distance"].as_i64().unwrap_or(0),
+                            section_time: sp["sectionTime"].as_i64()?,
+                            distance: sp["distance"].as_i64()?,
                             start_name: sp["startName"].as_str().map(|s| s.to_string()),
                             end_name: sp["endName"].as_str().map(|s| s.to_string()),
                             lane_name,
-                        }
+                        })
                     })
                     .collect();
 
-                RouteSummary {
+                Some(RouteSummary {
                     path_index: i,
-                    path_type: path["pathType"].as_i64().unwrap_or(0),
-                    total_time: info["totalTime"].as_i64().unwrap_or(0),
-                    total_distance: info["totalDistance"].as_f64().unwrap_or(0.0),
-                    total_fare: info["payment"].as_i64().unwrap_or(0),
-                    total_walk: info["totalWalk"].as_i64().unwrap_or(0),
-                    bus_count: info["busTransitCount"].as_i64().unwrap_or(0),
-                    subway_count: info["subwayTransitCount"].as_i64().unwrap_or(0),
-                    first_start: info["firstStartStation"].as_str().unwrap_or("").to_string(),
-                    last_end: info["lastEndStation"].as_str().unwrap_or("").to_string(),
+                    path_type: path["pathType"].as_i64()?,
+                    total_time: info["totalTime"].as_i64()?,
+                    total_distance: info["totalDistance"].as_f64()?,
+                    total_fare: info["payment"].as_i64()?,
+                    total_walk: info["totalWalk"].as_i64()?,
+                    bus_count: info["busTransitCount"].as_i64()?,
+                    subway_count: info["subwayTransitCount"].as_i64()?,
+                    first_start: info["firstStartStation"].as_str()?.to_string(),
+                    last_end: info["lastEndStation"].as_str()?.to_string(),
                     segments,
-                }
+                })
             })
             .collect();
 
@@ -189,22 +192,29 @@ impl OdsayService {
 
         let segments = sub_paths
             .iter()
-            .map(|sp| {
+            .filter_map(|sp| {
                 let traffic_type = sp["trafficType"].as_i64().unwrap_or(3);
 
+                let first_lane = sp["lane"].as_array().and_then(|arr| arr.first());
+
                 let lane_name = match traffic_type {
-                    1 => sp["lane"][0]["name"].as_str().map(|s| s.to_string()),
-                    2 => sp["lane"][0]["busNo"].as_str().map(|s| s.to_string()),
+                    1 => first_lane
+                        .and_then(|l| l["name"].as_str())
+                        .map(|s| s.to_string()),
+                    2 => first_lane
+                        .and_then(|l| l["busNo"].as_str())
+                        .map(|s| s.to_string()),
                     _ => None,
                 };
 
-                let bus_id = (traffic_type == 2)
-                    .then(|| sp["lane"][0]["busID"].as_i64())
-                    .flatten();
+                let (mut bus_id, mut bus_local_id) = (None, None);
 
-                let bus_local_id = (traffic_type == 2)
-                    .then(|| sp["lane"][0]["busLocalBlID"].as_str().map(|s| s.to_string()))
-                    .flatten();
+                if traffic_type == 2 {
+                    bus_id = first_lane.and_then(|l| l["busID"].as_i64());
+                    bus_local_id = first_lane
+                        .and_then(|l| l["busLocalBlID"].as_str())
+                        .map(|s| s.to_string());
+                }
 
                 let local_station_id = sp["passStopList"]["stations"]
                     .as_array()
@@ -223,10 +233,10 @@ impl OdsayService {
                 let map_object = build_map_object(sp, traffic_type, global_map_obj);
                 let stations = parse_stations(sp);
 
-                SegmentDetail {
+                Some(SegmentDetail {
                     traffic_type,
-                    section_time: sp["sectionTime"].as_i64().unwrap_or(0),
-                    distance: sp["distance"].as_i64().unwrap_or(0),
+                    section_time: sp["sectionTime"].as_i64()?,
+                    distance: sp["distance"].as_i64()?,
                     start_name: sp["startName"].as_str().map(|s| s.to_string()),
                     end_name: sp["endName"].as_str().map(|s| s.to_string()),
                     start_x: sp["startX"]
@@ -263,14 +273,14 @@ impl OdsayService {
                     local_station_id,
                     ars_id,
                     map_object,
-                }
+                })
             })
             .collect();
 
         Some(RouteDetailResponse {
             path_index,
-            total_time: info["totalTime"].as_i64().unwrap_or(0),
-            total_fare: info["payment"].as_i64().unwrap_or(0),
+            total_time: info["totalTime"].as_i64()?,
+            total_fare: info["payment"].as_i64()?,
             segments,
         })
     }
@@ -279,9 +289,9 @@ impl OdsayService {
         let path = response["result"]["path"].as_array()?;
         let selected = path.get(path_index)?;
 
-        let total_fare = selected["info"]["payment"].as_i64().unwrap_or(0);
-        let bus_transfer_count = selected["info"]["busTransitCount"].as_i64().unwrap_or(0);
-        let subway_transfer_count = selected["info"]["subwayTransitCount"].as_i64().unwrap_or(0);
+        let total_fare = selected["info"]["payment"].as_i64()?;
+        let bus_transfer_count = selected["info"]["busTransitCount"].as_i64()?;
+        let subway_transfer_count = selected["info"]["subwayTransitCount"].as_i64()?;
         let total_transfer_count = bus_transfer_count + subway_transfer_count;
 
         Some(FareInfo {
@@ -369,20 +379,20 @@ fn parse_stations(sp: &serde_json::Value) -> Vec<StationPoint> {
         .as_array()
         .unwrap_or(&vec![])
         .iter()
-        .map(|st| StationPoint {
-            index: st["index"].as_i64().unwrap_or(0),
-            name: st["stationName"].as_str().unwrap_or("").to_string(),
-            x: st["x"]
-                .as_f64()
-                .or_else(|| st["x"].as_str().and_then(|s| s.parse().ok()))
-                .unwrap_or(0.0),
-            y: st["y"]
-                .as_f64()
-                .or_else(|| st["y"].as_str().and_then(|s| s.parse().ok()))
-                .unwrap_or(0.0),
-            station_id: st["stationID"].as_i64(),
-            local_station_id: st["localStationID"].as_str().map(|s| s.to_string()),
-            ars_id: st["arsID"].as_str().map(|s| s.to_string()),
+        .filter_map(|st| {
+            Some(StationPoint {
+                index: st["index"].as_i64()?,
+                name: st["stationName"].as_str()?.to_string(),
+                x: st["x"]
+                    .as_f64()
+                    .or_else(|| st["x"].as_str().and_then(|s| s.parse().ok()))?,
+                y: st["y"]
+                    .as_f64()
+                    .or_else(|| st["y"].as_str().and_then(|s| s.parse().ok()))?,
+                station_id: st["stationID"].as_i64(),
+                local_station_id: st["localStationID"].as_str().map(|s| s.to_string()),
+                ars_id: st["arsID"].as_str().map(|s| s.to_string()),
+            })
         })
         .collect()
 }
@@ -404,15 +414,15 @@ fn build_map_object(
     } else if let Some(global) = global_map_obj {
         Some(global.to_string())
     } else {
+        let first_lane = sp["lane"].as_array().and_then(|arr| arr.first());
         let class = if traffic_type == 1 { 2 } else { 1 };
         let id = if traffic_type == 1 {
-            sp["lane"][0]["subwayCode"].as_i64()
+            first_lane.and_then(|l| l["subwayCode"].as_i64())
         } else {
-            sp["lane"][0]["busID"].as_i64()
-        }
-        .unwrap_or(0);
-        let s_idx = sp["startID"].as_i64().unwrap_or(-1);
-        let e_idx = sp["endID"].as_i64().unwrap_or(-1);
+            first_lane.and_then(|l| l["busID"].as_i64())
+        }?;
+        let s_idx = sp["startID"].as_i64()?;
+        let e_idx = sp["endID"].as_i64()?;
         Some(format!("0:0@{}:{}:{}:{}", id, class, s_idx, e_idx))
     }
 }
