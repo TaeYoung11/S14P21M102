@@ -163,12 +163,13 @@ class _AlightingNotificationScreenState
                       Expanded(
                         child: OutlinedButton(
                           onPressed: () async {
+                            final navigator = Navigator.of(context);
                             await _stopVibration();
-                            if (!mounted) return;
+                            
                             if (routeManager.isActive) {
                               routeManager.recalculateRoute();
                             } else {
-                              Navigator.pop(context);
+                              navigator.pop();
                             }
                           },
                           style: OutlinedButton.styleFrom(
@@ -196,16 +197,15 @@ class _AlightingNotificationScreenState
                       Expanded(
                         child: ElevatedButton(
                           onPressed: () async {
+                            final navigator = Navigator.of(context);
                             await _stopVibration();
-                            if (!mounted) return;
 
                             if (routeManager.isActive) {
                               routeManager.nextStep();
                               return;
                             }
 
-                            Navigator.pushReplacementNamed(
-                              context,
+                            navigator.pushReplacementNamed(
                               Routes.loadingIndoor,
                               arguments: {
                                 'message': "출구 및 환승 안내 모드로 전환 중...",

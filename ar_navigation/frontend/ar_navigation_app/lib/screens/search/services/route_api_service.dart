@@ -243,11 +243,15 @@ class RouteApiService {
     RouteApiException? lastError;
     for (final uri in uris) {
       try {
-        final response = await _client.get(uri);
+        final response = await _client.get(uri).timeout(
+          const Duration(seconds: 5),
+          onTimeout: () => throw const RouteApiException('연결 시간 초과', statusCode: 408),
+        );
         return _decodeJson(response, silent: true);
       } on RouteApiException catch (error) {
         lastError = error;
       } catch (_) {
+        // 네트워크 오류나 타임아웃 발생 시 다음 후보(URI) 시도
       }
     }
 
@@ -462,7 +466,10 @@ class RouteApiService {
 
     for (final uri in uris) {
       try {
-        final response = await _client.get(uri);
+        final response = await _client.get(uri).timeout(
+          const Duration(seconds: 5),
+          onTimeout: () => throw const RouteApiException('연결 시간 초과', statusCode: 408),
+        );
         final decoded = _decodeJson(response, silent: true);
         final recordCount = _countRealtimeRecords(decoded['data']);
         if (recordCount > bestRecordCount) {
@@ -475,6 +482,7 @@ class RouteApiService {
       } on RouteApiException catch (error) {
         lastError = error;
       } catch (_) {
+        // 네트워크 오류나 타임아웃 발생 시 다음 후보(URI) 시도
       }
     }
 

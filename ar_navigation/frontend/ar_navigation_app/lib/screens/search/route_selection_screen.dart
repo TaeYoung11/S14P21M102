@@ -501,27 +501,31 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
       }).toList();
 
       if (filteredPaths.isNotEmpty) {
-        // 경로 카드를 즉시 표시한 뒤, 실시간 enrichment는 백그라운드에서 수행
-        setState(() {
-          _routes = filteredPaths;
-          _isLoadingRoutes = false;
-          _sortMode = _SortMode.none;
-          _isApplyingSort = false;
-          _sortRevision++;
-          _routeErrorMessage = null;
-        });
-
         // 실시간 정보 기반 정렬 보정 (비동기, UI 블로킹 없음)
-        // 카드가 자체 로딩한 캐시를 우선 사용하여 중복 API 호출을 방지합니다.
-        _enrichRoutesWithRealtime(filteredPaths).then((enrichedPaths) {
+        // 정렬 보정을 마치고 화면에 한 번에 표시하여 리스트 항목이 중간에 바뀌는(점핑) 현상을 방지합니다.
+        try {
+          final enrichedPaths = await _enrichRoutesWithRealtime(filteredPaths);
           if (!mounted) return;
           setState(() {
             _routes = enrichedPaths;
+            _isLoadingRoutes = false;
+            _sortMode = _SortMode.none;
+            _isApplyingSort = false;
             _sortRevision++;
+            _routeErrorMessage = null;
           });
-        }).catchError((e) {
+        } catch (e) {
+          if (!mounted) return;
           debugPrint('[RouteSelection] enrichment failed: $e');
-        });
+          setState(() {
+            _routes = filteredPaths;
+            _isLoadingRoutes = false;
+            _sortMode = _SortMode.none;
+            _isApplyingSort = false;
+            _sortRevision++;
+            _routeErrorMessage = null;
+          });
+        }
       } else {
         setState(() {
           _routes = const [];
@@ -557,13 +561,11 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
   Future<List<RoutePathSummary>> _enrichRoutesWithRealtime(List<RoutePathSummary> paths) async {
     // 실시간 정보를 기반으로 추천 순서를 보정한다.
     // 상위 N개 경로에 대해 상세 정보를 fetch하고 전 구간의 실시간 도착 가능 여부를 확인한다.
-    final topPaths = paths.take(3).toList();
-    final remainingPaths = paths.skip(3).toList();
+    final topPaths = paths.take(2).toList();
+    final remainingPaths = paths.skip(2).toList();
     
     final List<_EnrichedPath> enriched = [];
     
-    // 카드가 자체 로딩할 시간을 확보하여 캐시 적중률을 높이고 중복 API 호출을 방지합니다.
-    await Future<void>.delayed(const Duration(seconds: 2));
     if (!mounted) return paths;
 
     await Future.wait(topPaths.map((path) async {
@@ -1477,7 +1479,6 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
 
   // 실시간 정보 검증 상태 추가
   bool _isRealtimeCheckingDone = false;
-  bool _hasMissingRealtime = false;
 
   @override
   void initState() {
@@ -1489,7 +1490,16 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
 
     final restored = _restoreFromMemoryCache();
     if (!restored) {
-      _loadRouteDetail();
+      // [Performance] 리스트의 모든 항목을 한꺼번에 상세 조회하지 않고, 
+      // 상위 2개 항목만 먼저 로드하여 초기 화면 구성 속도를 개선합니다.
+      // 나머지는 사용자가 직접 선택하거나 하단으로 내릴 때 로드되도록 제어할 수 있습니다.
+      if (widget.route.pathIndex < 2) {
+        _loadRouteDetail();
+      } else {
+        setState(() {
+          _isLoadingDetail = false;
+        });
+      }
     } else {
       // 캐시에서 복구했을 때, 실시간 정보도 이미 있다면 추가 호출을 생략합니다.
       if (!_isRealtimeCheckingDone) {
@@ -1643,22 +1653,8 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
 
     if (!mounted) return;
 
-    // 모든 대중교통 구간에 대해 실시간 정보가 있는지 엄격하게 확인
-    bool anyMissing = false;
-    for (var i = 0; i < segments.length; i++) {
-      final s = segments[i];
-      if (s.trafficType == 1 || s.trafficType == 2) {
-        final rt = fetchedResults[i];
-        if (rt == null || rt.details.isEmpty) {
-          anyMissing = true;
-          break;
-        }
-      }
-    }
-
     setState(() {
       _segmentRealtime.addAll(fetchedResults);
-      _hasMissingRealtime = anyMissing;
       _isRealtimeCheckingDone = true;
     });
 
@@ -1748,11 +1744,7 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
             )
             .toList();
 
-    if (_isLoadingDetail || !_isRealtimeCheckingDone) {
-      return const SizedBox.shrink();
-    }
-
-    if (_hasMissingRealtime) {
+    if (_isLoadingDetail) {
       return const SizedBox.shrink();
     }
 

@@ -11,9 +11,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../../css_style.dart';
-import '../../router.dart';
 import '../../services/unity_ar_launcher.dart';
-import '../../route_flow/route_manager.dart';
 import '../home/map/kakao_map_html.dart';
 import 'models/route_api_models.dart';
 import 'models/route_ui_models.dart';
@@ -64,7 +62,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   final Map<int, RealtimePanelData> _realtimePanels =
       <int, RealtimePanelData>{};
   static const Duration _initialRealtimeLoadTimeout = Duration(seconds: 8);
-  bool _isStartingGuidance = false;
+  final bool _isStartingGuidance = false;
 
   // 방향(나침반) + 현재 위치 동기화 상태
   StreamSubscription<CompassEvent>? _compassSubscription;

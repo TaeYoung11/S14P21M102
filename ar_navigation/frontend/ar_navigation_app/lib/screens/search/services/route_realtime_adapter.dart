@@ -342,7 +342,7 @@ class RouteRealtimeAdapter {
 
     if (snapshots.isEmpty) {
       if (kDebugMode && filteredRecords.isNotEmpty) {
-        debugPrint('[BUS-RT] records found but items were invalid: ${filteredRecords.first}');
+        debugPrint('[BUS-RT] records found but no arrival information extracted (could be no bus running): ${filteredRecords.first}');
       }
       return const RealtimePanelData.empty();
     }
