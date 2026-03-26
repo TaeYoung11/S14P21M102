@@ -4,17 +4,36 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
+import 'package:geocoding/geocoding.dart';
 
+import '../../app_settings.dart';
 import '../../css_style.dart';
 import '../../router.dart';
+import '../../background_navigation_service.dart';
 import '../home/map/kakao_map_html.dart';
 import '../home/utils/address_formatter.dart';
+import '../home/widgets/map_location_picker_page.dart';
 import '../home/widgets/place_keyword_dialog.dart';
 import '../home/widgets/place_selection_sheet.dart';
 import 'models/route_api_models.dart';
+import 'models/route_ui_models.dart';
 import 'services/route_api_service.dart';
+import 'services/route_realtime_adapter.dart';
+import 'utils/route_colors.dart';
+import 'utils/transit_labels.dart';
+import '../../route_flow/route_manager.dart';
+import '../ar/models/route_step.dart';
+import '../ar/models/step_type.dart';
+import '../ar/models/transport_type.dart';
+import 'services/route_mapping_adapter.dart';
+
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+
+// 경로 목록 정렬 기준
+enum _SortMode { none, transfers, time, walk }
 
 class RouteSelectionScreen extends StatefulWidget {
   const RouteSelectionScreen({
@@ -56,6 +75,63 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
   bool _isLoadingRoutes = false;
   String? _routeErrorMessage;
   List<RoutePathSummary> _routes = const [];
+  _SortMode _sortMode = _SortMode.none;
+  bool _isApplyingSort = false;
+  int _sortRevision = 0;
+  final ScrollController _routeListScrollController = ScrollController();
+  List<RecentPlaceSearch> _recentPlaceSearches = const [];
+  double? _cachedUserLatitude;
+  double? _cachedUserLongitude;
+  bool _isSearchingPlace = false;
+
+  List<RoutePathSummary> get _sortedRoutes {
+    // 원본 순서를 보존하기 위해 복사본을 정렬한다.
+    final list = List<RoutePathSummary>.from(_routes);
+    switch (_sortMode) {
+      case _SortMode.transfers:
+        list.sort((a, b) => a.transferCount.compareTo(b.transferCount));
+        break;
+      case _SortMode.time:
+        list.sort((a, b) => a.totalTime.compareTo(b.totalTime));
+        break;
+      case _SortMode.walk:
+        list.sort((a, b) => a.totalWalk.compareTo(b.totalWalk));
+        break;
+      case _SortMode.none:
+        break;
+    }
+    return list;
+  }
+
+  Future<void> _setSort(_SortMode mode) async {
+    if (_isApplyingSort || _isLoadingRoutes || _routes.isEmpty) {
+      return;
+    }
+    final nextMode = _sortMode == mode ? _SortMode.none : mode;
+    setState(() {
+      _isApplyingSort = true;
+    });
+
+    // 짧은 적용 상태를 보여 사용자에게 정렬 반응을 명확히 전달한다.
+    await Future<void>.delayed(const Duration(milliseconds: 240));
+    if (!mounted) {
+      return;
+    }
+
+    setState(() {
+      _sortMode = nextMode;
+      _isApplyingSort = false;
+      _sortRevision++;
+    });
+
+    if (_routeListScrollController.hasClients) {
+      await _routeListScrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
 
   @override
   void initState() {
@@ -65,9 +141,97 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
     _destinationController.text = widget.initialDestination;
     _startLocation = widget.initialStartLocation;
     _destinationLocation = widget.initialDestinationLocation;
+    _loadSearchAssistData();
+    unawaited(_primeUserLocation());
     if (_supportsKakaoMap && _kakaoApiKey.isNotEmpty) {
       _initializeSearchWebMap();
     }
+  }
+
+  Future<void> _primeUserLocation() async {
+    try {
+      final lastKnown = await Geolocator.getLastKnownPosition();
+      if (lastKnown != null) {
+        _cachedUserLatitude = lastKnown.latitude;
+        _cachedUserLongitude = lastKnown.longitude;
+        
+        // 출발지가 비어있다면 마지막으로 알려진 위치로 채운다.
+        if (_startLocation == null || _startController.text.isEmpty) {
+          _setStartToCurrentLocation(lastKnown);
+        }
+      }
+    } catch (_) {}
+
+    try {
+      final permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        return;
+      }
+
+      final current = await Geolocator.getCurrentPosition(
+        desiredAccuracy: LocationAccuracy.low,
+        timeLimit: const Duration(seconds: 3),
+      );
+      
+      _cachedUserLatitude = current.latitude;
+      _cachedUserLongitude = current.longitude;
+      RouteManager.instance.updateLastPosition(current);
+
+      // 최신 위치로 다시 한번 업데이트 (특히 주소 변환을 위해)
+      if (_startLocation == null || _startController.text == '현재 위치') {
+        _setStartToCurrentLocation(current);
+      }
+    } catch (_) {}
+  }
+
+  void _setStartToCurrentLocation(Position pos) {
+    setState(() {
+      _startLocation = RouteLocation(
+        name: '현재 위치',
+        lat: pos.latitude,
+        lng: pos.longitude,
+      );
+      _startController.text = '현재 위치';
+    });
+
+    // 백그라운드에서 실제 주소로 변환 시도
+    _reverseGeocode(pos.latitude, pos.longitude).then((address) {
+      if (address != null && mounted) {
+        setState(() {
+          // 사용자가 벌써 다른 주소를 입력했거나 바꿨을 수도 있으니
+          // '현재 위치'라고 떠있는 상태일 때만 실제 주소로 업데이트
+          if (_startController.text == '현재 위치') {
+            _startController.text = address;
+            _startLocation = _startLocation?.copyWith(name: address);
+          }
+        });
+      }
+    });
+  }
+
+  Future<String?> _reverseGeocode(double lat, double lng) async {
+    try {
+      final placemarks = await placemarkFromCoordinates(lat, lng);
+      if (placemarks.isNotEmpty) {
+        final place = placemarks.first;
+        final building = AddressFormatter.pickBuildingName(place);
+        final road = AddressFormatter.composeRoadAddress(place);
+        return building ?? road;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> _loadSearchAssistData() async {
+    // 최근 검색어는 UX 보조 정보라 화면 진입 시 비동기로 로드한다.
+    final recentSearches = await AppSettingsStorage.getRecentPlaceSearches();
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _recentPlaceSearches = recentSearches;
+    });
   }
 
   @override
@@ -78,6 +242,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
     }
     _startController.dispose();
     _destinationController.dispose();
+    _routeListScrollController.dispose();
     super.dispose();
   }
 
@@ -234,12 +399,13 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
     }
 
     final completer = Completer<List<Map<String, String?>>?>();
+    // 현재 검색 요청의 응답 목적지를 교체한다.
     _searchResultCompleter = completer;
 
     try {
       final encodedKeyword = jsonEncode(keyword.trim());
       await _searchWebViewController!.runJavaScript(
-        'window.__searchPlace($encodedKeyword, "destination");',
+        'window.__searchPlace($encodedKeyword, "destination", $_cachedUserLatitude, $_cachedUserLongitude);',
       );
       final results = await completer.future.timeout(
         const Duration(seconds: 8),
@@ -294,6 +460,23 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
       return;
     }
 
+    await AppSettingsStorage.addRecentRoute(
+      RouteBookmark(
+        start: RoutePoint(
+          name: _startLocation!.name,
+          lat: _startLocation!.lat!,
+          lng: _startLocation!.lng!,
+        ),
+        destination: RoutePoint(
+          name: _destinationLocation!.name,
+          lat: _destinationLocation!.lat!,
+          lng: _destinationLocation!.lng!,
+        ),
+        savedAtMs: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+    _loadSearchAssistData();
+
     setState(() {
       _showRouteList = true;
       _isLoadingRoutes = true;
@@ -311,10 +494,47 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
         return;
       }
 
-      setState(() {
-        _routes = response.paths;
-        _isLoadingRoutes = false;
-      });
+      // 수도권 전용 서비스이므로, 기차, 고속버스, 항공 등(trafficType >= 4)
+      // 시외 이동 수단이 포함된 경로는 결과에서 제외한다.
+      final filteredPaths = response.paths.where((path) {
+        return !path.segments.any((segment) => segment.trafficType >= 4);
+      }).toList();
+
+      if (filteredPaths.isNotEmpty) {
+        // 경로 카드를 즉시 표시한 뒤, 실시간 enrichment는 백그라운드에서 수행
+        setState(() {
+          _routes = filteredPaths;
+          _isLoadingRoutes = false;
+          _sortMode = _SortMode.none;
+          _isApplyingSort = false;
+          _sortRevision++;
+          _routeErrorMessage = null;
+        });
+
+        // 실시간 정보 기반 정렬 보정 (비동기, UI 블로킹 없음)
+        // 카드가 자체 로딩한 캐시를 우선 사용하여 중복 API 호출을 방지합니다.
+        _enrichRoutesWithRealtime(filteredPaths).then((enrichedPaths) {
+          if (!mounted) return;
+          setState(() {
+            _routes = enrichedPaths;
+            _sortRevision++;
+          });
+        }).catchError((e) {
+          debugPrint('[RouteSelection] enrichment failed: $e');
+        });
+      } else {
+        setState(() {
+          _routes = const [];
+          _isLoadingRoutes = false;
+          _sortMode = _SortMode.none;
+          _isApplyingSort = false;
+          _sortRevision++;
+
+          if (response.paths.isNotEmpty) {
+            _routeErrorMessage = '수도권 내에서 이동 가능한 경로가 없습니다.';
+          }
+        });
+      }
     } on RouteApiException catch (error) {
       if (!mounted) {
         return;
@@ -334,17 +554,287 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
     }
   }
 
+  Future<List<RoutePathSummary>> _enrichRoutesWithRealtime(List<RoutePathSummary> paths) async {
+    // 실시간 정보를 기반으로 추천 순서를 보정한다.
+    // 상위 N개 경로에 대해 상세 정보를 fetch하고 전 구간의 실시간 도착 가능 여부를 확인한다.
+    final topPaths = paths.take(3).toList();
+    final remainingPaths = paths.skip(3).toList();
+    
+    final List<_EnrichedPath> enriched = [];
+    
+    // 카드가 자체 로딩할 시간을 확보하여 캐시 적중률을 높이고 중복 API 호출을 방지합니다.
+    await Future<void>.delayed(const Duration(seconds: 2));
+    if (!mounted) return paths;
+
+    await Future.wait(topPaths.map((path) async {
+      try {
+        // 1. 상세 정보 로드 (카드가 이미 캐시에 저장했으면 재사용)
+        final cacheKey = DetailedRouteCard.buildCacheKey(
+          pathIndex: path.pathIndex,
+          start: _startLocation!,
+          destination: _destinationLocation!,
+        );
+        final cached = _DetailedRouteCardState._memoryCache[cacheKey];
+
+        final RouteDetailResponse detail;
+        if (cached != null) {
+          detail = cached.detail;
+        } else {
+          detail = await _routeApiService.searchRouteDetail(
+            start: _startLocation!,
+            destination: _destinationLocation!,
+            pathIndex: path.pathIndex,
+          );
+        }
+
+        // [Optimization] 목록 화면에서는 고정밀 좌표(DetailedSegments) 로딩이 필요 없으므로 생략합니다.
+        // 이는 수십 건의 불필요한 Mapping API(TMap/ODSay) 호출을 차단합니다.
+        final updatedDetail = detail;
+        
+        double totalPenalty = 0;
+        bool firstTransitFound = false;
+
+        // 2. 모든 대중교통 구간에 대해 실시간 정보 확인하여 패널티/가산점 계산
+        for (var i = 0; i < updatedDetail.segments.length; i++) {
+          final s = updatedDetail.segments[i];
+          if (s.trafficType != 1 && s.trafficType != 2) continue;
+
+          // 카드가 이미 캐시한 실시간 데이터가 있으면 재사용하여 중복 API 호출 방지
+          final cachedRt = cached?.realtimeCache[i];
+          final rt = cachedRt ?? await _fetchRealtimeForEnrichment(s);
+          if (rt != null) {
+            // [Optimization] 정렬 가중치 계산 후, 해당 경로의 상세 카드에서 바로 쓸 수 있도록 실시간 데이터도 캐싱합니다.
+            final cardCacheKey = DetailedRouteCard.buildCacheKey(
+              pathIndex: path.pathIndex,
+              start: _startLocation!,
+              destination: _destinationLocation!,
+            );
+            final existingEntry = _DetailedRouteCardState._memoryCache[cardCacheKey];
+            if (existingEntry != null) {
+              existingEntry.realtimeCache[i] = rt;
+            }
+
+            if (rt.message != null) {
+              final msg = rt.message!;
+              if (msg.contains('종료') || msg.contains('차고지') || msg.contains('운행없음')) {
+                totalPenalty += 120;
+              } else if (!firstTransitFound && (msg.contains('곧 도착') || msg.contains('도착'))) {
+                totalPenalty -= 2;
+              }
+            }
+
+            if (rt.headline.isEmpty && (rt.message == null || rt.message!.isEmpty)) {
+              totalPenalty += (s.trafficType == 2) ? 60 : 20;
+            } else if (rt.minutes != null && !firstTransitFound) {
+              if (rt.minutes! > 8) {
+                totalPenalty += (rt.minutes! - 8) * 0.8;
+              }
+            }
+            
+            firstTransitFound = true;
+            // [Optimization] 첫 번째 대중교통 수단의 대기 시간만 확인해도 충분하므로 루프를 중단합니다.
+            // 이를 통해 전 구간에 대한 불필요한 실시간 API 호출을 줄입니다.
+            break; 
+          }
+        }
+
+        if (!firstTransitFound) {
+          // 대중교통 수단이 아예 없는 도보 경로는 가산점
+          totalPenalty -= 1;
+        }
+
+        // 3. 메모리 캐시 저장 (DetailedRouteCard에서 즉시 사용)
+        _DetailedRouteCardState._memoryCache[cacheKey] = _RouteCardMemoryCacheEntry(
+          detail: updatedDetail,
+          detailFetchedAt: DateTime.now(),
+        );
+
+        enriched.add(_EnrichedPath(path, path.totalTime.toDouble() + totalPenalty));
+      } catch (e) {
+        // 상세 분석 실패 시 안전을 위해 하위권으로 밀어냄
+        enriched.add(_EnrichedPath(path, path.totalTime.toDouble() + 25));
+      }
+    }));
+
+    // 나머지 경로들 추가
+    for (final p in remainingPaths) {
+      enriched.add(_EnrichedPath(p, p.totalTime.toDouble() + 40)); // 상세 분석 못한 것들은 살짝 하위로
+    }
+
+    enriched.sort((a, b) => a.score.compareTo(b.score));
+    return enriched.map((e) => e.path).toList();
+  }
+
+  Future<RealtimePanelData?> _fetchRealtimeForEnrichment(RouteSegmentDetail segment) async {
+    try {
+      if (segment.trafficType == 1) {
+        // 지하철
+        final stationCandidates = RouteRealtimeAdapter.buildSubwayStationCandidates(segment);
+        if (stationCandidates.isEmpty) return null;
+        
+        for (final station in stationCandidates) {
+          final fetched = await _routeApiService.searchSubwayArrival(station: station);
+          if (fetched.isNotEmpty) {
+            return RouteRealtimeAdapter.buildSubwayFromArrival(
+              fetched,
+              targetStationNames: RouteRealtimeAdapter.buildFutureStationNames(segment, station),
+            );
+          }
+        }
+      } else if (segment.trafficType == 2) {
+        // 버스
+        // enrichment에서는 간소화된 버전으로 체크 가능
+        final stationId = segment.stationId?.toString();
+        if (stationId == null || stationId.isEmpty) return null;
+        
+        final arrivals = await _routeApiService.searchBusArrival(
+          stationId: stationId,
+          localStationId: segment.localStationId,
+          localRouteId: segment.busLocalId,
+        );
+        return RouteRealtimeAdapter.buildBus(arrivals, laneName: segment.laneName);
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<void> _onSearchPlacePressed({required bool isStart}) async {
+    if (_isSearchingPlace) return;
+    setState(() => _isSearchingPlace = true);
+
     // 키워드 입력 -> 후보 조회 -> 단일/다중 선택 -> 좌표 포함 위치 저장 순서로 처리한다.
-    final keyword = await showPlaceKeywordDialog(
+    final result = await showPlaceKeywordDialog(
       context: context,
       title: isStart ? '출발지 검색' : '목적지 검색',
       hint: isStart ? '예: 강남역, 삼성역' : '예: 멀티캠퍼스, 코엑스',
+      target: isStart ? 'start' : 'destination',
+      initialKeyword: isStart ? _startController.text : _destinationController.text,
+      recentSearches: _recentPlaceSearches,
     );
 
-    if (!mounted || keyword == null || keyword.trim().isEmpty) {
+    if (!mounted || result == null) {
+      if (mounted) setState(() => _isSearchingPlace = false);
       return;
     }
+
+    if (result.type == PlaceSearchDialogResultType.myLocation) {
+      // "내 위치" 선택 시 반응성을 위해 마지막 위치를 먼저 시도
+      try {
+        // 로딩 표시 시작
+        if (mounted) {
+          showDialog(
+            context: context,
+            barrierDismissible: false,
+            builder: (context) => const Center(
+              child: Card(
+                shape: CircleBorder(),
+                child: Padding(
+                  padding: EdgeInsets.all(12),
+                  child: CircularProgressIndicator(),
+                ),
+              ),
+            ),
+          );
+        }
+
+        try {
+          // 1. 정확한 최신 위치 정보 가져오기
+          final pos = await Geolocator.getCurrentPosition(
+            desiredAccuracy: LocationAccuracy.high,
+          );
+
+          // 2. 주소로 변환 (역지오코딩)
+          final address =
+              await _reverseGeocode(pos.latitude, pos.longitude) ?? '현재 위치';
+
+          if (mounted) {
+            final updatedLocation = RouteLocation(
+              name: address,
+              lat: pos.latitude,
+              lng: pos.longitude,
+            );
+            setState(() {
+              if (isStart) {
+                _startController.text = updatedLocation.name;
+                _startLocation = updatedLocation;
+              } else {
+                _destinationController.text = updatedLocation.name;
+                _destinationLocation = updatedLocation;
+              }
+              // 위치가 바뀌었으므로 이전 경로 목록은 초기화
+              _showRouteList = false;
+              _routes = const [];
+            });
+          }
+        } catch (_) {
+          if (mounted) _showSnackBar('현재 위치 정보를 가져올 수 없습니다.');
+        } finally {
+          if (mounted) {
+            Navigator.of(context, rootNavigator: true).pop(); // 로딩 팝업 닫기
+          }
+        }
+
+      } catch (_) {
+        if (mounted) _showSnackBar('위치 기능을 사용할 수 없습니다.');
+      }
+      
+      if (mounted) setState(() => _isSearchingPlace = false);
+      return;
+    }
+
+    if (result.type == PlaceSearchDialogResultType.selectOnMap) {
+      // "지도에서 선택" 선택 시 픽커 화면 노출
+      final picked = await Navigator.push<MapLocationPickerResult>(
+        context,
+        MaterialPageRoute(
+          builder: (context) => MapLocationPickerPage(
+            initialLat: isStart 
+              ? (_startLocation?.lat ?? _cachedUserLatitude)
+              : (_destinationLocation?.lat ?? _cachedUserLatitude),
+            initialLng: isStart
+              ? (_startLocation?.lng ?? _cachedUserLongitude)
+              : (_destinationLocation?.lng ?? _cachedUserLongitude),
+          ),
+        ),
+      );
+
+      if (picked != null && mounted) {
+        final location = RouteLocation(
+          name: picked.address,
+          lat: picked.latitude,
+          lng: picked.longitude,
+        );
+        setState(() {
+          if (isStart) {
+            _startController.text = location.name;
+            _startLocation = location;
+          } else {
+            _destinationController.text = location.name;
+            _destinationLocation = location;
+          }
+          _showRouteList = false;
+        });
+      }
+      if (mounted) setState(() => _isSearchingPlace = false);
+      return;
+    }
+
+    if (mounted) setState(() => _isSearchingPlace = false);
+
+    final keyword = result.keyword?.trim() ?? '';
+    if (keyword.isEmpty) {
+      if (mounted) setState(() => _isSearchingPlace = false);
+      return;
+    }
+
+    await AppSettingsStorage.addRecentPlaceSearch(
+      RecentPlaceSearch(
+        keyword: keyword,
+        target: isStart ? 'start' : 'destination',
+        searchedAtMs: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+    _loadSearchAssistData();
 
     final candidates = await _searchPlaceCandidates(keyword);
     if (!mounted) {
@@ -356,14 +846,28 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
       return;
     }
 
-    Map<String, String?>? selected;
+    PlaceSelectionResult? selected;
     if (candidates.length == 1) {
-      selected = candidates.first;
+      selected = PlaceSelectionResult(
+        candidate: candidates.first,
+        action: PlaceSelectionAction.select,
+      );
     } else {
+      final userLat = _cachedUserLatitude ?? _startLocation?.lat;
+      final userLng = _cachedUserLongitude ?? _startLocation?.lng;
+      // 선택 시트는 즉시 열고, 최신 위치는 백그라운드에서 갱신한다.
+      unawaited(_primeUserLocation());
+
+      if (!mounted) {
+        return;
+      }
+
       selected = await showPlaceSelectionSheet(
         context: context,
         target: isStart ? 'start' : 'destination',
         candidates: candidates,
+        userLatitude: userLat,
+        userLongitude: userLng,
       );
     }
 
@@ -371,7 +875,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
       return;
     }
 
-    final location = RouteLocation.fromPlaceCandidate(selected);
+    final location = RouteLocation.fromPlaceCandidate(selected.candidate);
     if (location.name.isEmpty || !location.hasCoordinates) {
       _showSnackBar('선택한 장소의 좌표 정보를 확인할 수 없습니다.');
       return;
@@ -388,6 +892,35 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
       _showRouteList = false;
       _routeErrorMessage = null;
       _routes = const [];
+    });
+
+    if (selected.action == PlaceSelectionAction.route) {
+      if ((_startLocation?.hasCoordinates ?? false) &&
+          (_destinationLocation?.hasCoordinates ?? false)) {
+        await _onSearchPressed();
+      } else {
+        _showSnackBar('출발지와 목적지를 모두 선택하면 바로 길찾기를 시작합니다.');
+      }
+    }
+  }
+
+  void _swapLocations() {
+    if (_isSearchingPlace || _isLoadingRoutes) return;
+
+    setState(() {
+      final oldStartLocation = _startLocation;
+      final oldStartText = _startController.text;
+
+      _startLocation = _destinationLocation;
+      _startController.text = _destinationController.text;
+
+      _destinationLocation = oldStartLocation;
+      _destinationController.text = oldStartText;
+
+      // 위치가 바뀌었으므로 기존 검색 결과 초기화
+      _showRouteList = false;
+      _routes = const [];
+      _routeErrorMessage = null;
     });
   }
 
@@ -408,26 +941,10 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
-  void _openRouteDetail(RoutePathSummary route) {
-    if (_startLocation == null || _destinationLocation == null) {
-      return;
-    }
-
-    Navigator.pushNamed(
-      context,
-      Routes.routeDetail,
-      arguments: RouteDetailArguments(
-        start: _startLocation!,
-        destination: _destinationLocation!,
-        selectedRoute: route,
-      ),
-    );
-  }
-
   String _buildRouteLabel(RoutePathSummary route, int index) {
-    // 첫 번째 경로는 백엔드 정렬 우선순위를 사용자 친화 라벨로 노출한다.
-    if (index == 0) {
-      return '혼잡도 추천';
+    // 정렬 중일 때는 정렬 기준을 라벨로 노출한다.
+    if (index == 0 && _sortMode == _SortMode.none) {
+      return '실시간 추천';
     }
     switch (route.pathType) {
       case 1:
@@ -442,6 +959,7 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(
         title: const Text('경로 선택', style: AppTextStyles.title16Bold),
         backgroundColor: Colors.white,
@@ -455,11 +973,11 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
         children: [
           SafeArea(
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
               child: Column(
                 children: [
-                  _buildLocationFields(),
-                  const SizedBox(height: 12),
+                  _buildCompactLocationBar(),
+                  const SizedBox(height: 10),
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton(
@@ -467,9 +985,9 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.primary,
                         foregroundColor: Colors.white,
-                        minimumSize: const Size.fromHeight(52),
+                        minimumSize: const Size.fromHeight(44),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(12),
                         ),
                       ),
                       child: Text(
@@ -478,7 +996,40 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 16),
+                  if (_showRouteList && _routes.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    _buildSortBar(),
+                  ],
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: () {
+                        // 사용자 요청에 따라 임시 안내 종료 기능 추가
+                        setState(() {
+                          _showRouteList = false;
+                          _routes = const [];
+                          _sortMode = _SortMode.none;
+                        });
+                        BackgroundNavigationService.stop();
+                      },
+                      icon: const Icon(Icons.stop_circle_outlined, size: 16),
+                      label: const Text(
+                        '임시 안내 종료',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      style: TextButton.styleFrom(
+                        foregroundColor: Colors.redAccent,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   Expanded(
                     child: AnimatedSwitcher(
                       duration: const Duration(milliseconds: 250),
@@ -527,6 +1078,24 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
       );
     }
 
+    if (_isApplyingSort) {
+      return Center(
+        key: ValueKey('route-sort-loading-$_sortRevision'),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(strokeWidth: 2.5),
+            ),
+            const SizedBox(height: 10),
+            Text('정렬 적용 중...', style: AppTextStyles.muted13),
+          ],
+        ),
+      );
+    }
+
     if (_routeErrorMessage != null) {
       return Center(
         key: const ValueKey('route-error'),
@@ -552,105 +1121,292 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
       );
     }
 
+    final sorted = _sortedRoutes;
     return ListView.separated(
-      key: const ValueKey('route-list'),
-      itemCount: _routes.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 12),
+      key: ValueKey('route-list-${_sortMode.name}-$_sortRevision'),
+      controller: _routeListScrollController,
+      itemCount: sorted.length,
+      separatorBuilder: (context, index) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
-        final route = _routes[index];
-        return RouteInfoCard(
+        final route = sorted[index];
+        return DetailedRouteCard(
           route: route,
           label: _buildRouteLabel(route, index),
-          onTap: () => _openRouteDetail(route),
+          startLocation: _startLocation!,
+          destinationLocation: _destinationLocation!,
         );
       },
     );
   }
 
-  Widget _buildLocationFields() {
-    final startValue = _startController.text.trim().isEmpty
-        ? '출발지를 검색하세요'
+  Widget _buildCompactLocationBar() {
+    final startText = _startController.text.trim().isEmpty
+        ? '출발지 검색'
         : _startController.text.trim();
-    final destinationValue = _destinationController.text.trim().isEmpty
-        ? '목적지를 검색하세요'
+    final destText = _destinationController.text.trim().isEmpty
+        ? '목적지 검색'
         : _destinationController.text.trim();
+    final hasStart = _startController.text.trim().isNotEmpty;
+    final hasDest = _destinationController.text.trim().isNotEmpty;
 
     return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: AppDecorations.card(),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              const SizedBox(
-                width: 52,
-                child: Text('출발지', style: AppTextStyles.body13Bold),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _RouteSearchBar(
-                  value: startValue,
-                  onTap: () => _onSearchPlacePressed(isStart: true),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              const SizedBox(
-                width: 52,
-                child: Text('목적지', style: AppTextStyles.body13Bold),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _RouteSearchBar(
-                  value: destinationValue,
-                  onTap: () => _onSearchPlacePressed(isStart: false),
-                ),
-              ),
-            ],
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withAlpha(20),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
+      child: Material(
+        color: Colors.transparent,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Row(
+            children: [
+              // 출발지 영역
+              Expanded(
+                child: InkWell(
+                  onTap: () => _onSearchPlacePressed(isStart: true),
+                  borderRadius: BorderRadius.circular(12),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFF34A853),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            startText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: hasStart
+                                  ? Colors.black87
+                                  : const Color(0xFF9E9E9E),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              // 전환 버튼
+              Tooltip(
+                message: '출발지/목적지 전환',
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: _swapLocations,
+                    borderRadius: BorderRadius.circular(20),
+                    child: Container(
+                      padding: const EdgeInsets.all(8),
+                      child: Icon(
+                        Icons.swap_horiz_rounded,
+                        size: 22,
+                        color: (hasStart && hasDest)
+                            ? AppColors.primary
+                            : Colors.black26,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              // 목적지 영역
+              Expanded(
+                child: InkWell(
+                  onTap: () => _onSearchPlacePressed(isStart: false),
+                  borderRadius: BorderRadius.circular(12),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFEA4335),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            destText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: hasDest
+                                  ? Colors.black87
+                                  : const Color(0xFF9E9E9E),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              // 전체 삭제 버튼
+              if (hasStart || hasDest)
+                IconButton(
+                  onPressed: () {
+                    setState(() {
+                      _startController.clear();
+                      _destinationController.clear();
+                      _startLocation = null;
+                      _destinationLocation = null;
+                      _showRouteList = false;
+                      _routes = const [];
+                      _sortMode = _SortMode.none;
+                      _routeErrorMessage = null;
+                    });
+                  },
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                  color: Colors.black38,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                  splashRadius: 20,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSortBar() {
+    return Column(
+      children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              _SortChip(
+                label: '최소 환승',
+                icon: Icons.transfer_within_a_station_rounded,
+                selected: _sortMode == _SortMode.transfers,
+                loading: _isApplyingSort,
+                onTap: () => _setSort(_SortMode.transfers),
+              ),
+              const SizedBox(width: 8),
+              _SortChip(
+                label: '최소 시간',
+                icon: Icons.access_time_rounded,
+                selected: _sortMode == _SortMode.time,
+                loading: _isApplyingSort,
+                onTap: () => _setSort(_SortMode.time),
+              ),
+              const SizedBox(width: 8),
+              _SortChip(
+                label: '최소 도보',
+                icon: Icons.directions_walk_rounded,
+                selected: _sortMode == _SortMode.walk,
+                loading: _isApplyingSort,
+                onTap: () => _setSort(_SortMode.walk),
+              ),
+            ],
+          ),
+        ),
+        if (_isApplyingSort)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: LinearProgressIndicator(minHeight: 2.5),
+          ),
+      ],
     );
   }
 }
 
-class _RouteSearchBar extends StatelessWidget {
-  const _RouteSearchBar({required this.value, required this.onTap});
+class _SortChip extends StatelessWidget {
+  const _SortChip({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.loading,
+    required this.onTap,
+  });
 
-  final String value;
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final bool loading;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: const Color(0xFFE9E9E9),
-      borderRadius: BorderRadius.circular(13),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(13),
-        child: Container(
-          height: 39,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: Row(
-            children: [
-              const Icon(Icons.search_rounded, size: 21, color: Colors.black87),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Text(
-                  value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF646464),
+    return AnimatedOpacity(
+      duration: const Duration(milliseconds: 140),
+      opacity: loading ? 0.7 : 1,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: loading ? null : onTap,
+          borderRadius: BorderRadius.circular(22),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            decoration: BoxDecoration(
+              color: selected ? AppColors.primaryBlue : Colors.white,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: selected
+                    ? AppColors.primaryBlue
+                    : const Color(0xFFD0D0D0),
+              ),
+              boxShadow: selected
+                  ? [
+                      BoxShadow(
+                        color: AppColors.primaryBlue.withAlpha(40),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3),
+                      ),
+                    ]
+                  : [],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (selected) ...[
+                  const Icon(
+                    Icons.check_rounded,
+                    size: 14,
+                    color: Colors.white,
+                  ),
+                  const SizedBox(width: 3),
+                ],
+                Icon(
+                  icon,
+                  size: 14,
+                  color: selected ? Colors.white : Colors.black54,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: selected ? Colors.white : Colors.black87,
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -658,19 +1414,297 @@ class _RouteSearchBar extends StatelessWidget {
   }
 }
 
-class RouteInfoCard extends StatelessWidget {
-  const RouteInfoCard({
+class DetailedRouteCard extends StatefulWidget {
+  const DetailedRouteCard({
     super.key,
     required this.route,
     required this.label,
-    required this.onTap,
+    required this.startLocation,
+    required this.destinationLocation,
   });
 
   final RoutePathSummary route;
   final String label;
-  final VoidCallback onTap;
+  final RouteLocation startLocation;
+  final RouteLocation destinationLocation;
+  
+  static String buildCacheKey({
+    required int pathIndex,
+    required RouteLocation start,
+    required RouteLocation destination,
+  }) {
+    String locationKey(RouteLocation loc) {
+      if (loc.hasCoordinates) {
+        return '${loc.lat!.toStringAsFixed(5)},${loc.lng!.toStringAsFixed(5)}';
+      }
+      return loc.name.trim();
+    }
+
+    final sKey = locationKey(start);
+    final dKey = locationKey(destination);
+    return '$pathIndex|$sKey|$dKey';
+  }
+
+  @override
+  State<DetailedRouteCard> createState() => _DetailedRouteCardState();
+}
+
+class _RouteCardMemoryCacheEntry {
+  _RouteCardMemoryCacheEntry({
+    required this.detail,
+    required this.detailFetchedAt,
+    Map<int, RealtimePanelData>? realtimeCache,
+  }) : realtimeCache = realtimeCache ?? {};
+
+  final RouteDetailResponse detail;
+  final DateTime detailFetchedAt;
+  final Map<int, RealtimePanelData> realtimeCache;
+}
+
+class _DetailedRouteCardState extends State<DetailedRouteCard> {
+  final RouteApiService _routeApiService = RouteApiService();
+  static const bool _preloadDetailInList = true;
+  static final Map<String, _RouteCardMemoryCacheEntry> _memoryCache =
+      <String, _RouteCardMemoryCacheEntry>{};
+  static const Duration _detailCacheTtl = Duration(minutes: 10);
+
+  bool _isLoadingDetail = true;
+  bool _isStartingGuidance = false;
+  String? _errorMessage;
+  RouteDetailResponse? _routeDetail;
+  final Map<int, RealtimePanelData> _segmentRealtime = {};
+  Timer? _realtimeRefreshTimer;
+
+  // 실시간 정보 검증 상태 추가
+  bool _isRealtimeCheckingDone = false;
+  bool _hasMissingRealtime = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_preloadDetailInList) {
+      _isLoadingDetail = false;
+      return;
+    }
+
+    final restored = _restoreFromMemoryCache();
+    if (!restored) {
+      _loadRouteDetail();
+    } else {
+      // 캐시에서 복구했을 때, 실시간 정보도 이미 있다면 추가 호출을 생략합니다.
+      if (!_isRealtimeCheckingDone) {
+        _fetchSegmentRealtime();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _realtimeRefreshTimer?.cancel();
+    super.dispose();
+  }
+
+  String get _cacheKey => DetailedRouteCard.buildCacheKey(
+        pathIndex: widget.route.pathIndex,
+        start: widget.startLocation,
+        destination: widget.destinationLocation,
+      );
+
+  bool _restoreFromMemoryCache() {
+    final cached = _memoryCache[_cacheKey];
+    if (cached == null) {
+      return false;
+    }
+
+    final now = DateTime.now();
+    if (now.difference(cached.detailFetchedAt) > _detailCacheTtl) {
+      _memoryCache.remove(_cacheKey);
+      return false;
+    }
+
+    _routeDetail = cached.detail;
+    // 캐시된 실시간 정보가 있다면 복구
+    if (cached.realtimeCache.isNotEmpty) {
+      _segmentRealtime.addAll(cached.realtimeCache);
+      _isRealtimeCheckingDone = true;
+    }
+    _isLoadingDetail = false;
+    _errorMessage = null;
+
+    return true;
+  }
+
+  void _saveDetailCache(RouteDetailResponse detail) {
+    _memoryCache[_cacheKey] = _RouteCardMemoryCacheEntry(
+      detail: detail,
+      detailFetchedAt: DateTime.now(),
+    );
+  }
+
+  Future<void> _loadRouteDetail() async {
+    if (_isWalkingOnlyRoute(widget.route)) {
+      if (!mounted) return;
+      setState(() {
+        _routeDetail = _buildWalkingOnlyDetail(widget.route);
+        _isLoadingDetail = false;
+      });
+      _saveDetailCache(_routeDetail!);
+      return;
+    }
+
+    try {
+      final detail = await _routeApiService.searchRouteDetail(
+        start: widget.startLocation,
+        destination: widget.destinationLocation,
+        pathIndex: widget.route.pathIndex,
+      );
+
+      if (!mounted) return;
+
+      if (!mounted) return;
+
+      // [Optimization] 목록 화면에서는 고정밀 좌표(DetailedSegments) 로딩이 필요 없으므로 생략합니다.
+      // 실제 내비게이션 시작 시점에만 좌표를 로드함으로써 수십 건의 불필요한 Mapping API 호출을 제거합니다.
+      final updatedDetail = detail;
+
+      setState(() {
+        _routeDetail = updatedDetail;
+        _isLoadingDetail = false;
+        _errorMessage = null;
+      });
+
+      _saveDetailCache(updatedDetail);
+      // 상세 정보를 불러온 직후 실시간 정보를 한 번 가져오고 루프 시작
+      _fetchSegmentRealtime();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoadingDetail = false;
+        _errorMessage = '상세 정보 로드 실패';
+      });
+    }
+  }
+
+  Future<void> _fetchSegmentRealtime() async {
+    if (_routeDetail == null) return;
+
+    final segments = _routeDetail!.segments;
+    final Map<int, RealtimePanelData> fetchedResults = {};
+    final fetchFutures = <Future<void>>[];
+
+    for (var i = 0; i < segments.length; i++) {
+      final s = segments[i];
+      if (s.trafficType != 1 && s.trafficType != 2) continue;
+
+      final index = i;
+      fetchFutures.add(() async {
+        try {
+          RealtimePanelData? rt;
+          if (s.trafficType == 1) {
+            // 지하철
+            final stationCandidates = RouteRealtimeAdapter.buildSubwayStationCandidates(s);
+            if (stationCandidates.isNotEmpty) {
+              for (final station in stationCandidates) {
+                final fetched = await _routeApiService.searchSubwayArrival(station: station);
+                if (fetched.isNotEmpty) {
+                  rt = RouteRealtimeAdapter.buildSubwayFromArrival(
+                    fetched,
+                    targetStationNames: RouteRealtimeAdapter.buildFutureStationNames(s, station),
+                  );
+                  break;
+                }
+              }
+            }
+          } else if (s.trafficType == 2) {
+            // 버스
+            final stationId = s.stationId?.toString();
+            if (stationId != null && stationId.isNotEmpty) {
+              final arrivals = await _routeApiService.searchBusArrival(
+                stationId: stationId,
+                localStationId: s.localStationId,
+                localRouteId: s.busLocalId,
+              );
+              rt = RouteRealtimeAdapter.buildBus(arrivals, laneName: s.laneName);
+            }
+          }
+
+          if (rt != null) {
+            fetchedResults[index] = rt;
+          }
+        } catch (_) {
+          // 에러 발생 시 rt는 null로 남음
+        }
+      }());
+    }
+
+    if (fetchFutures.isNotEmpty) {
+      await Future.wait(fetchFutures);
+    }
+
+    if (!mounted) return;
+
+    // 모든 대중교통 구간에 대해 실시간 정보가 있는지 엄격하게 확인
+    bool anyMissing = false;
+    for (var i = 0; i < segments.length; i++) {
+      final s = segments[i];
+      if (s.trafficType == 1 || s.trafficType == 2) {
+        final rt = fetchedResults[i];
+        if (rt == null || rt.details.isEmpty) {
+          anyMissing = true;
+          break;
+        }
+      }
+    }
+
+    setState(() {
+      _segmentRealtime.addAll(fetchedResults);
+      _hasMissingRealtime = anyMissing;
+      _isRealtimeCheckingDone = true;
+    });
+
+    // 30초마다 갱신 타이머 시작
+    if (_realtimeRefreshTimer == null && mounted) {
+      _realtimeRefreshTimer = Timer.periodic(const Duration(seconds: 30), (timer) {
+        _fetchSegmentRealtime();
+      });
+    }
+  }
+
+  bool _isWalkingOnlyRoute(RoutePathSummary route) {
+    if (route.pathIndex < 0) {
+      return true;
+    }
+    return route.segments.isNotEmpty &&
+        route.segments.every((segment) => segment.trafficType == 3);
+  }
+
+  RouteDetailResponse _buildWalkingOnlyDetail(RoutePathSummary route) {
+    final segments = route.segments
+        .map(
+          (segment) => RouteSegmentDetail(
+            trafficType: segment.trafficType,
+            sectionTime: segment.sectionTime,
+            distance: segment.distance,
+            stations: const [],
+            startName: segment.startName,
+            endName: segment.endName,
+            laneName: segment.laneName,
+          ),
+        )
+        .toList();
+
+    return RouteDetailResponse(
+      pathIndex: route.pathIndex,
+      pathType: route.pathType,
+      totalTime: route.totalTime,
+      totalFare: route.totalFare,
+      totalWalk: route.totalWalk,
+      segments: segments,
+    );
+  }
 
   String _fareText(int value) {
+    if (value == 0) return '요금 정보 없음';
     final numberText = value.toString().replaceAllMapped(
       RegExp(r'\B(?=(\d{3})+(?!\d))'),
       (match) => ',',
@@ -678,76 +1712,597 @@ class RouteInfoCard extends StatelessWidget {
     return '$numberText원';
   }
 
+  String _formatTimeRange(int totalMinutes) {
+    final now = DateTime.now();
+    final arrival = now.add(Duration(minutes: totalMinutes));
+
+    String formatTime(DateTime time) {
+      final period = time.hour < 12 ? '오전' : '오후';
+      final hour = time.hour % 12 == 0 ? 12 : time.hour % 12;
+      final minute = time.minute.toString().padLeft(2, '0');
+      return '$period $hour:$minute';
+    }
+
+    return '${formatTime(now)} - ${formatTime(arrival)}';
+  }
+
+
   @override
   Widget build(BuildContext context) {
+    final route = widget.route;
+    final totalTime = _routeDetail?.totalTime ?? route.totalTime;
+    final totalFare = _routeDetail?.totalFare ?? route.totalFare;
+    final segments =
+        _routeDetail?.segments ??
+        route.segments
+            .map(
+              (s) => RouteSegmentDetail(
+                trafficType: s.trafficType,
+                sectionTime: s.sectionTime,
+                distance: s.distance,
+                stations: const [],
+                startName: s.startName,
+                endName: s.endName,
+                laneName: s.laneName,
+              ),
+            )
+            .toList();
+
+    if (_isLoadingDetail || !_isRealtimeCheckingDone) {
+      return const SizedBox.shrink();
+    }
+
+    if (_hasMissingRealtime) {
+      return const SizedBox.shrink();
+    }
+
     return GestureDetector(
-      onTap: onTap,
+      onTap: () {
+        Navigator.pushNamed(
+          context,
+          Routes.routeDetail,
+          arguments: RouteDetailArguments(
+            start: widget.startLocation,
+            destination: widget.destinationLocation,
+            selectedRoute: route,
+          ),
+        );
+      },
       child: Container(
-        padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          color: const Color(0xFFF1F6FF),
+          color: Colors.white,
           borderRadius: BorderRadius.circular(16),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withAlpha((0.04 * 255).round()),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
         ),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              label,
-              style: AppTextStyles.body13Bold.copyWith(
-                color: AppColors.primary,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  '${route.totalTime}분',
-                  style: AppTextStyles.title20Bold.copyWith(fontSize: 28),
-                ),
-                Text(
-                  _fareText(route.totalFare),
-                  style: AppTextStyles.body15Bold,
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Row(
+            // Header Part
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Icon(Icons.directions_bus, size: 18),
-                      const SizedBox(width: 4),
                       Text(
-                        '${route.busCount}',
-                        style: AppTextStyles.body13Bold,
-                      ),
-                      const SizedBox(width: 14),
-                      const Icon(Icons.subway, size: 18),
-                      const SizedBox(width: 4),
-                      Text(
-                        '${route.subwayCount}',
-                        style: AppTextStyles.body13Bold,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          '총 환승 횟수: ${route.transferCount}회',
-                          style: AppTextStyles.muted13,
-                          overflow: TextOverflow.ellipsis,
+                        widget.label,
+                        style: AppTextStyles.body13Bold.copyWith(
+                          color: AppColors.primaryBlue,
                         ),
+                      ),
+                      Row(
+                        children: [
+                          Text(
+                            _formatTimeRange(totalTime),
+                            style: AppTextStyles.body15Bold.copyWith(
+                              color: Colors.black,
+                              fontSize: 18,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            _fareText(totalFare),
+                            style: AppTextStyles.body15Bold.copyWith(
+                              color: Colors.black54,
+                              fontSize: 18,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Text(
+                        totalTime >= 60 
+                          ? '${totalTime ~/ 60}시간 ${totalTime % 60}분' 
+                          : '$totalTime분',
+                        style: AppTextStyles.title20Bold.copyWith(fontSize: 32),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Horizontal Timeline Bar
+                  if (segments.isNotEmpty && totalTime > 0)
+                    _buildHorizontalTimeline(segments, totalTime),
+                ],
+              ),
+            ),
+
+            const Divider(height: 1, thickness: 1, color: Color(0xFFF0F0F0)),
+
+            // Vertical Segments
+            if (_isLoadingDetail)
+              const Padding(
+                padding: EdgeInsets.all(30),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_errorMessage != null)
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: Center(
+                  child: Text(_errorMessage!, style: AppTextStyles.muted13),
                 ),
-                const Icon(Icons.chevron_right, color: AppColors.muted),
-              ],
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (var i = 0; i < segments.length; i++)
+                      _buildCompactSegment(
+                        i,
+                        segments[i],
+                        i == segments.length - 1,
+                      ),
+                  ],
+                ),
+              ),
+
+            // Start AR Navigation Button
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+              child: OutlinedButton.icon(
+                onPressed: _isStartingGuidance
+                    ? null
+                    : () async {
+                        final routeManager = RouteManager.instance;
+
+                        if (_routeDetail == null) {
+                          setState(() => _isStartingGuidance = true);
+                          try {
+                            await _loadRouteDetail();
+                          } finally {
+                            if (mounted) setState(() => _isStartingGuidance = false);
+                          }
+                        }
+
+                        final routeDetail = _routeDetail;
+                        if (routeDetail != null && routeDetail.segments.isNotEmpty) {
+                          final steps = RouteMappingAdapter.buildRouteSteps(
+                            routeDetail.segments,
+                            destinationName: widget.destinationLocation.name,
+                          );
+                          routeManager.startJourney(steps, routeDetail.segments, replace: false);
+                        } else {
+                          // 상세 정보가 없는 경우 fallback
+                          final dest = widget.destinationLocation;
+                          if (dest.lat != null && dest.lng != null) {
+                            routeManager.startRoute([
+                              RouteStep(
+                                type: TransportType.walk,
+                                stepType: StepType.arOutdoor,
+                                title: dest.name,
+                                position: LatLng(dest.lat!, dest.lng!),
+                              ),
+                              RouteStep(
+                                type: TransportType.walk,
+                                stepType: StepType.destination,
+                                title: dest.name,
+                                position: LatLng(dest.lat!, dest.lng!),
+                              ),
+                            ], replace: false);
+                          }
+                        }
+                      },
+                icon: const Icon(Icons.directions_bus, size: 20),
+                label: const Text('바로 안내시작'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.primaryBlue,
+                  side: const BorderSide(color: Color(0xFFE0E0E0)),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  textStyle: AppTextStyles.body15Bold,
+                ),
+              ),
             ),
           ],
         ),
       ),
     );
   }
+
+  Widget _buildHorizontalTimeline(
+    List<RouteSegmentDetail> segments,
+    int totalTime,
+  ) {
+    return SizedBox(
+      height: 36, // Increased height for circles and text
+      width: double.infinity,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          return Stack(
+            alignment: Alignment.center,
+            children: [
+              // Background connection line
+              Positioned(
+                left: 12,
+                right: 12,
+                child: Container(height: 4, color: const Color(0xFFEAEAEA)),
+              ),
+
+              // Segments (Lines and circles)
+              Row(
+                children: segments.map((segment) {
+                  // Give every segment at least 15 flex so that text and icon don't overflow completely
+                  final flex = ((segment.sectionTime / totalTime * 100) + 15)
+                      .clamp(15, 100)
+                      .toInt();
+
+                  final labelText = '${segment.sectionTime}분';
+                  final color = RouteColors.getColor(
+                    segment.trafficType,
+                    segment.laneName ?? segment.startName,
+                  );
+
+                  return Expanded(
+                    flex: flex,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      alignment: Alignment.center,
+                      children: [
+                        // The colored line for this segment
+                        Container(
+                          height: 4,
+                          width: double.infinity,
+                          color: color,
+                        ),
+                        // The circle node
+                        Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: color, width: 3),
+                          ),
+                          child: Center(
+                            child: Icon(
+                              RouteColors.getIcon(segment.trafficType),
+                              size: 14,
+                              color: color,
+                            ),
+                          ),
+                        ),
+                        // The time text below the circle
+                        Positioned(
+                          bottom: -18,
+                          child: Text(
+                            labelText,
+                            style: TextStyle(
+                              color: color,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.visible,
+                            softWrap: false,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }).toList(),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildCompactSegment(
+    int index,
+    RouteSegmentDetail segment,
+    bool isLast,
+  ) {
+    // Hide walk segments completely in the details list
+    if (segment.trafficType == 3) {
+      return const SizedBox.shrink();
+    }
+
+    final color = RouteColors.getColor(
+      segment.trafficType,
+      segment.laneName ?? segment.startName,
+    );
+    
+    // Vertical Bar text (Line name or Bus type)
+    final barText = segment.trafficType == 1 
+      ? TransitLabels.extractSubwayLineName(segment.laneName)
+      : TransitLabels.extractServiceType(segment.trafficType, segment.laneName);
+
+    final rt = _segmentRealtime[index];
+
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Left: Vertical Bar Area
+          SizedBox(
+            width: 50,
+            child: Column(
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    RouteColors.getIcon(segment.trafficType),
+                    size: 18,
+                    color: Colors.white,
+                  ),
+                ),
+                Expanded(
+                  child: Center(
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Container(
+                          width: 4,
+                          color: color,
+                        ),
+                        if (barText.isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+                            color: Colors.white,
+                            child: Text(
+                              barText,
+                              style: TextStyle(
+                                color: color,
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                                height: 1.1,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          // Right: Content Area
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Station A => Station B Direction (Split into 2 lines)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${segment.startName ?? "?"} ⇨',
+                              style: AppTextStyles.title16Bold.copyWith(fontSize: 16),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              segment.endName ?? "?",
+                              style: AppTextStyles.title16Bold.copyWith(fontSize: 16),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '${segment.sectionTime}분',
+                        style: AppTextStyles.muted13.copyWith(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  
+
+                  // Real-time Arrival Information
+                  if (rt != null && rt.details.isNotEmpty) ...[
+                    for (var detailStr in rt.details.take(2))
+                      _buildRealtimeText(segment.trafficType, detailStr, color),
+                  ] else if (_isLoadingDetail) ...[
+                    const SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRealtimeText(int trafficType, String detailStr, Color color) {
+    // detailStr formats:
+    // Subway: "n분 / n정거장 전 / ..."
+    // Bus: "route@@status@@congestion"
+
+    String displayStr = '';
+    Widget? customWidget;
+
+    if (trafficType == 1) {
+      // Subway
+      final parts = detailStr.split(' / ');
+      if (parts.length >= 2) {
+        displayStr = '${parts[0]} · ${parts[1]}';
+      } else {
+        displayStr = detailStr;
+      }
+
+      final isHighlight = displayStr.contains('곧 도착') || 
+                          displayStr.contains('도착') || 
+                          displayStr.contains('진입') || 
+                          displayStr.contains('당역');
+
+      customWidget = Text(
+        displayStr,
+        style: AppTextStyles.muted13.copyWith(
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+          color: isHighlight ? const Color(0xFFD64545) : const Color(0xFF1A1A2E),
+        ),
+      );
+    } else if (trafficType == 2) {
+      // Bus
+      final parts = detailStr.split('@@');
+      if (parts.length >= 2) {
+        String routeAndPlate = parts[0].trim();
+        String status = parts[1].trim();
+        String congestion = parts.length > 2 ? parts[2].trim() : '';
+
+        // status 포맷 정리
+        status = status.replaceAll('정거장 ', '정거장 · ');
+        status = status.replaceAll('분전', '분');
+        if (status.endsWith('전')) {
+          status = status.substring(0, status.length - 1).trim();
+        }
+
+        final isHighlight = status.contains('곧 도착') || 
+                            status.contains('도착') || 
+                            status.contains('진입') || 
+                            status.contains('도로') || // '도로상' 상황 등
+                            status.contains('1정거장') ||
+                            (status.contains('분') && int.tryParse(status.split('분')[0]) != null && int.parse(status.split('분')[0]) <= 2);
+
+        customWidget = Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                routeAndPlate.replaceAll(' ', ''),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              status,
+              style: AppTextStyles.muted13.copyWith(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: isHighlight ? const Color(0xFFD64545) : const Color(0xFF1A1A2E),
+              ),
+            ),
+            if (congestion.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              (() {
+                final isLow = congestion.contains('여유');
+                final isMid = congestion.contains('보통');
+                final isHigh = congestion.contains('혼잡');
+
+                final bgColor = isLow 
+                    ? const Color(0xFFE6F4EA) 
+                    : (isMid ? const Color(0xFFE8F0FE) : (isHigh ? const Color(0xFFFCE8E6) : const Color(0xFFF0F2F5)));
+                final textColor = isLow 
+                    ? const Color(0xFF1E8E3E) 
+                    : (isMid ? const Color(0xFF1A73E8) : (isHigh ? const Color(0xFFD93025) : const Color(0xFF6B7280)));
+
+                return Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: bgColor,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    congestion,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: textColor,
+                    ),
+                  ),
+                );
+              })(),
+            ],
+          ],
+        );
+      } else {
+        displayStr = detailStr;
+      }
+    }
+
+    if (customWidget != null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: customWidget,
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Text(
+        displayStr,
+        style: AppTextStyles.muted13.copyWith(
+          fontSize: 14,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+    );
+  }
+}
+
+class _EnrichedPath {
+  final RoutePathSummary path;
+  final double score;
+
+  _EnrichedPath(this.path, this.score);
 }

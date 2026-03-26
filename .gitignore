@@ -1,5 +1,15 @@
 .env
 
+# IDE related
+.idea/
+*.iml
+*.iws
+*.ipr
+
+# OS related
+.DS_Store
+Thumbs.db
+
 # Unity Export 빌드 캐시 (재생성 가능)
 ar_navigation/unity_export/unityLibrary/build/
 

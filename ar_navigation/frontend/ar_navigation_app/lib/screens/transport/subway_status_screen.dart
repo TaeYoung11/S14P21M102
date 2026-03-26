@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'dart:async';
 import '../../css_style.dart';
+import '../ar/models/transport_type.dart';
 import 'alighting_notification_screen.dart';
+import 'widgets/transport_status_card.dart';
 
 /// 실시간 지하철 위치 및 이동 상태 화면
 /// 현재 탑승 중인 열차의 위치 정보와 에티켓 팁을 제공합니다.
@@ -82,97 +84,16 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
 
   /// 실시간 열차 이동 현황 카드 위젯
   Widget _buildLiveStatusCard() {
-    return Container(
-      padding: const EdgeInsets.all(24),
-      margin: const EdgeInsets.all(20),
-      decoration: AppDecorations.card(radius: 24),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _stationBox("강남역", isNext: false),
-              const Icon(Icons.arrow_forward_rounded, color: AppColors.primary, size: 24),
-              _stationBox("역삼역", isNext: true),
-            ],
-          ),
-          const SizedBox(height: 30),
-          // 커스텀 프로그레스 바 (열차 아이콘 포함)
-          Stack(
-            alignment: Alignment.centerLeft,
-            children: [
-              Container(
-                height: 6,
-                width: double.infinity,
-                decoration: BoxDecoration(color: Colors.grey[200], borderRadius: BorderRadius.circular(3)),
-              ),
-              FractionallySizedBox(
-                widthFactor: _progressValue,
-                child: Container(
-                  height: 6,
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(colors: [AppColors.primary, AppColors.seed]),
-                    borderRadius: BorderRadius.circular(3),
-                  ),
-                ),
-              ),
-              Positioned(
-                left: (MediaQuery.of(context).size.width - 88) * _progressValue,
-                child: Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: const BoxDecoration(
-                    color: Colors.white, 
-                    shape: BoxShape.circle, 
-                    boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 4, offset: Offset(0, 2))]
-                  ),
-                  child: const Icon(Icons.train_rounded, color: AppColors.primary, size: 18),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          const Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              SizedBox(
-                width: 12,
-                height: 12,
-                child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primary),
-              ),
-              SizedBox(width: 8),
-              Text(
-                "역삼역으로 향하는 중 (약 2분 후 도착)", 
-                style: TextStyle(color: AppColors.primary, fontSize: 13, fontWeight: FontWeight.bold),
-              ),
-            ],
-          ),
-        ],
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+      child: TransportStatusCard(
+        transportType: TransportType.subway,
+        vehicleName: "2호선",
+        currentStation: "강남역",
+        nextStation: "역삼역",
+        progress: _progressValue,
+        statusMessage: "역삼역으로 향하는 중 (약 2분 후 도착)",
       ),
-    );
-  }
-
-  /// 역 명칭 및 상태(현재/다음) 표시 박스
-  Widget _stationBox(String name, {required bool isNext}) {
-    return Column(
-      children: [
-        Text(
-          isNext ? "다음 역" : "현재 역", 
-          style: TextStyle(
-            color: isNext ? AppColors.muted : AppColors.primary, 
-            fontSize: 12, 
-            fontWeight: isNext ? FontWeight.normal : FontWeight.bold
-          )
-        ),
-        const SizedBox(height: 6),
-        Text(
-          name, 
-          style: TextStyle(
-            fontSize: isNext ? 20 : 22, 
-            fontWeight: FontWeight.w800,
-            color: isNext ? Colors.black87 : AppColors.primary
-          )
-        ),
-      ],
     );
   }
 
@@ -193,7 +114,7 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
               elevation: 2,
               shadowColor: Colors.black12,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              side: BorderSide(color: AppColors.primary.withOpacity(0.3)),
+              side: BorderSide(color: AppColors.primary.withValues(alpha: 0.3)),
             ),
           ),
           const SizedBox(height: 12),
@@ -213,7 +134,7 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
               elevation: 2,
               shadowColor: Colors.black12,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              side: BorderSide(color: Colors.redAccent.withOpacity(0.3)),
+              side: BorderSide(color: Colors.redAccent.withValues(alpha: 0.3)),
             ),
           ),
         ],
@@ -266,7 +187,7 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
                 width: 24,
                 height: 24,
                 decoration: BoxDecoration(
-                  color: isCurrent ? AppColors.primary : (isPassed ? AppColors.primary.withOpacity(0.2) : Colors.grey[200]),
+                  color: isCurrent ? AppColors.primary : (isPassed ? AppColors.primary.withValues(alpha: 0.2) : Colors.grey[200]),
                   shape: BoxShape.circle,
                   border: isCurrent ? Border.all(color: AppColors.seed, width: 3) : null,
                 ),
@@ -276,7 +197,7 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
                 Expanded(
                   child: Container(
                     width: 2, 
-                    color: isPassed ? AppColors.primary.withOpacity(0.2) : Colors.grey[200],
+                    color: isPassed ? AppColors.primary.withValues(alpha: 0.2) : Colors.grey[200],
                   )
                 ),
             ],
@@ -312,7 +233,7 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(22),
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 15, offset: const Offset(0, 5))],
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 15, offset: const Offset(0, 5))],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -321,7 +242,7 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
             children: [
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(color: AppColors.primary.withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
+                decoration: BoxDecoration(color: AppColors.primary.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(8)),
                 child: Text(
                   _tips[_tipIndex]['category']!, 
                   style: const TextStyle(color: AppColors.primary, fontSize: 11, fontWeight: FontWeight.bold),

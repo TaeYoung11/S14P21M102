@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:kakao_map_plugin/kakao_map_plugin.dart';
@@ -5,7 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app_settings.dart';
 import 'background_navigation_service.dart';
 import 'css_style.dart';
-import 'router.dart'; 
+import 'route_flow/route_manager.dart';
+import 'router.dart';
 import 'main_holder.dart';
 import 'permission_screen.dart';
 
@@ -17,7 +19,7 @@ Future<void> main() async {
   const String hardcodedKakaoJsKey = '545a941948da1f771f0750a8d262b52b';
 
   String kakaoApiKey = '';
-  String kakaoBaseUrl = 'https://localhost:8080/';
+  String kakaoBaseUrl = 'https://localhost:8080/q';
 
   try {
     await dotenv.load(fileName: '.env');
@@ -42,7 +44,7 @@ Future<void> main() async {
   try {
     await BackgroundNavigationService.configure();
 
-    final backgroundEnabled =
+    final backgroundEnabled =                                                                                                                 
         await AppSettingsStorage.getBackgroundPlaybackEnabled();
     if (backgroundEnabled) {
       await BackgroundNavigationService.start();
@@ -53,8 +55,7 @@ Future<void> main() async {
   }
 
   final prefs = await SharedPreferences.getInstance();
-  final isPermissionApproved =
-      prefs.getBool(kPermissionApprovedKey) ?? false;
+  final isPermissionApproved = prefs.getBool(kPermissionApprovedKey) ?? false;
 
   runApp(MyApp(isPermissionApproved: isPermissionApproved));
 }
@@ -70,8 +71,54 @@ class MyApp extends StatelessWidget {
       title: 'AR Navigation',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
-      onGenerateRoute: AppRouter.generateRoute, 
-      home: isPermissionApproved ? const MainHolder() : const PermissionScreen(),
+      navigatorKey: RouteManager.instance.navigatorKey,
+      builder: (context, child) {
+        return Stack(
+          children: [
+            MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(0.9)),
+              child: child!,
+            ),
+            // [테스트용] 단계별 이동 수동 버튼
+            ListenableBuilder(
+              listenable: RouteManager.instance,
+              builder: (context, _) {
+                if (!kDebugMode || !RouteManager.instance.isActive) return const SizedBox.shrink();
+                return Positioned(
+                  right: 16,
+                  bottom: 350, // 다른 UI들과 겹치지 않도록 더 위로 고정
+                  child: Material(
+                    color: Colors.transparent,
+                    child: Opacity(
+                      opacity: 0.85,
+                      child: FloatingActionButton.extended(
+                        heroTag: 'debug_next_step',
+                        onPressed: RouteManager.instance.isNavigating ? null : () async {
+                          if (kDebugMode) debugPrint('🚨 [DEBUG] Next Step button clicked manually at ${DateTime.now()}');
+                          await RouteManager.instance.nextStep();
+                        },
+                        backgroundColor: RouteManager.instance.isNavigating ? Colors.grey : Colors.redAccent,
+                        icon: const Icon(Icons.skip_next, color: Colors.white),
+                        label: Text(
+                          RouteManager.instance.isNavigating ? "전환 중..." : "테스트: 다음단계",
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        );
+      },
+      onGenerateRoute: AppRouter.generateRoute,
+      home: isPermissionApproved
+          ? const MainHolder()
+          : const PermissionScreen(),
     );
   }
+  
 }

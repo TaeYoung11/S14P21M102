@@ -6,47 +6,128 @@ import '../../css_style.dart';
 class FavoriteDestinationsPage extends StatelessWidget {
   const FavoriteDestinationsPage({
     super.key,
-    required this.favorites,
-    required this.onSelect,
-    required this.onRemove,
+    required this.routeFavorites,
+    required this.recentRoutes,
+    required this.onSelectRoute,
+    required this.onRemoveRoute,
+    required this.onAddRouteFavorite,
+    required this.onRemoveRecentRoute,
+    required this.onClearRecentRoutes,
   });
 
-  final List<FavoriteDestination> favorites;
-  final ValueChanged<FavoriteDestination> onSelect;
-  final ValueChanged<FavoriteDestination> onRemove;
+  final List<RouteBookmark> routeFavorites;
+  final List<RouteBookmark> recentRoutes;
+  final ValueChanged<RouteBookmark> onSelectRoute;
+  final ValueChanged<RouteBookmark> onRemoveRoute;
+  final Future<bool> Function(RouteBookmark route) onAddRouteFavorite;
+  final ValueChanged<RouteBookmark> onRemoveRecentRoute;
+  final VoidCallback onClearRecentRoutes;
 
   @override
   Widget build(BuildContext context) {
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 20, 16, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: ListView(
           children: [
-            Text('목적지 즐겨찾기', style: AppTextStyles.title16Bold),
+            const SizedBox(height: 12),
+            Text('경로 즐겨찾기', style: AppTextStyles.title16Bold),
             const SizedBox(height: 8),
             Text(
-              '탭하면 홈 화면 목적지로 바로 적용됩니다.',
+              '탭하면 길찾기 화면으로 이동하고 출발지/목적지가 자동 입력됩니다.',
               style: AppTextStyles.muted13,
             ),
-            const SizedBox(height: 14),
-            Expanded(
-              child: favorites.isEmpty
-                  ? _EmptyFavorites()
-                  : ListView.separated(
-                      itemCount: favorites.length,
-                      separatorBuilder: (context, index) =>
-                          const SizedBox(height: 10),
-                      itemBuilder: (context, index) {
-                        final favorite = favorites[index];
-                        return _FavoriteTile(
-                          favorite: favorite,
-                          onTap: () => onSelect(favorite),
-                          onDelete: () => onRemove(favorite),
-                        );
-                      },
+            const SizedBox(height: 12),
+            if (routeFavorites.isEmpty)
+              const _EmptySection(message: '아직 저장된 경로가 없습니다.')
+            else
+              ...routeFavorites.map((route) {
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _RouteTile(
+                    route: route,
+                    favorite: true,
+                    onTap: () => onSelectRoute(route),
+                    onDelete: () => onRemoveRoute(route),
+                    deleteTooltip: '경로 즐겨찾기 삭제',
+                  ),
+                );
+              }),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('최근 경로', style: AppTextStyles.title16Bold),
+                if (recentRoutes.isNotEmpty)
+                  TextButton(
+                    onPressed: () {
+                      showDialog(
+                        context: context,
+                        builder: (context) => AlertDialog(
+                          title: const Text('최근 경로 삭제'),
+                          content: const Text('모든 최근 경로를 삭제하시겠습니까?'),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(context),
+                              child: const Text('취소'),
+                            ),
+                            TextButton(
+                              onPressed: () {
+                                onClearRecentRoutes();
+                                Navigator.pop(context);
+                              },
+                              child: const Text('삭제', style: TextStyle(color: Colors.redAccent)),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 0),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
+                    child: Text('전체 삭제', style: AppTextStyles.muted13.copyWith(color: Colors.redAccent)),
+                  ),
+              ],
             ),
+            const SizedBox(height: 8),
+            Text(
+              '최근에 조회한 경로입니다. 별 버튼으로 경로 즐겨찾기에 추가할 수 있습니다.',
+              style: AppTextStyles.muted13,
+            ),
+            const SizedBox(height: 12),
+            if (recentRoutes.isEmpty)
+              const _EmptySection(message: '최근 경로가 없습니다.')
+            else
+              ...recentRoutes.map((route) {
+                final alreadyFavorite = routeFavorites.any(route.isSameRoute);
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _RouteTile(
+                    route: route,
+                    favorite: alreadyFavorite,
+                    onTap: () => onSelectRoute(route),
+                    onDelete: () => onRemoveRecentRoute(route),
+                    deleteTooltip: '최근 경로 삭제',
+                    onFavorite: alreadyFavorite
+                        ? null
+                        : () async {
+                            final added = await onAddRouteFavorite(route);
+                            if (!context.mounted) {
+                              return;
+                            }
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  added ? '경로 즐겨찾기에 추가되었습니다.' : '이미 저장된 경로입니다.',
+                                ),
+                              ),
+                            );
+                          },
+                  ),
+                );
+              }),
           ],
         ),
       ),
@@ -54,18 +135,22 @@ class FavoriteDestinationsPage extends StatelessWidget {
   }
 }
 
-class _EmptyFavorites extends StatelessWidget {
+class _EmptySection extends StatelessWidget {
+  const _EmptySection({required this.message});
+
+  final String message;
+
   @override
   Widget build(BuildContext context) {
     return Container(
       decoration: AppDecorations.card(),
-      child: const Center(
+      child: Center(
         child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
           child: Text(
-            '아직 저장된 목적지가 없습니다.\n홈 화면에서 목적지를 검색한 뒤 별 아이콘으로 저장해 보세요.',
+            message,
             textAlign: TextAlign.center,
-            style: TextStyle(
+            style: const TextStyle(
               fontSize: 13,
               color: AppColors.muted,
               height: 1.45,
@@ -78,16 +163,22 @@ class _EmptyFavorites extends StatelessWidget {
   }
 }
 
-class _FavoriteTile extends StatelessWidget {
-  const _FavoriteTile({
+class _RouteTile extends StatelessWidget {
+  const _RouteTile({
+    required this.route,
     required this.favorite,
     required this.onTap,
-    required this.onDelete,
+    this.onDelete,
+    this.onFavorite,
+    this.deleteTooltip,
   });
 
-  final FavoriteDestination favorite;
+  final RouteBookmark route;
+  final bool favorite;
   final VoidCallback onTap;
-  final VoidCallback onDelete;
+  final VoidCallback? onDelete;
+  final VoidCallback? onFavorite;
+  final String? deleteTooltip;
 
   @override
   Widget build(BuildContext context) {
@@ -105,22 +196,47 @@ class _FavoriteTile extends StatelessWidget {
           ),
           child: Row(
             children: [
-              const Icon(Icons.star_rounded, color: Color(0xFFFFB200), size: 21),
+              Icon(
+                Icons.route_rounded,
+                color: favorite ? const Color(0xFF2D6FDE) : AppColors.muted,
+                size: 21,
+              ),
               const SizedBox(width: 10),
               Expanded(
-                child: Text(
-                  favorite.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.body15Bold.copyWith(color: Colors.black87),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      route.start.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.body15Bold.copyWith(
+                        color: Colors.black87,
+                      ),
+                    ),
+                    Text(
+                      route.destination.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.muted13,
+                    ),
+                  ],
                 ),
               ),
-              IconButton(
-                onPressed: onDelete,
-                icon: const Icon(Icons.delete_outline_rounded),
-                color: AppColors.muted,
-                tooltip: '즐겨찾기 삭제',
-              ),
+              if (onFavorite != null)
+                IconButton(
+                  onPressed: onFavorite,
+                  icon: const Icon(Icons.star_border_rounded),
+                  tooltip: '경로 즐겨찾기 추가',
+                  color: const Color(0xFFE1A900),
+                ),
+              if (onDelete != null)
+                IconButton(
+                  onPressed: onDelete,
+                  icon: const Icon(Icons.delete_outline_rounded),
+                  color: AppColors.muted,
+                  tooltip: deleteTooltip ?? '경로 즐겨찾기 삭제',
+                ),
             ],
           ),
         ),

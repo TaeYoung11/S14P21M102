@@ -32,22 +32,34 @@ class _ModeLoadingScreenState extends State<ModeLoadingScreen> {
     _startLoadingSequence();
   }
 
-  /// 단계별 로딩 시뮬레이션 및 화면 전환 로직
+  /// 단계별 로딩 시뮬레이션 및 데이터 재동기화 로직
   void _startLoadingSequence() async {
-    // 기본 로딩 대기
-    await Future.delayed(const Duration(milliseconds: 1500));
-    
+    // 1. 초기화 및 환경 점검
+    await Future.delayed(const Duration(milliseconds: 800));
     if (!mounted) return;
+    setState(() => _currentMessage = "네비게이션 엔진 초기화 중...");
+
+    // 2. 실시간 데이터 재동기화 (Resync)
+    await Future.delayed(const Duration(milliseconds: 1000));
+    if (!mounted) return;
+    setState(() => _currentMessage = "실시간 경로 정보를 동기화하고 있습니다...");
+    
+    // 3. 위치 및 경로 상태 초기화
+    await Future.delayed(const Duration(milliseconds: 1000));
+    if (!mounted) return;
+    setState(() => _currentMessage = "현재 위치 기반 AR 앵커를 설정 중...");
 
     // 실외 전환 시 GPS 신호 복구 단계 추가
     if (widget.showGpsRecovery) {
-      setState(() => _currentMessage = "GPS 신호를 복구하고 있습니다...");
-      await Future.delayed(const Duration(milliseconds: 1500));
+      await Future.delayed(const Duration(milliseconds: 1200));
+      if (!mounted) return;
+      setState(() => _currentMessage = "GPS 신호를 보정하고 있습니다...");
     }
 
+    await Future.delayed(const Duration(milliseconds: 800));
     if (!mounted) return;
 
-    // 대상 화면으로 전환
+    // 최종 전환
     Navigator.pushReplacementNamed(
       context, 
       widget.nextRoute, 
@@ -58,30 +70,69 @@ class _ModeLoadingScreenState extends State<ModeLoadingScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.scaffoldBg,
-      body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const CircularProgressIndicator(color: AppColors.primary),
-            const SizedBox(height: 32),
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 500),
-              child: Text(
-                _currentMessage ?? "", 
-                key: ValueKey<String>(_currentMessage ?? ""),
-                style: AppTextStyles.title16Bold,
-                textAlign: TextAlign.center,
+      backgroundColor: Colors.black, // AR 테마에 맞춰 어두운 배경
+      body: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Colors.black,
+              AppColors.primary.withValues(alpha: 0.1),
+              Colors.black,
+            ],
+          ),
+        ),
+        child: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              // 프리미엄 느낌의 로딩 인디케이터
+              Stack(
+                alignment: Alignment.center,
+                children: [
+                  SizedBox(
+                    width: 80,
+                    height: 80,
+                    child: CircularProgressIndicator(
+                      valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary.withValues(alpha: 0.3)),
+                      strokeWidth: 2,
+                    ),
+                  ),
+                  const SizedBox(
+                    width: 60,
+                    height: 60,
+                    child: CircularProgressIndicator(
+                      valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
+                      strokeWidth: 4,
+                    ),
+                  ),
+                  const Icon(Icons.navigation_rounded, color: Colors.white, size: 30),
+                ],
               ),
-            ),
-            if (widget.showGpsRecovery) ...[
-              const SizedBox(height: 12),
-              const Text(
-                "건물 밖으로 이동해 주세요.", 
-                style: TextStyle(color: AppColors.muted, fontSize: 13),
+              const SizedBox(height: 48),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 400),
+                child: Text(
+                  _currentMessage ?? "", 
+                  key: ValueKey<String>(_currentMessage ?? ""),
+                  style: AppTextStyles.white16Bold.copyWith(letterSpacing: -0.5),
+                  textAlign: TextAlign.center,
+                ),
               ),
-            ]
-          ],
+              const SizedBox(height: 16),
+              if (widget.showGpsRecovery)
+                const Text(
+                  "정확한 안내를 위해 탁 트인 장소로 이동해 주세요.", 
+                  style: TextStyle(color: Colors.white54, fontSize: 13),
+                )
+              else
+                const Text(
+                  "잠시만 기다려주세요.", 
+                  style: TextStyle(color: Colors.white54, fontSize: 13),
+                ),
+            ],
+          ),
         ),
       ),
     );

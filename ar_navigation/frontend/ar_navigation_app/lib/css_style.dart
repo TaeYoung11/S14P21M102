@@ -21,8 +21,8 @@ class AppTextStyles {
   static const TextStyle muted13 = TextStyle(color: AppColors.muted, fontSize: 13);
   
   static const TextStyle guideHeaderSubtitle = TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.muted, height: 1.4);
-  static const TextStyle guideSummaryLabel = TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.muted);
-  static const TextStyle guideSummaryValue = TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.primary);
+  static const TextStyle guideSummaryLabel = TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.muted);
+  static const TextStyle guideSummaryValue = TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.primary);
   static const TextStyle guideBullet = TextStyle(fontSize: 13, fontWeight: FontWeight.w500, height: 1.45, color: AppColors.iconMuted);
   
   static const TextStyle white20Bold = TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800);
@@ -34,10 +34,10 @@ class AppTextStyles {
 
 class AppDecorations {
   static BoxDecoration card({double radius = 16}) => BoxDecoration(
-    color: AppColors.cardBg.withOpacity(0.96),
+    color: AppColors.cardBg.withValues(alpha: 0.96),
     borderRadius: BorderRadius.circular(radius),
     boxShadow: [
-      BoxShadow(color: Colors.black.withOpacity(0.08), blurRadius: 12, offset: const Offset(0, 4)),
+      BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 12, offset: const Offset(0, 4)),
     ],
   );
 
@@ -48,10 +48,10 @@ class AppDecorations {
     gradient: const LinearGradient(colors: [Color(0xFF4A8BFF), Color(0xFF1F67D8)]),
     borderRadius: BorderRadius.circular(7),
   );
-  static BoxDecoration guideBulletMarker = BoxDecoration(color: AppColors.primary.withOpacity(0.15), borderRadius: BorderRadius.circular(99));
+  static BoxDecoration guideBulletMarker = BoxDecoration(color: AppColors.primary.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(99));
 
-  static BoxDecoration notice = BoxDecoration(color: Colors.black.withOpacity(0.68), borderRadius: BorderRadius.circular(12));
-  static BoxDecoration arBadge = BoxDecoration(color: Colors.black.withOpacity(0.54), borderRadius: BorderRadius.circular(20));
+  static BoxDecoration notice = BoxDecoration(color: Colors.black.withValues(alpha: 0.68), borderRadius: BorderRadius.circular(12));
+  static BoxDecoration arBadge = BoxDecoration(color: Colors.black.withValues(alpha: 0.54), borderRadius: BorderRadius.circular(20));
   static BoxDecoration miniMapBox = BoxDecoration(border: Border.all(color: Colors.white, width: 2), borderRadius: BorderRadius.circular(15), color: Colors.grey[300]);
   static BoxDecoration infoPanel = const BoxDecoration(color: Colors.white, borderRadius: BorderRadius.vertical(top: Radius.circular(25)));
 }

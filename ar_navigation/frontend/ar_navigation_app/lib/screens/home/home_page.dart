@@ -11,10 +11,12 @@ import 'package:geolocator/geolocator.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
+import '../../app_settings.dart';
 import '../../css_style.dart';
 import 'map/kakao_map_html.dart';
 import 'utils/address_formatter.dart';
 import 'widgets/location_card.dart';
+import 'widgets/map_location_picker_page.dart';
 import 'widgets/place_keyword_dialog.dart';
 import 'widgets/place_selection_sheet.dart';
 import 'widgets/route_card.dart';
@@ -24,17 +26,17 @@ import '../../router.dart';
 class HomePage extends StatefulWidget {
   final Function(String, Position?)? onDestinationChanged;
   final Function(bool)? onShowBottomNav;
-  final Future<bool> Function(String, Position)? onAddFavoriteDestination;
   final String externalDestinationLabel;
   final Position? externalDestinationPosition;
+  final bool isPreview;
 
   const HomePage({
     super.key,
     this.onDestinationChanged,
     this.onShowBottomNav,
-    this.onAddFavoriteDestination,
     this.externalDestinationLabel = '',
     this.externalDestinationPosition,
+    this.isPreview = false,
   });
 
   @override
@@ -42,7 +44,7 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage>
-  with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin {
   // WebView + GPS + 역지오코딩 조합으로 현재 위치와 주변 장소명을 표시한다.
   WebViewController? _webViewController;
   bool _isMapReady = false;
@@ -61,11 +63,13 @@ class _HomePageState extends State<HomePage>
   double _animatedHeading = 0;
   double? _filteredHeadingSin;
   double? _filteredHeadingCos;
-  static const double _headingLowPassAlpha = 0.18;
+  static const double _headingLowPassAlpha = 0.35;
   // true일 때 지도 오버레이에 시야각(부채꼴)을 노출한다.
   bool _isFovMode = false;
   late final String _kakaoApiKey;
   final bool _supportsKakaoMap = !kIsWeb;
+  List<RecentPlaceSearch> _recentPlaceSearches = const [];
+  bool _isSearchingPlace = false;
 
   static const double _fallbackLat = 37.499907;
   static const double _fallbackLng = 127.030719;
@@ -79,11 +83,26 @@ class _HomePageState extends State<HomePage>
       duration: const Duration(milliseconds: 220),
     )..addListener(_onHeadingAnimationTick);
     _headingNotifier.addListener(_onHeadingValueChanged);
-    _startCompassTracking();
+    if (!widget.isPreview) {
+      _startCompassTracking();
+    }
     if (_supportsKakaoMap && _kakaoApiKey.isNotEmpty) {
       _initializeWebMap();
     }
-    _updateCurrentLocation();
+    _loadSearchAssistData();
+    if (!widget.isPreview) {
+      _updateCurrentLocation();
+    }
+  }
+
+  Future<void> _loadSearchAssistData() async {
+    final recentSearches = await AppSettingsStorage.getRecentPlaceSearches();
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _recentPlaceSearches = recentSearches;
+    });
   }
 
   @override
@@ -269,6 +288,17 @@ class _HomePageState extends State<HomePage>
     final baseUrl = configuredBaseUrl.startsWith('http://')
         ? configuredBaseUrl.replaceFirst('http://', 'https://')
         : configuredBaseUrl;
+
+    // 초기 로딩 시 지연을 줄이기 위해 마지막으로 알려진 위치를 먼저 확인하여 초기 좌표로 사용
+    if (_currentPosition == null) {
+      try {
+        final lastPos = await Geolocator.getLastKnownPosition();
+        if (lastPos != null) {
+          _currentPosition = lastPos;
+        }
+      } catch (_) {}
+    }
+
     final initialLat = _currentPosition?.latitude ?? _fallbackLat;
     final initialLng = _currentPosition?.longitude ?? _fallbackLng;
 
@@ -357,10 +387,19 @@ class _HomePageState extends State<HomePage>
     }
 
     try {
+      // 1. 마지막으로 알려진 위치(Last Known)를 먼저 가져여 즉각적인 피드백 제공
+      final lastPos = await Geolocator.getLastKnownPosition();
+      if (lastPos != null && mounted) {
+        setState(() {
+          _currentPosition = lastPos;
+        });
+        _resolveNearbyPlace(lastPos);
+        _moveToCurrentPosition();
+      }
+
+      // 2. 정확한 현재 위치를 비동기로 다시 가져와 갱신
       final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-        ),
+        desiredAccuracy: LocationAccuracy.high,
       );
 
       if (!mounted) {
@@ -420,6 +459,7 @@ class _HomePageState extends State<HomePage>
       ),
     ).then((_) {
       widget.onShowBottomNav?.call(true);
+      _loadSearchAssistData();
     });
   }
 
@@ -565,14 +605,19 @@ class _HomePageState extends State<HomePage>
       }
 
       // 후보가 1개면 자동 선택, 여러 개면 사용자가 직접 선택.
-      Map<String, String?>? selected;
+      PlaceSelectionResult? selected;
       if (candidates.length == 1) {
-        selected = candidates.first;
+        selected = PlaceSelectionResult(
+          candidate: candidates.first,
+          action: PlaceSelectionAction.select,
+        );
       } else {
         selected = await showPlaceSelectionSheet(
           context: context,
           target: target,
           candidates: candidates,
+          userLatitude: _currentPosition?.latitude,
+          userLongitude: _currentPosition?.longitude,
         );
       }
 
@@ -580,7 +625,7 @@ class _HomePageState extends State<HomePage>
         return;
       }
 
-      final picked = selected;
+      final picked = selected.candidate;
 
       final selectedName = picked['name'];
       if (selectedName == null || selectedName.trim().isEmpty) {
@@ -625,6 +670,10 @@ class _HomePageState extends State<HomePage>
         if (_destinationPosition != null) {
           await _moveToPosition(_destinationPosition!);
         }
+
+        if (selected.action == PlaceSelectionAction.route) {
+          _openRouteSelection();
+        }
       }
     } catch (_) {
       // Ignore malformed map payload.
@@ -633,66 +682,157 @@ class _HomePageState extends State<HomePage>
 
   // 출발지/도착지 검색 진입점: 키워드 입력 -> JS 검색 호출
   Future<void> _onSearchPlacePressed({required bool isStart}) async {
-    if (_webViewController == null || !_isMapReady) {
+    if (_webViewController == null || !_isMapReady || _isSearchingPlace) {
       return;
     }
 
-    final keyword = await showPlaceKeywordDialog(
+    setState(() {
+      _isSearchingPlace = true;
+    });
+
+    final result = await showPlaceKeywordDialog(
       context: context,
       title: isStart ? '출발지 검색' : '도착지 검색',
       hint: isStart ? '예: 강남역, 삼성역' : '예: 멀티캠퍼스, 코엑스',
+      target: isStart ? 'start' : 'destination',
+      initialKeyword: isStart ? _startLabel : _destinationLabel,
+      showMyLocation: false, // 메인 페이지에서는 내 위치 버튼 비표시
+      recentSearches: _recentPlaceSearches,
     );
-    if (!mounted) {
-      return;
-    }
-    if (keyword == null || keyword.trim().isEmpty) {
+
+    if (!mounted || result == null) {
+      if (mounted) {
+        setState(() {
+          _isSearchingPlace = false;
+        });
+      }
       return;
     }
 
+    if (result.type == PlaceSearchDialogResultType.myLocation) {
+      // 주소를 가져올 때까지 로딩 표시
+      if (mounted) {
+        showDialog(
+          context: context,
+          barrierDismissible: false,
+          builder: (context) => const Center(
+            child: Card(
+              shape: CircleBorder(),
+              child: Padding(
+                padding: EdgeInsets.all(12),
+                child: CircularProgressIndicator(),
+              ),
+            ),
+          ),
+        );
+      }
+
+      try {
+        // 백그라운드에서 정확한 위치 정보를 가져와 업데이트
+        await _updateCurrentLocation();
+      } finally {
+        if (mounted) {
+          Navigator.of(context, rootNavigator: true).pop(); // 로딩 팝업 닫기
+        }
+      }
+
+      if (mounted) {
+        setState(() {
+          _isSearchingPlace = false;
+        });
+      }
+      return;
+    }
+
+    if (result.type == PlaceSearchDialogResultType.selectOnMap) {
+      // "지도에서 선택" 선택 시 픽커 화면 노출
+      final picked = await Navigator.push<MapLocationPickerResult>(
+        context,
+        MaterialPageRoute(
+          builder: (context) => MapLocationPickerPage(
+            initialLat: isStart ? _currentPosition?.latitude : _destinationPosition?.latitude,
+            initialLng: isStart ? _currentPosition?.longitude : _destinationPosition?.longitude,
+          ),
+        ),
+      );
+
+      if (picked != null && mounted) {
+        setState(() {
+          if (isStart) {
+            _startLabel = picked.address;
+            _currentPosition = Position(
+              latitude: picked.latitude,
+              longitude: picked.longitude,
+              timestamp: DateTime.now(),
+              accuracy: 0,
+              altitude: 0,
+              altitudeAccuracy: 0,
+              heading: 0,
+              headingAccuracy: 0,
+              speed: 0,
+              speedAccuracy: 0,
+            );
+            _isStartCustomized = true;
+          } else {
+            _destinationLabel = picked.address;
+            _destinationPosition = Position(
+              latitude: picked.latitude,
+              longitude: picked.longitude,
+              timestamp: DateTime.now(),
+              accuracy: 0,
+              altitude: 0,
+              altitudeAccuracy: 0,
+              heading: 0,
+              headingAccuracy: 0,
+              speed: 0,
+              speedAccuracy: 0,
+            );
+            widget.onDestinationChanged?.call(_destinationLabel, _destinationPosition);
+            _moveToPosition(_destinationPosition!);
+          }
+        });
+      }
+      if (mounted) {
+        setState(() {
+          _isSearchingPlace = false;
+        });
+      }
+      return;
+    }
+
+    if (mounted) {
+      setState(() {
+        _isSearchingPlace = false;
+      });
+    }
+
+    final keyword = result.keyword?.trim() ?? '';
+    if (keyword.isEmpty) {
+      return;
+    }
+
+    await AppSettingsStorage.addRecentPlaceSearch(
+      RecentPlaceSearch(
+        keyword: keyword,
+        target: isStart ? 'start' : 'destination',
+        searchedAtMs: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+    _loadSearchAssistData();
+
     // JSON 문자열로 감싸 JS 함수 호출 시 따옴표/공백 이슈를 방지.
-    final encodedKeyword = jsonEncode(keyword.trim());
+    final encodedKeyword = jsonEncode(keyword);
     final target = isStart ? 'start' : 'destination';
 
     try {
       await _webViewController!.runJavaScript(
-        'window.__searchPlace($encodedKeyword, "$target");',
+        'window.__searchPlace($encodedKeyword, "$target", ${_currentPosition?.latitude}, ${_currentPosition?.longitude});',
       );
 
       // 결과 선택 후 최종 안내를 보여주므로 여기서는 추가 메시지를 생략.
     } catch (_) {
       return;
     }
-  }
-
-  Future<void> _onAddFavoriteDestinationPressed() async {
-    final position = _destinationPosition;
-    final label = _destinationLabel.trim();
-    if (position == null || label.isEmpty) {
-      if (!mounted) {
-        return;
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('먼저 도착지를 선택해 주세요.')),
-      );
-      return;
-    }
-
-    final callback = widget.onAddFavoriteDestination;
-    if (callback == null) {
-      return;
-    }
-
-    // 저장 책임은 상위(MainHolder)에 위임하고 결과만 안내한다.
-    final added = await callback(label, position);
-    if (!mounted) {
-      return;
-    }
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(added ? '즐겨찾기에 추가되었습니다.' : '이미 즐겨찾기에 저장된 목적지입니다.'),
-      ),
-    );
   }
 
   // 지도 중심/마커를 현재 GPS 좌표로 이동
@@ -739,7 +879,6 @@ class _HomePageState extends State<HomePage>
                   destinationLabel: _destinationLabel,
                   onSearchDestination: () =>
                       _onSearchPlacePressed(isStart: false),
-                  onAddFavoriteDestination: _onAddFavoriteDestinationPressed,
                   onOpenRouteSelection: _openRouteSelection,
                 ),
                 const Spacer(),
