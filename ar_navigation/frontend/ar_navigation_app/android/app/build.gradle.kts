@@ -41,8 +41,9 @@ android {
     }
 }
 
-// Unity arcore_client.aar과 Flutter com.google.ar:core 중복 방지
 configurations.all {
+    // unityLibrary의 로컬 arcore_client.aar과 Flutter의 com.google.ar:core가 동일 클래스를 포함하므로
+    // Maven ARCore를 제외하여 중복 방지 (Unity 쪽 arcore_client.aar을 우선 사용)
     exclude(group = "com.google.ar", module = "core")
 }
 
