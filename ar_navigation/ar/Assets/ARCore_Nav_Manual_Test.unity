@@ -157,8 +157,8 @@ MonoBehaviour:
   _altitudeOffset: NaN
   _latitude: 37.50065799997721
   _longitude: 127.03716499996283
-  _altitude: 79.99974639713764
-  _altitudeType: 1
+  _altitude: 82
+  _altitudeType: 0
   _useEditorAltitudeOverride: 0
   _editorAltitudeOverride: 0
   _anchorManager: {fileID: 442633706}
@@ -243,7 +243,7 @@ Transform:
   m_GameObject: {fileID: 10914646}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -199.6654, y: -0.0041300487, z: -98.00041}
+  m_LocalPosition: {x: -199.66547, y: 1.9961236, z: -98.00044}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -282,10 +282,10 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _altitudeOffset: NaN
-  _latitude: 37.50094300001489
+  _latitude: 37.50094300001488
   _longitude: 127.03774100008079
-  _altitude: 80
-  _altitudeType: 1
+  _altitude: 82
+  _altitudeType: 0
   _useEditorAltitudeOverride: 0
   _editorAltitudeOverride: 0
   _anchorManager: {fileID: 442633706}
@@ -370,7 +370,7 @@ Transform:
   m_GameObject: {fileID: 16422168}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -148.73158, y: -0.002078305, z: -66.36977}
+  m_LocalPosition: {x: -148.73163, y: 1.9979217, z: -66.36979}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -409,10 +409,10 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _altitudeOffset: NaN
-  _latitude: 37.50143499999593
-  _longitude: 127.0393570000027
-  _altitude: 80.00000000093132
-  _altitudeType: 1
+  _latitude: 37.50143499999489
+  _longitude: 127.03935700000179
+  _altitude: 82
+  _altitudeType: 0
   _useEditorAltitudeOverride: 0
   _editorAltitudeOverride: 0
   _anchorManager: {fileID: 442633706}
@@ -497,7 +497,7 @@ Transform:
   m_GameObject: {fileID: 82733672}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -5.8360405, y: -0.000013548881, z: -11.764775}
+  m_LocalPosition: {x: -5.8360424, y: 1.9999864, z: -11.764779}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -538,8 +538,8 @@ MonoBehaviour:
   _altitudeOffset: NaN
   _latitude: 37.500547999976256
   _longitude: 127.03713099994923
-  _altitude: 80
-  _altitudeType: 1
+  _altitude: 82
+  _altitudeType: 0
   _useEditorAltitudeOverride: 0
   _editorAltitudeOverride: 0
   _anchorManager: {fileID: 442633706}
@@ -624,7 +624,7 @@ Transform:
   m_GameObject: {fileID: 290545143}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -202.67218, y: -0.0041710287, z: -110.20907}
+  m_LocalPosition: {x: -202.67224, y: 1.995829, z: -110.20911}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -665,8 +665,8 @@ MonoBehaviour:
   _altitudeOffset: NaN
   _latitude: 37.50048200003094
   _longitude: 127.03724100000333
-  _altitude: 79.99999999906868
-  _altitudeType: 1
+  _altitude: 82
+  _altitudeType: 0
   _useEditorAltitudeOverride: 0
   _editorAltitudeOverride: 0
   _anchorManager: {fileID: 442633706}
@@ -751,7 +751,7 @@ Transform:
   m_GameObject: {fileID: 332896291}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -192.9455, y: -0.0040009227, z: -117.53453}
+  m_LocalPosition: {x: -192.94556, y: 1.9959991, z: -117.53457}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -792,8 +792,8 @@ MonoBehaviour:
   _altitudeOffset: NaN
   _latitude: 37.50126200000121
   _longitude: 127.03874299999663
-  _altitude: 80.00000000093132
-  _altitudeType: 1
+  _altitude: 82
+  _altitudeType: 0
   _useEditorAltitudeOverride: 0
   _editorAltitudeOverride: 0
   _anchorManager: {fileID: 442633706}
@@ -878,7 +878,7 @@ Transform:
   m_GameObject: {fileID: 347464450}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -60.129044, y: -0.00035846606, z: -30.965563}
+  m_LocalPosition: {x: -60.129063, y: 1.9996415, z: -30.965572}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -917,10 +917,10 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _altitudeOffset: NaN
-  _latitude: 37.50074899997798
+  _latitude: 37.50074899997799
   _longitude: 127.03713100001755
-  _altitude: 80.00000000093132
-  _altitudeType: 1
+  _altitude: 82
+  _altitudeType: 0
   _useEditorAltitudeOverride: 0
   _editorAltitudeOverride: 0
   _anchorManager: {fileID: 442633706}
@@ -1005,7 +1005,7 @@ Transform:
   m_GameObject: {fileID: 438327387}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -202.67163, y: -0.003823515, z: -87.90039}
+  m_LocalPosition: {x: -202.67169, y: 1.9961765, z: -87.90042}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -1374,8 +1374,8 @@ MonoBehaviour:
   _altitudeOffset: NaN
   _latitude: 37.50050600002179
   _longitude: 127.0371510000824
-  _altitude: 80.00000000093132
-  _altitudeType: 1
+  _altitude: 82
+  _altitudeType: 0
   _useEditorAltitudeOverride: 0
   _editorAltitudeOverride: 0
   _anchorManager: {fileID: 442633706}
@@ -1460,7 +1460,7 @@ Transform:
   m_GameObject: {fileID: 491318001}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -200.90376, y: -0.004197646, z: -114.87062}
+  m_LocalPosition: {x: -200.90382, y: 1.9958024, z: -114.87066}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -1501,8 +1501,8 @@ MonoBehaviour:
   _altitudeOffset: NaN
   _latitude: 37.50056799999532
   _longitude: 127.03720600004618
-  _altitude: 79.9998538652435
-  _altitudeType: 1
+  _altitude: 82
+  _altitudeType: 0
   _useEditorAltitudeOverride: 0
   _editorAltitudeOverride: 0
   _anchorManager: {fileID: 442633706}
@@ -1587,7 +1587,7 @@ Transform:
   m_GameObject: {fileID: 527049337}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -196.04018, y: -0.0040720515, z: -107.989456}
+  m_LocalPosition: {x: -196.04024, y: 1.9960741, z: -107.98949}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -1626,10 +1626,10 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _altitudeOffset: NaN
-  _latitude: 37.50115899998345
+  _latitude: 37.501158999983446
   _longitude: 127.03847099997425
-  _altitude: 79.99999999906868
-  _altitudeType: 1
+  _altitude: 82
+  _altitudeType: 0
   _useEditorAltitudeOverride: 0
   _editorAltitudeOverride: 0
   _anchorManager: {fileID: 442633706}
@@ -1714,7 +1714,7 @@ Transform:
   m_GameObject: {fileID: 545359681}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -84.18078, y: -0.00069616083, z: -42.397167}
+  m_LocalPosition: {x: -84.1808, y: 1.9993038, z: -42.39718}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -1787,8 +1787,8 @@ MonoBehaviour:
   _altitudeOffset: NaN
   _latitude: 37.500675000010865
   _longitude: 127.03707200006198
-  _altitude: 80
-  _altitudeType: 1
+  _altitude: 82
+  _altitudeType: 0
   _useEditorAltitudeOverride: 0
   _editorAltitudeOverride: 0
   _anchorManager: {fileID: 442633706}
@@ -1873,7 +1873,7 @@ Transform:
   m_GameObject: {fileID: 673342683}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -207.88895, y: -0.004110053, z: -96.1134}
+  m_LocalPosition: {x: -207.889, y: 1.9958899, z: -96.113434}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -1912,10 +1912,10 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _altitudeOffset: NaN
-  _latitude: 37.50136899999421
-  _longitude: 127.0391510000074
-  _altitude: 80
-  _altitudeType: 1
+  _latitude: 37.50136900000194
+  _longitude: 127.0391510000073
+  _altitude: 82
+  _altitudeType: 0
   _useEditorAltitudeOverride: 0
   _editorAltitudeOverride: 0
   _anchorManager: {fileID: 442633706}
@@ -2000,7 +2000,7 @@ Transform:
   m_GameObject: {fileID: 687430585}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -24.051582, y: -0.00007394515, z: -19.089981}
+  m_LocalPosition: {x: -24.05159, y: 1.9999261, z: -19.089987}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -2018,7 +2018,6 @@ GameObject:
   - component: {fileID: 739662977}
   - component: {fileID: 739662979}
   - component: {fileID: 739662978}
-  - component: {fileID: 739662981}
   m_Layer: 0
   m_Name: AR Geospatial Creator Origin
   m_TagString: EditorOnly
@@ -2091,20 +2090,6 @@ Transform:
   - {fileID: 2068059613}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &739662981
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 739662976}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: f74c4c056c011cd4a99bd61e5e53f190, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  earthManager: {fileID: 2143660816}
-  statusText: {fileID: 1771326634}
 --- !u!1 &831889549
 GameObject:
   m_ObjectHideFlags: 0
@@ -2234,8 +2219,8 @@ MonoBehaviour:
   _altitudeOffset: NaN
   _latitude: 37.50072600001584
   _longitude: 127.0370459999688
-  _altitude: 80
-  _altitudeType: 1
+  _altitude: 82
+  _altitudeType: 0
   _useEditorAltitudeOverride: 0
   _editorAltitudeOverride: 0
   _anchorManager: {fileID: 442633706}
@@ -2320,7 +2305,7 @@ Transform:
   m_GameObject: {fileID: 864500429}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -210.18788, y: -0.004102271, z: -90.452934}
+  m_LocalPosition: {x: -210.18794, y: 1.9958978, z: -90.452965}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -2419,10 +2404,10 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _altitudeOffset: NaN
-  _latitude: 37.50148400000113
-  _longitude: 127.03951399999593
-  _altitude: 80.00000000093132
-  _altitudeType: 1
+  _latitude: 37.50148400000186
+  _longitude: 127.03951399998898
+  _altitude: 82
+  _altitudeType: 0
   _useEditorAltitudeOverride: 0
   _editorAltitudeOverride: 0
   _anchorManager: {fileID: 442633706}
@@ -2507,7 +2492,7 @@ Transform:
   m_GameObject: {fileID: 922853277}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 8.046657, y: -0.000008216128, z: -6.3263383}
+  m_LocalPosition: {x: 8.0466585, y: 1.9999918, z: -6.32634}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -2598,8 +2583,8 @@ MonoBehaviour:
   _altitudeOffset: NaN
   _latitude: 37.50098599998969
   _longitude: 127.03785699991505
-  _altitude: 80
-  _altitudeType: 1
+  _altitude: 82
+  _altitudeType: 0
   _useEditorAltitudeOverride: 0
   _editorAltitudeOverride: 0
   _anchorManager: {fileID: 442633706}
@@ -2684,7 +2669,7 @@ Transform:
   m_GameObject: {fileID: 1061251107}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -138.47417, y: -0.0017996337, z: -61.597443}
+  m_LocalPosition: {x: -138.47421, y: 1.9982004, z: -61.59746}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -2725,8 +2710,8 @@ MonoBehaviour:
   _altitudeOffset: NaN
   _latitude: 37.500699000023616
   _longitude: 127.0371479999644
-  _altitude: 79.99973519239575
-  _altitudeType: 1
+  _altitude: 82
+  _altitudeType: 0
   _useEditorAltitudeOverride: 0
   _editorAltitudeOverride: 0
   _anchorManager: {fileID: 442633706}
@@ -2811,7 +2796,7 @@ Transform:
   m_GameObject: {fileID: 1091425372}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -201.16853, y: -0.004119927, z: -93.449844}
+  m_LocalPosition: {x: -201.1686, y: 1.9961449, z: -93.449875}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -2852,8 +2837,8 @@ MonoBehaviour:
   _altitudeOffset: NaN
   _latitude: 37.500767999984724
   _longitude: 127.03722199999827
-  _altitude: 79.99999999906868
-  _altitudeType: 1
+  _altitude: 82
+  _altitudeType: 0
   _useEditorAltitudeOverride: 0
   _editorAltitudeOverride: 0
   _anchorManager: {fileID: 442633706}
@@ -2938,7 +2923,7 @@ Transform:
   m_GameObject: {fileID: 1345659820}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -194.62485, y: -0.0035444153, z: -85.7918}
+  m_LocalPosition: {x: -194.62491, y: 1.9964556, z: -85.79183}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -2977,10 +2962,10 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _altitudeOffset: NaN
-  _latitude: 37.50103399998819
+  _latitude: 37.501033999988195
   _longitude: 127.03799499996911
-  _altitude: 80
-  _altitudeType: 1
+  _altitude: 82
+  _altitudeType: 0
   _useEditorAltitudeOverride: 0
   _editorAltitudeOverride: 0
   _anchorManager: {fileID: 442633706}
@@ -3065,7 +3050,7 @@ Transform:
   m_GameObject: {fileID: 1384431871}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -126.27138, y: -0.0014973218, z: -56.27019}
+  m_LocalPosition: {x: -126.271416, y: 1.9985027, z: -56.27021}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -3106,8 +3091,8 @@ MonoBehaviour:
   _altitudeOffset: NaN
   _latitude: 37.500525000023856
   _longitude: 127.03722400002763
-  _altitude: 79.99970507901162
-  _altitudeType: 1
+  _altitude: 82
+  _altitudeType: 0
   _useEditorAltitudeOverride: 0
   _editorAltitudeOverride: 0
   _anchorManager: {fileID: 442633706}
@@ -3192,7 +3177,7 @@ Transform:
   m_GameObject: {fileID: 1510173995}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -194.44862, y: -0.0042550154, z: -112.76199}
+  m_LocalPosition: {x: -194.44868, y: 1.9960399, z: -112.76203}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -3233,8 +3218,8 @@ MonoBehaviour:
   _altitudeOffset: NaN
   _latitude: 37.50060200003436
   _longitude: 127.03710500001999
-  _altitude: 79.99999999906868
-  _altitudeType: 1
+  _altitude: 82
+  _altitudeType: 0
   _useEditorAltitudeOverride: 0
   _editorAltitudeOverride: 0
   _anchorManager: {fileID: 442633706}
@@ -3319,7 +3304,7 @@ Transform:
   m_GameObject: {fileID: 1574865420}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -204.9711, y: -0.0041433554, z: -104.21563}
+  m_LocalPosition: {x: -204.97116, y: 1.9958566, z: -104.21566}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -3358,10 +3343,10 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _altitudeOffset: NaN
-  _latitude: 37.501326000003345
-  _longitude: 127.03896299999334
-  _altitude: 80.00000000093132
-  _altitudeType: 1
+  _latitude: 37.50132599999583
+  _longitude: 127.03896299999035
+  _altitude: 82
+  _altitudeType: 0
   _useEditorAltitudeOverride: 0
   _editorAltitudeOverride: 0
   _anchorManager: {fileID: 442633706}
@@ -3446,7 +3431,7 @@ Transform:
   m_GameObject: {fileID: 1614957139}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -40.675495, y: -0.0001743082, z: -23.86242}
+  m_LocalPosition: {x: -40.675507, y: 1.9998257, z: -23.862427}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -3487,8 +3472,8 @@ MonoBehaviour:
   _altitudeOffset: NaN
   _latitude: 37.50084600002367
   _longitude: 127.03745099993822
-  _altitude: 79.99999999813735
-  _altitudeType: 1
+  _altitude: 82
+  _altitudeType: 0
   _useEditorAltitudeOverride: 0
   _editorAltitudeOverride: 0
   _anchorManager: {fileID: 442633706}
@@ -3573,7 +3558,7 @@ Transform:
   m_GameObject: {fileID: 1632739123}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -174.3752, y: -0.0028484948, z: -77.13515}
+  m_LocalPosition: {x: -174.37526, y: 1.9971515, z: -77.13517}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -3835,7 +3820,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 1
     m_VerticalOverflow: 1
     m_LineSpacing: 1
-  m_Text: 'Build: 2026-03-25 17:47 (Test #2)
+  m_Text: 'Build: 2026-03-25 20:18 (Test #4)
 
     Waiting for Build...'
 --- !u!222 &1771326635
@@ -3881,8 +3866,8 @@ MonoBehaviour:
   _altitudeOffset: NaN
   _latitude: 37.500804000002006
   _longitude: 127.0373180000123
-  _altitude: 80
-  _altitudeType: 1
+  _altitude: 82
+  _altitudeType: 0
   _useEditorAltitudeOverride: 0
   _editorAltitudeOverride: 0
   _anchorManager: {fileID: 442633706}
@@ -3967,7 +3952,7 @@ Transform:
   m_GameObject: {fileID: 1795850701}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -186.1359, y: -0.0032387003, z: -81.79641}
+  m_LocalPosition: {x: -186.13596, y: 1.9967613, z: -81.79643}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -4008,8 +3993,8 @@ MonoBehaviour:
   _altitudeOffset: NaN
   _latitude: 37.50062099998405
   _longitude: 127.03718100000846
-  _altitude: 79.9997060438618
-  _altitudeType: 1
+  _altitude: 82
+  _altitudeType: 0
   _useEditorAltitudeOverride: 0
   _editorAltitudeOverride: 0
   _anchorManager: {fileID: 442633706}
@@ -4094,7 +4079,7 @@ Transform:
   m_GameObject: {fileID: 1907511681}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -198.25069, y: -0.0041909404, z: -102.10702}
+  m_LocalPosition: {x: -198.25075, y: 1.996103, z: -102.10705}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -4237,8 +4222,8 @@ MonoBehaviour:
   _altitudeOffset: NaN
   _latitude: 37.500638000030406
   _longitude: 127.03708799998464
-  _altitude: 80.00000000093132
-  _altitudeType: 1
+  _altitude: 82
+  _altitudeType: 0
   _useEditorAltitudeOverride: 0
   _editorAltitudeOverride: 0
   _anchorManager: {fileID: 442633706}
@@ -4323,7 +4308,7 @@ Transform:
   m_GameObject: {fileID: 1927743252}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -206.47424, y: -0.004127551, z: -100.22001}
+  m_LocalPosition: {x: -206.4743, y: 1.9958725, z: -100.22004}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -4364,8 +4349,8 @@ MonoBehaviour:
   _altitudeOffset: NaN
   _latitude: 37.50109900000518
   _longitude: 127.03817299999317
-  _altitude: 80
-  _altitudeType: 1
+  _altitude: 82
+  _altitudeType: 0
   _useEditorAltitudeOverride: 0
   _editorAltitudeOverride: 0
   _anchorManager: {fileID: 442633706}
@@ -4450,7 +4435,7 @@ Transform:
   m_GameObject: {fileID: 1955045020}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -110.53157, y: -0.0011457577, z: -49.056164}
+  m_LocalPosition: {x: -110.53161, y: 1.9988543, z: -49.05618}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -4491,8 +4476,8 @@ MonoBehaviour:
   _altitudeOffset: NaN
   _latitude: 37.50089599998698
   _longitude: 127.03759800003336
-  _altitude: 79.99999999813735
-  _altitudeType: 1
+  _altitude: 82
+  _altitudeType: 0
   _useEditorAltitudeOverride: 0
   _editorAltitudeOverride: 0
   _anchorManager: {fileID: 442633706}
@@ -4577,7 +4562,7 @@ Transform:
   m_GameObject: {fileID: 2041307586}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -161.37653, y: -0.0024419036, z: -71.58599}
+  m_LocalPosition: {x: -161.37657, y: 1.9975581, z: -71.58601}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -4668,6 +4653,7 @@ GameObject:
   - component: {fileID: 2143660815}
   - component: {fileID: 2143660814}
   - component: {fileID: 2143660816}
+  - component: {fileID: 2143660817}
   m_Layer: 0
   m_Name: ARCore Extensions
   m_TagString: Untagged
@@ -4719,6 +4705,22 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 04013b89158ee479c9d622e942e3b60b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+--- !u!114 &2143660817
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2143660813}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f74c4c056c011cd4a99bd61e5e53f190, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  earthManager: {fileID: 2143660816}
+  arSession: {fileID: 917339287}
+  anchorManager: {fileID: 0}
+  statusText: {fileID: 1771326634}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

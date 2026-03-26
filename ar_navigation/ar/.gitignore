@@ -77,6 +77,10 @@ mono_crash.*
 # Crashlytics generated file
 crashlytics-build.properties
 
+# Auto-generated gradle/resolver files
+Assets/Plugins/Android/settingsTemplate.gradle
+ProjectSettings/AndroidResolverDependencies.xml
+
 # TestRunner generated files
 InitTestScene*.unity*
 

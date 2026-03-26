@@ -1,1 +1,4 @@
 .env
+
+# Unity Export (Flutter 통합용 빌드 출력물)
+ar_navigation/unity_export/

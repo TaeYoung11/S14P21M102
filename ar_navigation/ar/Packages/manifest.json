@@ -2,6 +2,8 @@
   "dependencies": {
     "com.cesium.unity": "file:C:/Users/SSAFY/Downloads/com.cesium.unity-1.19.0.tgz",
     "com.google.ar.core.arfoundation.extensions": "https://github.com/google-ar/arcore-unity-extensions.git#arf5",
+    "com.unity.mobile.android-logcat": "1.4.7",
+    "com.unity.nuget.newtonsoft-json": "3.2.1",
     "com.unity.xr.arcore": "5.2.2",
     "com.unity.xr.arfoundation": "5.2.2",
     "com.unity.modules.ai": "1.0.0",
