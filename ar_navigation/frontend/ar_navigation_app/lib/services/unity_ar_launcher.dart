@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// Unity AR 내비게이션을 실행하는 런처
@@ -33,7 +34,7 @@ class UnityARLauncher {
       });
       return result == true;
     } on PlatformException catch (e) {
-      print('[UnityARLauncher] 실행 실패: ${e.message}');
+      debugPrint('[UnityARLauncher] 실행 실패: ${e.message}');
       return false;
     }
   }

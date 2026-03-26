@@ -858,8 +858,8 @@ class _IndoorArScreenState extends State<IndoorArScreen>
       // 메뉴얼한 _showBoardingConfirmDialog() 대신 자동으로 탑승 처리
       await _stopCamera(immediate: true);
       if (!mounted) return;
-      if (this.context.mounted) {
-        Navigator.pushReplacementNamed(this.context, '/subway_status');
+      if (context.mounted) {
+        Navigator.pushReplacementNamed(context, '/subway_status');
       }
     }
   }

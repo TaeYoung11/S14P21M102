@@ -26,7 +26,7 @@
             tools:replace="android:value" />
         <meta-data
             android:name="com.google.ar.core.min_apk_version"
-            android:value="253130000"
+            android:value="240350000"
             tools:replace="android:value" />
         
         <activity

@@ -22,16 +22,16 @@ Future<void> _backgroundServiceOnStart(ServiceInstance service) async {
     }
   }
 
-  String _currentTitle = '나어디가';
-  String _currentMessage = '현재 백그라운드에서 길 안내 중입니다';
+  String currentTitle = '나어디가';
+  String currentMessage = '현재 백그라운드에서 길 안내 중입니다';
 
   Future<void> tick() async {
     try {
       await ensureForegroundMode();
       if (service is AndroidServiceInstance) {
         await service.setForegroundNotificationInfo(
-          title: _currentTitle,
-          content: _currentMessage,
+          title: currentTitle,
+          content: currentMessage,
         );
       }
     } catch (e) {
@@ -46,8 +46,8 @@ Future<void> _backgroundServiceOnStart(ServiceInstance service) async {
 
   service.on('update-status').listen((data) {
     if (data != null) {
-      if (data['title'] != null) _currentTitle = data['title'];
-      if (data['message'] != null) _currentMessage = data['message'];
+      if (data['title'] != null) currentTitle = data['title'];
+      if (data['message'] != null) currentMessage = data['message'];
       tick();
     }
   });
