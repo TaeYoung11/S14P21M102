@@ -33,6 +33,16 @@ class ForegroundUtil {
     }
   }
 
+  /// 잠금화면 위 표시 플래그를 해제합니다.
+  /// 하차 완료 후 다음 화면(도보 등)이 정상 동작하도록 합니다.
+  static Future<void> clearLockScreenFlags() async {
+    try {
+      await _channel.invokeMethod('clearLockScreenFlags');
+    } catch (e) {
+      debugPrint('[ForegroundUtil] clearLockScreenFlags failed: $e');
+    }
+  }
+
   /// 하차 알림 알람을 해제합니다.
   static Future<void> dismissAlightingAlarm() async {
     try {

@@ -514,7 +514,8 @@ class _RidingScreenState extends State<RidingScreen>
         _realtimeOrigin = nextRealtimeOrigin;
         _realtimePanel = nextRealtimePanel;
 
-        if (isOneStopAway && !isArrived) {
+        // 탑승 후(nextCurrentIdx >= 0)에만 하차 준비 알림 동작 (접근 중 오발 방지)
+        if (isOneStopAway && !isArrived && nextCurrentIdx != null && nextCurrentIdx >= 0) {
           BackgroundNavigationService.updateStatus('내릴 준비', '다음 정류장이 목적지입니다! 하차를 준비해주세요.');
           if (!_approachingNotified) {
             AppSettingsStorage.getVibrationEnabled().then((isEnabled) {
@@ -523,7 +524,7 @@ class _RidingScreenState extends State<RidingScreen>
             _approachingNotified = true;
             shouldShowApproachingPopup = true;
           }
-        } else if (!isOneStopAway && !isArrived) {
+        } else if (!isArrived) {
           _approachingNotified = false;
           final currentIdxValue = nextCurrentIdx ?? 0;
           if (currentIdxValue >= 0) {
@@ -532,6 +533,11 @@ class _RidingScreenState extends State<RidingScreen>
                 final suffix = segment.trafficType == 2 ? '정거장' : '역';
                 BackgroundNavigationService.updateStatus('탑승 이동 중', '목적지까지 $remainStops$suffix 남았습니다.');
              }
+          } else {
+             // 접근 중 (탑승 전): 출발 정류장까지 남은 거리 표시
+             final stopsAway = currentIdxValue.abs();
+             final suffix = segment.trafficType == 2 ? '정거장' : '역';
+             BackgroundNavigationService.updateStatus('접근 중', '출발 $suffix까지 $stopsAway$suffix 남았습니다.');
           }
         }
       });
@@ -543,6 +549,10 @@ class _RidingScreenState extends State<RidingScreen>
       }
 
       if (shouldNavigate) {
+        // 도착 확정 → 폴링 즉시 중단하여 중복 nextStep 호출 방지
+        _realtimeTimer?.cancel();
+        _realtimeTimer = null;
+
         // 도착 시점에 즉시 진동 발생 (백그라운드에서도 동작)
         rm.markArrivalVibrationFired();
         AppSettingsStorage.getVibrationEnabled().then((isEnabled) {
@@ -873,15 +883,20 @@ class _RidingScreenState extends State<RidingScreen>
   // ─── 1정거장 전 하차 준비 팝업 ────────────────────────────────────────────
 
   void _showApproachingPopup(String destination) {
+    final suffix = widget.transportType == TransportType.bus ? '정거장' : '역';
+    final icon = widget.transportType == TransportType.bus
+        ? Icons.directions_bus_filled_rounded
+        : Icons.directions_subway_filled_rounded;
+
     showDialog(
       context: context,
       barrierDismissible: true,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        icon: const Icon(Icons.notifications_active_rounded, color: AppColors.primary, size: 40),
+        icon: Icon(icon, color: AppColors.primary, size: 40),
         title: const Text('하차 준비'),
         content: Text(
-          "'$destination'까지 1정거장 남았습니다.\n하차를 준비해 주세요!",
+          "'$destination'까지 1$suffix 남았습니다.\n하차를 준비해 주세요!",
           textAlign: TextAlign.center,
         ),
         actionsAlignment: MainAxisAlignment.center,

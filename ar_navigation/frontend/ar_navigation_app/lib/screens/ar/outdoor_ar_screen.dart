@@ -357,11 +357,13 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
 
   Future<void> _stopCamera({bool immediate = false}) async {
     if (!_cameraInitialized) return;
-    
+
     // 싱글톤 매니저를 통해 리소스를 해제합니다.
     ArCameraManager.instance.release(this, immediate: immediate);
     _cameraController = null;
-    if (mounted) setState(() => _cameraInitialized = false);
+    _cameraInitialized = false;
+    // dispose 중에는 setState 호출 불가 (defunct element 크래시 방지)
+    if (!immediate && mounted) setState(() {});
   }
 
   Future<void> _notifyVibration({required bool isArrival}) async {

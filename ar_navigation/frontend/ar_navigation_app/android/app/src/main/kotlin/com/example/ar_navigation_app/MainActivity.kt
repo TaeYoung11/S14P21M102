@@ -1,6 +1,7 @@
 package com.example.ar_navigation_app
 
 import android.app.KeyguardManager
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -63,6 +64,10 @@ class MainActivity : FlutterActivity() {
                     }
                     "dismissAlightingAlarm" -> {
                         dismissAlightingAlarm()
+                        result.success(true)
+                    }
+                    "clearLockScreenFlags" -> {
+                        clearLockScreenFlags()
                         result.success(true)
                     }
                     else -> result.notImplemented()
@@ -131,6 +136,21 @@ class MainActivity : FlutterActivity() {
                 enableVibration(true)
             }
             nm.createNotificationChannel(channel)
+        }
+    }
+
+    /// 잠금화면 위 표시 플래그를 해제하여 이후 화면이 정상 동작하도록 합니다.
+    private fun clearLockScreenFlags() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(false)
+            setTurnScreenOn(false)
+        } else {
+            @Suppress("DEPRECATION")
+            window.clearFlags(
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
+            )
         }
     }
 
