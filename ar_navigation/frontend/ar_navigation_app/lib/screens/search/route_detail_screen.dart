@@ -11,7 +11,8 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../../css_style.dart';
-import '../../services/unity_ar_launcher.dart';
+import '../../route_flow/route_manager.dart';
+import '../../router.dart';
 import '../home/map/kakao_map_html.dart';
 import 'models/route_api_models.dart';
 import 'models/route_ui_models.dart';
@@ -62,7 +63,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   final Map<int, RealtimePanelData> _realtimePanels =
       <int, RealtimePanelData>{};
   static const Duration _initialRealtimeLoadTimeout = Duration(seconds: 8);
-  final bool _isStartingGuidance = false;
+  bool _isStartingGuidance = false;
 
   // 방향(나침반) + 현재 위치 동기화 상태
   StreamSubscription<CompassEvent>? _compassSubscription;
@@ -971,43 +972,47 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: ElevatedButton(
-              onPressed: (args == null)
+              onPressed: (args == null || _isStartingGuidance)
                   ? null
-                  : () {
-                      // Unity AR 내비게이션 직접 실행
-                      UnityARLauncher.launch(
-                        startLat: args.start.lat!,
-                        startLon: args.start.lng!,
-                        endLat: args.destination.lat!,
-                        endLon: args.destination.lng!,
-                      );
+                  : () async {
+                      setState(() => _isStartingGuidance = true);
+                      try {
+                        final routeManager = RouteManager.instance;
+                        final destination = args.destination;
+                        var routeDetail = _routeDetail;
+                        if (routeDetail == null || routeDetail.segments.any(
+                          (s) => s.pathPoints == null || s.pathPoints!.isEmpty,
+                        )) {
+                          await _loadRouteDetail();
+                          if (!mounted) return;
+                          routeDetail = _routeDetail;
+                        }
+
+                        if (routeDetail != null &&
+                            routeDetail.segments.isNotEmpty) {
+                          final steps = RouteMappingAdapter.buildRouteSteps(
+                            routeDetail.segments,
+                            destinationName: destination.name,
+                          );
+                          routeManager.startJourney(
+                            steps,
+                            routeDetail.segments,
+                            replace: false,
+                          );
+                        } else {
+                          // 폴백
+                          Navigator.pushNamed(
+                            this.context,
+                            Routes.outdoorAr,
+                            arguments: destination.name,
+                          );
+                        }
+                      } finally {
+                        if (mounted) {
+                          setState(() => _isStartingGuidance = false);
+                        }
+                      }
                     },
-                  // [기존 Flutter AR 로직 백업 - 복원 시 위 onPressed를 교체]
-                  // onPressed: (args == null || _isStartingGuidance)
-                  //     ? null
-                  //     : () async {
-                  //         setState(() => _isStartingGuidance = true);
-                  //         try {
-                  //           final routeManager = RouteManager.instance;
-                  //           final destination = args.destination;
-                  //           var routeDetail = _routeDetail;
-                  //           if (routeDetail == null || routeDetail.segments.any(
-                  //             (s) => s.pathPoints == null || s.pathPoints!.isEmpty,
-                  //           )) {
-                  //             await _loadRouteDetail();
-                  //             if (!mounted) return;
-                  //             routeDetail = _routeDetail;
-                  //           }
-                  //           if (routeDetail != null && routeDetail.segments.isNotEmpty) {
-                  //             final steps = RouteMappingAdapter.buildRouteSteps(
-                  //               routeDetail.segments, destinationName: destination.name,
-                  //             );
-                  //             routeManager.startJourney(steps, routeDetail.segments, replace: false);
-                  //           }
-                  //         } finally {
-                  //           if (mounted) setState(() => _isStartingGuidance = false);
-                  //         }
-                  //       },
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
                 minimumSize: const Size(double.infinity, 56),

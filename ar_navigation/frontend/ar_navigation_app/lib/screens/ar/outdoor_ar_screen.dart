@@ -12,6 +12,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 import '../../css_style.dart';
+import '../../services/unity_ar_launcher.dart';
 import '../../route_flow/route_manager.dart';
 import '../../router.dart';
 import '../search/models/route_api_models.dart';
@@ -123,6 +124,9 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     _startLocationTracking();
     _startCompassTracking();
     if (widget.isActive) _prepareCamera();
+
+    // Unity AR 3D 화살표 렌더링을 병렬로 실행 (도보 구간에서만)
+    _launchUnityArIfWalking();
 
     // 초기 상세 경로 패치 (실시간 상세보기에서 가져온 경로와 일치시킴)
     final currentSeg = RouteManager.instance.currentSegment;
@@ -353,6 +357,23 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     } finally {
       _isSettingCamera = false;
     }
+  }
+
+  /// 도보 구간일 때 Unity AR Activity를 병렬 실행하여 3D 화살표를 표시합니다.
+  /// Flutter는 백그라운드에서 GPS 추적/도착 감지/경로 관리를 계속합니다.
+  void _launchUnityArIfWalking() {
+    if (_routeStep?.stepType != StepType.arOutdoor) return;
+    final currentPos = RouteManager.instance.lastPosition;
+    final destLat = _destinationLatitude;
+    final destLng = _destinationLongitude;
+    if (destLat == null || destLng == null) return;
+
+    UnityARLauncher.launch(
+      startLat: currentPos?.latitude ?? _routeStep!.position.latitude,
+      startLon: currentPos?.longitude ?? _routeStep!.position.longitude,
+      endLat: destLat,
+      endLon: destLng,
+    );
   }
 
   Future<void> _stopCamera({bool immediate = false}) async {
