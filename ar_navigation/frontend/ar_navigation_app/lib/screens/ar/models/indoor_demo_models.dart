@@ -37,33 +37,23 @@ class ArPathPoint {
 class IndoorArDemoData {
   static const List<ArPathPoint> defaultPath = [
     ArPathPoint(
-      label: "지하철 역 입구",
+      label: "지하철역 입구",
       coordinate: ArCoordinate(0, 0, 0),
       instruction: "지하철 역 입구로 진입하세요.",
     ),
     ArPathPoint(
-      label: "개찰구1",
+      label: "첫 번째 경로점",
       coordinate: ArCoordinate(0, 0, 2),
-      instruction: "첫 번째 개찰구 방향으로 이동하세요.",
+      instruction: "다음 목적지(개찰구) 방향으로 이동하세요.",
     ),
     ArPathPoint(
-      label: "개찰구2",
-      coordinate: ArCoordinate(0, 0, 4),
-      instruction: "두 번째 개찰구 방향으로 이동하세요.",
-    ),
-    ArPathPoint(
-      label: "개찰구 우",
-      coordinate: ArCoordinate(2, 0, 4),
-      instruction: "우측 개찰구로 이동하세요.",
-    ),
-    ArPathPoint(
-      label: "개찰구 좌",
-      coordinate: ArCoordinate(-2, 0, 4),
-      instruction: "좌측 개찰구로 이동하세요.",
+      label: "두 번째 경로점",
+      coordinate: ArCoordinate(0, 0, 6),
+      instruction: "2번 게이트로 이동하세요.",
     ),
     ArPathPoint(
       label: "지하철 문",
-      coordinate: ArCoordinate(0, 0, 10),
+      coordinate: ArCoordinate(0, 0, 8),
       instruction: "지하철 문 앞(도착)으로 가세요.",
     ),
   ];

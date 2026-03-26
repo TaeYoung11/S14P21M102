@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.PowerManager
 import android.view.WindowManager
+import android.app.Notification
 import androidx.core.app.NotificationCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -126,7 +127,7 @@ class MainActivity : FlutterActivity() {
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = "목적지 도착 시 전체 화면 하차 알림"
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
                 setBypassDnd(true)
                 enableVibration(true)
             }
