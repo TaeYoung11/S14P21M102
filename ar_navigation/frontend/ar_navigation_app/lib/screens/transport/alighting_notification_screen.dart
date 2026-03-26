@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:vibration/vibration.dart';
 import '../../app_settings.dart';
@@ -34,6 +36,7 @@ class _AlightingNotificationScreenState
   late AnimationController _controller;
   late Animation<double> _scaleAnimation;
   bool _isVibrationEnabled = true;
+  Timer? _vibrationRepeatTimer;
 
   @override
   void initState() {
@@ -60,21 +63,39 @@ class _AlightingNotificationScreenState
     if (rm.arrivalVibrationFired) {
       rm.clearArrivalVibrationFired();
       _isVibrationEnabled = await AppSettingsStorage.getVibrationEnabled();
+      // RidingScreen에서 1회 진동은 이미 발생했으므로, 반복 타이머만 시작
+      if (_isVibrationEnabled) _startVibrationRepeat();
       return;
     }
     _isVibrationEnabled = await AppSettingsStorage.getVibrationEnabled();
     if (_isVibrationEnabled) {
-      // 하차 알림 (강한 진동)
       await VibrationUtil.notifyArrival();
+      _startVibrationRepeat();
     }
+  }
+
+  /// 하차 확인 시까지 진동을 주기적으로 반복 (Dart Timer 제어로 확실한 중지 보장)
+  void _startVibrationRepeat() {
+    _vibrationRepeatTimer?.cancel();
+    _vibrationRepeatTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (_isVibrationEnabled) VibrationUtil.notifyArrival();
+    });
+  }
+
+  /// 진동 반복 중지 + 잠금화면 플래그 해제
+  /// 하차 완료/못 내렸어요 클릭 시 반드시 await하여 플래그 해제 후 화면 전환합니다.
+  Future<void> _stopVibration() async {
+    _vibrationRepeatTimer?.cancel();
+    _vibrationRepeatTimer = null;
+    Vibration.cancel();
+    // 잠금화면 위 표시 플래그 해제 → 다음 화면(도보 등)은 잠금화면 뒤로 감춰짐
+    await ForegroundUtil.clearLockScreenFlags();
   }
 
   @override
   void dispose() {
     _controller.dispose();
-    if (_isVibrationEnabled) {
-      Vibration.cancel();
-    }
+    _stopVibration();
     super.dispose();
   }
 
@@ -141,8 +162,9 @@ class _AlightingNotificationScreenState
                       // 취소 버튼: 이전 단계(이동)로 복귀
                       Expanded(
                         child: OutlinedButton(
-                          onPressed: () {
-                            Vibration.cancel();
+                          onPressed: () async {
+                            await _stopVibration();
+                            if (!mounted) return;
                             if (routeManager.isActive) {
                               routeManager.recalculateRoute();
                             } else {
@@ -173,8 +195,9 @@ class _AlightingNotificationScreenState
                       // 확인 버튼: 다음 단계로 전환
                       Expanded(
                         child: ElevatedButton(
-                          onPressed: () {
-                            Vibration.cancel();
+                          onPressed: () async {
+                            await _stopVibration();
+                            if (!mounted) return;
 
                             if (routeManager.isActive) {
                               routeManager.nextStep();

@@ -359,11 +359,13 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
 
   Future<void> _stopCamera({bool immediate = false}) async {
     if (!_cameraInitialized) return;
-    
+
     // 싱글톤 매니저를 통해 리소스를 해제합니다.
     ArCameraManager.instance.release(this, immediate: immediate);
     _cameraController = null;
-    if (mounted) setState(() => _cameraInitialized = false);
+    _cameraInitialized = false;
+    // dispose 중에는 setState 호출 불가 (defunct element 크래시 방지)
+    if (!immediate && mounted) setState(() {});
   }
 
   Future<void> _notifyVibration({required bool isArrival}) async {
@@ -605,10 +607,11 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
               snapped['lat']!,
               snapped['lng']!,
             );
-            if (distToPath > 30) {
-              // 경로 이탈 시 즉시 재탐색 상태로 전환
+            if (distToPath > 80) {
+              // 도보 경로 이탈 시 현재 위치 기반으로 경로만 다시 가져옴 (경로 선택화면 이동 방지)
               _isFetchingRoute = true;
-              RouteManager.instance.recalculateRoute();
+              _hasFetchedRoute = false;
+              _fetchAndSetRoute(corrected);
               return;
             }
           }
