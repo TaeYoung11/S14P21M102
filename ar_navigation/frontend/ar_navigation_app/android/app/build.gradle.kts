@@ -41,6 +41,11 @@ android {
     }
 }
 
+// Unity arcore_client.aar과 Flutter com.google.ar:core 중복 방지
+configurations.all {
+    exclude(group = "com.google.ar", module = "core")
+}
+
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     implementation(project(":unityLibrary"))
