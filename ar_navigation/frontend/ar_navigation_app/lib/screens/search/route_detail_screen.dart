@@ -12,9 +12,9 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../../css_style.dart';
 import '../../router.dart';
+import '../../services/unity_ar_launcher.dart';
 import '../../route_flow/route_manager.dart';
 import '../home/map/kakao_map_html.dart';
-
 import 'models/route_api_models.dart';
 import 'models/route_ui_models.dart';
 import 'services/route_api_service.dart';
@@ -1005,11 +1005,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                             replace: false,
                           );
                         } else {
-                          // 폴백
-                          Navigator.pushNamed(
-                            this.context,
-                            Routes.outdoorAr,
-                            arguments: destination.name,
+                          // 폴백: Unity AR 내비게이션 실행
+                          UnityARLauncher.launch(
+                            startLat: args.start.lat!,
+                            startLon: args.start.lng!,
+                            endLat: destination.lat!,
+                            endLon: destination.lng!,
                           );
                         }
                       } finally {
