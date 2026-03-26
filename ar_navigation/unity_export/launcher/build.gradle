@@ -8,8 +8,7 @@ android {
     namespace "com.DefaultCompany.ar"
     ndkPath "C:/Program Files/Unity/Hub/Editor/2022.3.62f3/Editor/Data/PlaybackEngines/AndroidPlayer/NDK"
 
-    compileSdkVersion 36
-    buildToolsVersion '34.0.0'
+    compileSdk 36
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_11
@@ -17,8 +16,8 @@ android {
     }
 
     defaultConfig {
-        minSdkVersion 30
-        targetSdkVersion 36
+        minSdk 30
+        targetSdk 36
         applicationId 'com.DefaultCompany.ar'
         ndk {
             abiFilters 'arm64-v8a'
@@ -32,7 +31,7 @@ android {
         ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~"
     }
 
-    lintOptions {
+    lint {
         abortOnError false
     }
 
@@ -50,9 +49,9 @@ android {
         }
     }
 
-    packagingOptions {
-        doNotStrip '*/arm64-v8a/*.so'
+    packaging {
         jniLibs {
+            keepDebugSymbols += ['*/arm64-v8a/*.so']
             useLegacyPackaging true
         }
     }

@@ -54,8 +54,20 @@ extern void U3CPlaceAnchorsCoroutineU3Ed__23_System_Collections_Generic_IEnumera
 extern void U3CPlaceAnchorsCoroutineU3Ed__23_System_Collections_IEnumerator_Reset_m841BDF075C44CCD60C235CBE390255C989EA9A6B (void);
 extern void U3CPlaceAnchorsCoroutineU3Ed__23_System_Collections_IEnumerator_get_Current_m57B1D95B48796E5E8ECE696546A4CBFFCE63F44F (void);
 extern void WaypointCoord__ctor_m7F8D3287CF8A04926AD325C75B1222ED8F4D61D1 (void);
+extern void FlutterBridge_Awake_m575F2DDB75B3556D02AB3A5E262C6417253FDB1C (void);
+extern void FlutterBridge_ReceiveCoordinates_m6B7233260407955C8AD3695B5D723D67B93C6C2D (void);
+extern void FlutterBridge_ClearRoute_m1C25785C9CDD159021528ED901B3246D95A0F0D9 (void);
+extern void FlutterBridge_SendToFlutter_m14D47065FE59D0A613FA12A7ABB5927978873E7A (void);
+extern void FlutterBridge__ctor_m8C7C130B9FDDA38785839365E9EC76BFDF6CA44B (void);
 extern void SimplePathConnector_Update_m0F509C1B0AE79BBE8E4FBD9A9C90458B47AB52CF (void);
 extern void SimplePathConnector__ctor_mED3C45052853271C0AB55BC56B2ABDDCD1882DF1 (void);
+extern void UnityMessageManager_get_Instance_m47C1FACD4FB4D64E2F0612ECDF745A603DE63997 (void);
+extern void UnityMessageManager_add_OnFlutterMessage_mB2BF46F8ECD9EC3242F4BA97ADE45E187F51D9DE (void);
+extern void UnityMessageManager_remove_OnFlutterMessage_mE78C4C3AC278F7733DA31AB3DACD7E96B7509670 (void);
+extern void UnityMessageManager_Awake_m1F073A61731A99C308D4A668248137DBD9E7F3C9 (void);
+extern void UnityMessageManager_onMessage_m844E444B72E9D34837224BE24F45BC4582962B97 (void);
+extern void UnityMessageManager_SendMessageToFlutter_m58436B596EA9228CC2CBE497DFD03F58DD589968 (void);
+extern void UnityMessageManager__ctor_mA4511CB120AE9C3096F93F3AC504156301DAB9F7 (void);
 extern void Waypoint__ctor_m6DE0E34AE59F18AB7F0BFCCD477772876C4CBD2C (void);
 extern void RouteData__ctor_mF081AAA61FB38EAC491E8321A0AB8637C5CA688B (void);
 extern void RouteDetailResponse__ctor_m335B8A7404F9ECBF5A7212222AC4FBFFEC586313 (void);
@@ -142,7 +154,7 @@ extern void U3CStartLocationServiceU3Ed__91_System_Collections_IEnumerator_get_C
 extern void SafeAreaScaler_Update_m4C02B57A221CB119573B865749FAEFB0E75F569A (void);
 extern void SafeAreaScaler_MatchRectTransformToSafeArea_m04E6A9A1444C10EDDC3392285A1C5BE523BE8F64 (void);
 extern void SafeAreaScaler__ctor_m61ED2F6F927714C4ED11AA2AEE2A0B9EA79B484B (void);
-static Il2CppMethodPointer s_methodPointers[130] = 
+static Il2CppMethodPointer s_methodPointers[142] = 
 {
 	ARStatusUpdater_Start_m466770FCC65453036AC53A48331A26C25C664CA5,
 	ARStatusUpdater_Update_mC07FF07A760E38B3613CC4740FAA4E9B7E0FA609,
@@ -186,8 +198,20 @@ static Il2CppMethodPointer s_methodPointers[130] =
 	U3CPlaceAnchorsCoroutineU3Ed__23_System_Collections_IEnumerator_Reset_m841BDF075C44CCD60C235CBE390255C989EA9A6B,
 	U3CPlaceAnchorsCoroutineU3Ed__23_System_Collections_IEnumerator_get_Current_m57B1D95B48796E5E8ECE696546A4CBFFCE63F44F,
 	WaypointCoord__ctor_m7F8D3287CF8A04926AD325C75B1222ED8F4D61D1,
+	FlutterBridge_Awake_m575F2DDB75B3556D02AB3A5E262C6417253FDB1C,
+	FlutterBridge_ReceiveCoordinates_m6B7233260407955C8AD3695B5D723D67B93C6C2D,
+	FlutterBridge_ClearRoute_m1C25785C9CDD159021528ED901B3246D95A0F0D9,
+	FlutterBridge_SendToFlutter_m14D47065FE59D0A613FA12A7ABB5927978873E7A,
+	FlutterBridge__ctor_m8C7C130B9FDDA38785839365E9EC76BFDF6CA44B,
 	SimplePathConnector_Update_m0F509C1B0AE79BBE8E4FBD9A9C90458B47AB52CF,
 	SimplePathConnector__ctor_mED3C45052853271C0AB55BC56B2ABDDCD1882DF1,
+	UnityMessageManager_get_Instance_m47C1FACD4FB4D64E2F0612ECDF745A603DE63997,
+	UnityMessageManager_add_OnFlutterMessage_mB2BF46F8ECD9EC3242F4BA97ADE45E187F51D9DE,
+	UnityMessageManager_remove_OnFlutterMessage_mE78C4C3AC278F7733DA31AB3DACD7E96B7509670,
+	UnityMessageManager_Awake_m1F073A61731A99C308D4A668248137DBD9E7F3C9,
+	UnityMessageManager_onMessage_m844E444B72E9D34837224BE24F45BC4582962B97,
+	UnityMessageManager_SendMessageToFlutter_m58436B596EA9228CC2CBE497DFD03F58DD589968,
+	UnityMessageManager__ctor_mA4511CB120AE9C3096F93F3AC504156301DAB9F7,
 	Waypoint__ctor_m6DE0E34AE59F18AB7F0BFCCD477772876C4CBD2C,
 	RouteData__ctor_mF081AAA61FB38EAC491E8321A0AB8637C5CA688B,
 	RouteDetailResponse__ctor_m335B8A7404F9ECBF5A7212222AC4FBFFEC586313,
@@ -281,12 +305,12 @@ extern void GeospatialAnchorHistory_get_CreatedTime_m2C5F45E1C2051B6838DFE492BFB
 extern void GeospatialAnchorHistory_ToString_mEF75221D34F044801DB11C95F4113DD9EFA87CF9_AdjustorThunk (void);
 static Il2CppTokenAdjustorThunkPair s_adjustorThunks[4] = 
 {
-	{ 0x06000036, GeospatialAnchorHistory__ctor_m956B0E194821EF2B3B0A92FE1B451AE3F3F37FCC_AdjustorThunk },
-	{ 0x06000037, GeospatialAnchorHistory__ctor_m3C3946BA26D42C12DBF05ACB0B10C0D2439BFE5D_AdjustorThunk },
-	{ 0x06000038, GeospatialAnchorHistory_get_CreatedTime_m2C5F45E1C2051B6838DFE492BFB1E9E64FB5C76A_AdjustorThunk },
-	{ 0x06000039, GeospatialAnchorHistory_ToString_mEF75221D34F044801DB11C95F4113DD9EFA87CF9_AdjustorThunk },
+	{ 0x06000042, GeospatialAnchorHistory__ctor_m956B0E194821EF2B3B0A92FE1B451AE3F3F37FCC_AdjustorThunk },
+	{ 0x06000043, GeospatialAnchorHistory__ctor_m3C3946BA26D42C12DBF05ACB0B10C0D2439BFE5D_AdjustorThunk },
+	{ 0x06000044, GeospatialAnchorHistory_get_CreatedTime_m2C5F45E1C2051B6838DFE492BFB1E9E64FB5C76A_AdjustorThunk },
+	{ 0x06000045, GeospatialAnchorHistory_ToString_mEF75221D34F044801DB11C95F4113DD9EFA87CF9_AdjustorThunk },
 };
-static const int32_t s_InvokerIndices[130] = 
+static const int32_t s_InvokerIndices[142] = 
 {
 	9437,
 	9437,
@@ -331,6 +355,18 @@ static const int32_t s_InvokerIndices[130] =
 	9302,
 	9437,
 	9437,
+	7487,
+	7487,
+	4178,
+	9437,
+	9437,
+	9437,
+	15939,
+	7487,
+	7487,
+	9437,
+	7487,
+	7487,
 	9437,
 	9437,
 	9437,
@@ -423,7 +459,7 @@ IL2CPP_EXTERN_C const Il2CppCodeGenModule g_AssemblyU2DCSharp_CodeGenModule;
 const Il2CppCodeGenModule g_AssemblyU2DCSharp_CodeGenModule = 
 {
 	"Assembly-CSharp.dll",
-	130,
+	142,
 	s_methodPointers,
 	4,
 	s_adjustorThunks,
