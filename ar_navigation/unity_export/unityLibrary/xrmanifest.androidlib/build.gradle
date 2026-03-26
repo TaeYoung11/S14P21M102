@@ -17,14 +17,13 @@ android {
         }
     }
 
-    compileSdkVersion 36
-    buildToolsVersion '34.0.0'
+    compileSdk 36
     defaultConfig {
-        minSdkVersion 30
-        targetSdkVersion 22
+        minSdk 30
+        targetSdk 22
     }
 
-    lintOptions {
+    lint {
         abortOnError false
     }
 }
