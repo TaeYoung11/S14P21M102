@@ -973,52 +973,43 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: ElevatedButton(
-              onPressed: (args == null || _isStartingGuidance)
+              onPressed: (args == null)
                   ? null
-                  : () async {
-                      setState(() => _isStartingGuidance = true);
-                      try {
-                        final routeManager = RouteManager.instance;
-                        final destination = args.destination;
-
-                        // 최신 상세 경로 및 고정밀 좌표가 로드될 때까지 기다림
-                        var routeDetail = _routeDetail;
-                        if (routeDetail == null ||
-                            routeDetail.segments.any(
-                              (s) =>
-                                  s.pathPoints == null || s.pathPoints!.isEmpty,
-                            )) {
-                          await _loadRouteDetail();
-                          if (!mounted) return;
-                          routeDetail = _routeDetail;
-                        }
-
-                        if (routeDetail != null &&
-                            routeDetail.segments.isNotEmpty) {
-                          final steps = RouteMappingAdapter.buildRouteSteps(
-                            routeDetail.segments,
-                            destinationName: destination.name,
-                          );
-                          routeManager.startJourney(
-                            steps,
-                            routeDetail.segments,
-                            replace: false,
-                          );
-                        } else {
-                          // 폴백: Unity AR 내비게이션 실행
-                          UnityARLauncher.launch(
-                            startLat: args.start.lat!,
-                            startLon: args.start.lng!,
-                            endLat: destination.lat!,
-                            endLon: destination.lng!,
-                          );
-                        }
-                      } finally {
-                        if (mounted) {
-                          setState(() => _isStartingGuidance = false);
-                        }
-                      }
+                  : () {
+                      // Unity AR 내비게이션 직접 실행
+                      UnityARLauncher.launch(
+                        startLat: args.start.lat!,
+                        startLon: args.start.lng!,
+                        endLat: args.destination.lat!,
+                        endLon: args.destination.lng!,
+                      );
                     },
+                  // [기존 Flutter AR 로직 백업 - 복원 시 위 onPressed를 교체]
+                  // onPressed: (args == null || _isStartingGuidance)
+                  //     ? null
+                  //     : () async {
+                  //         setState(() => _isStartingGuidance = true);
+                  //         try {
+                  //           final routeManager = RouteManager.instance;
+                  //           final destination = args.destination;
+                  //           var routeDetail = _routeDetail;
+                  //           if (routeDetail == null || routeDetail.segments.any(
+                  //             (s) => s.pathPoints == null || s.pathPoints!.isEmpty,
+                  //           )) {
+                  //             await _loadRouteDetail();
+                  //             if (!mounted) return;
+                  //             routeDetail = _routeDetail;
+                  //           }
+                  //           if (routeDetail != null && routeDetail.segments.isNotEmpty) {
+                  //             final steps = RouteMappingAdapter.buildRouteSteps(
+                  //               routeDetail.segments, destinationName: destination.name,
+                  //             );
+                  //             routeManager.startJourney(steps, routeDetail.segments, replace: false);
+                  //           }
+                  //         } finally {
+                  //           if (mounted) setState(() => _isStartingGuidance = false);
+                  //         }
+                  //       },
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
                 minimumSize: const Size(double.infinity, 56),

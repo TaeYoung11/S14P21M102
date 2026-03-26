@@ -53,14 +53,6 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <!-- Unity AR Activity (unityLibrary의 Manifest와 속성 충돌 방지를 위해 tools:replace 사용) -->
-        <activity
-            android:name="com.unity3d.player.UnityPlayerActivity"
-            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale|layoutDirection|density"
-            android:hardwareAccelerated="true"
-            android:process=":Unity"
-            tools:replace="android:configChanges,android:hardwareAccelerated" />
-
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
