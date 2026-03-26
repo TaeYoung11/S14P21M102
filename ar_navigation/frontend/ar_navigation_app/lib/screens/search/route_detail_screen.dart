@@ -12,6 +12,9 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../../css_style.dart';
 import '../../router.dart';
+import '../../services/unity_ar_launcher.dart';
+import '../../route_flow/route_manager.dart';
+import '../home/map/kakao_map_html.dart';
 import 'models/route_api_models.dart';
 import 'models/route_ui_models.dart';
 import 'services/route_api_service.dart';
@@ -865,75 +868,149 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       ),
       body: Stack(
         children: [
-          SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (selectedRoute != null) ...[
-                  Text('추천 경로', style: AppTextStyles.muted13),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      Text(
-                        '${selectedRoute.totalTime}분',
-                        style: AppTextStyles.title20Bold.copyWith(
-                          color: AppColors.primaryBlue,
-                          fontSize: 28,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Text(
-                        _buildArrivalText(selectedRoute.totalTime),
-                        style: AppTextStyles.body15Bold,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '요금 ${_formatFare(selectedRoute.totalFare)} · 도보 ${selectedRoute.totalWalk}m',
-                    style: AppTextStyles.muted13,
-                  ),
-                  const SizedBox(height: 20),
-                ],
-                if (_isLoading)
-                  const Center(child: CircularProgressIndicator())
-                else ...[
-                  if (_errorMessage != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 16),
-                      child: Text(_errorMessage!, style: AppTextStyles.muted13),
-                    ),
-                  ..._buildTimeline(args),
-                ],
-                SizedBox(height: 120 + bottomInset),
-              ],
-            ),
-          ),
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: SafeArea(
-              top: false,
-              child: Container(
-                padding: const EdgeInsets.all(20),
+          // 1. Full-screen map background
+          Positioned.fill(child: _buildFullScreenMap()),
+
+          // 2. Draggable Bottom Sheet for route details
+          DraggableScrollableSheet(
+            controller: _sheetController,
+            initialChildSize: 0.45,
+            minChildSize: 0.2,
+            maxChildSize: 0.9,
+            snap: true,
+            builder: (context, scrollController) {
+              _innerScrollController = scrollController;
+              return Container(
                 decoration: const BoxDecoration(
-                  color: Colors.white,
+                  color: Color(0xFFF5F7FB),
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black12,
                       blurRadius: 10,
-                      offset: Offset(0, -5),
+                      offset: Offset(0, -2),
                     ),
                   ],
                 ),
-                child: ElevatedButton(
-                  onPressed: args == null
-                      ? null
-                      : () {
-                          Navigator.pushNamed(
-                            context,
-                            Routes.outdoorAr,
-                            arguments: args.destination.name,
+                child: CustomScrollView(
+                  controller: scrollController,
+                  slivers: [
+                    // Drag Handle
+                    SliverToBoxAdapter(
+                      child: Center(
+                        child: Container(
+                          margin: const EdgeInsets.only(top: 12, bottom: 12),
+                          width: 40,
+                          height: 5,
+                          decoration: BoxDecoration(
+                            color: Colors.grey[400],
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                      ),
+                    ),
+                    // Main Content
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+                      sliver: SliverList(
+                        delegate: SliverChildListDelegate([
+                          if (selectedRoute != null)
+                            _buildSummaryCard(selectedRoute, _routeDetail),
+                          if (_isLoading || _isInitialRealtimeLoading)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 40),
+                              child: Center(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const CircularProgressIndicator(),
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      _isLoading
+                                          ? '경로를 불러오는 중입니다.'
+                                          : '실시간 정보를 불러오는 중입니다.',
+                                      style: AppTextStyles.muted13,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            )
+                          else if (_errorMessage != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 24),
+                              child: Center(
+                                child: Text(
+                                  _errorMessage!,
+                                  style: AppTextStyles.muted13,
+                                ),
+                              ),
+                            )
+                          else
+                            _buildVerticalTimeline(args),
+                          const SizedBox(height: 32),
+                        ]),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black12,
+              blurRadius: 10,
+              offset: Offset(0, -5),
+            ),
+          ],
+        ),
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: ElevatedButton(
+              onPressed: (args == null || _isStartingGuidance)
+                  ? null
+                  : () async {
+                      setState(() => _isStartingGuidance = true);
+                      try {
+                        final routeManager = RouteManager.instance;
+                        final destination = args.destination;
+
+                        // 최신 상세 경로 및 고정밀 좌표가 로드될 때까지 기다림
+                        var routeDetail = _routeDetail;
+                        if (routeDetail == null ||
+                            routeDetail.segments.any(
+                              (s) =>
+                                  s.pathPoints == null || s.pathPoints!.isEmpty,
+                            )) {
+                          await _loadRouteDetail();
+                          if (!mounted) return;
+                          routeDetail = _routeDetail;
+                        }
+
+                        if (routeDetail != null &&
+                            routeDetail.segments.isNotEmpty) {
+                          final steps = RouteMappingAdapter.buildRouteSteps(
+                            routeDetail.segments,
+                            destinationName: destination.name,
+                          );
+                          routeManager.startJourney(
+                            steps,
+                            routeDetail.segments,
+                            replace: false,
+                          );
+                        } else {
+                          // 폴백: Unity AR 내비게이션 실행
+                          UnityARLauncher.launch(
+                            startLat: args.start.lat!,
+                            startLon: args.start.lng!,
+                            endLat: destination.lat!,
+                            endLon: destination.lng!,
                           );
                         }
                       } finally {
