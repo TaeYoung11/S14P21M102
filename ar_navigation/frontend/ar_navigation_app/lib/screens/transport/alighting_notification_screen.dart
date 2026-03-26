@@ -1,10 +1,10 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:vibration/vibration.dart';
 import '../../app_settings.dart';
 import '../../css_style.dart';
 import '../../router.dart';
 import '../../route_flow/route_manager.dart';
+import '../../utils/foreground_util.dart';
 import '../../utils/vibration_util.dart';
 import '../ar/models/route_step.dart';
 import '../ar/models/transport_type.dart';
@@ -38,6 +38,7 @@ class _AlightingNotificationScreenState
   @override
   void initState() {
     super.initState();
+    ForegroundUtil.dismissAlightingAlarm(); // 알람 알림 해제
     _checkVibrationAndTrigger(); // 설정 확인 후 진동 시작
 
     // 알림 아이콘 애니메이션 설정
@@ -53,7 +54,14 @@ class _AlightingNotificationScreenState
   }
 
   /// 설정된 진동 여부를 확인하고 진동을 발생시킵니다.
+  /// RidingScreen에서 이미 진동이 발생한 경우(백그라운드 대응) 중복 실행하지 않습니다.
   Future<void> _checkVibrationAndTrigger() async {
+    final rm = RouteManager.instance;
+    if (rm.arrivalVibrationFired) {
+      rm.clearArrivalVibrationFired();
+      _isVibrationEnabled = await AppSettingsStorage.getVibrationEnabled();
+      return;
+    }
     _isVibrationEnabled = await AppSettingsStorage.getVibrationEnabled();
     if (_isVibrationEnabled) {
       // 하차 알림 (강한 진동)

@@ -22,17 +22,16 @@ Future<void> _backgroundServiceOnStart(ServiceInstance service) async {
     }
   }
 
+  String _currentTitle = '나어디가';
+  String _currentMessage = '현재 백그라운드에서 길 안내 중입니다';
+
   Future<void> tick() async {
     try {
       await ensureForegroundMode();
-      const message = '현재 백그라운드에서 길 안내 중입니다';
-
-
-
       if (service is AndroidServiceInstance) {
         await service.setForegroundNotificationInfo(
-          title: '나어디가',
-          content: message,
+          title: _currentTitle,
+          content: _currentMessage,
         );
       }
     } catch (e) {
@@ -44,6 +43,14 @@ Future<void> _backgroundServiceOnStart(ServiceInstance service) async {
   final timer = Timer.periodic(_kInterval, (_) => tick());
 
   service.on('tick-now').listen((_) => tick());
+
+  service.on('update-status').listen((data) {
+    if (data != null) {
+      if (data['title'] != null) _currentTitle = data['title'];
+      if (data['message'] != null) _currentMessage = data['message'];
+      tick();
+    }
+  });
 
   service.on('stop-service').listen((_) async {
     timer.cancel();
@@ -133,5 +140,12 @@ class BackgroundNavigationService {
         _watchdogBusy = false;
       }
     });
+  }
+
+  // 4. 알림창 정보 업데이트
+  static void updateStatus(String title, String message) {
+    if (_configured) {
+      _service.invoke('update-status', {'title': title, 'message': message});
+    }
   }
 }

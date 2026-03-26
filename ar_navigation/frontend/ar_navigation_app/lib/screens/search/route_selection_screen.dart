@@ -501,20 +501,26 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
       }).toList();
 
       if (filteredPaths.isNotEmpty) {
+        // 경로 카드를 즉시 표시한 뒤, 실시간 enrichment는 백그라운드에서 수행
         setState(() {
-          _routeErrorMessage = '실시간 정보를 분석하여 최적의 경로를 추천하고 있습니다...';
-          _isLoadingRoutes = true;
-        });
-        
-        final enrichedPaths = await _enrichRoutesWithRealtime(filteredPaths);
-        
-        setState(() {
-          _routes = enrichedPaths;
+          _routes = filteredPaths;
           _isLoadingRoutes = false;
           _sortMode = _SortMode.none;
           _isApplyingSort = false;
           _sortRevision++;
           _routeErrorMessage = null;
+        });
+
+        // 실시간 정보 기반 정렬 보정 (비동기, UI 블로킹 없음)
+        // 카드가 자체 로딩한 캐시를 우선 사용하여 중복 API 호출을 방지합니다.
+        _enrichRoutesWithRealtime(filteredPaths).then((enrichedPaths) {
+          if (!mounted) return;
+          setState(() {
+            _routes = enrichedPaths;
+            _sortRevision++;
+          });
+        }).catchError((e) {
+          debugPrint('[RouteSelection] enrichment failed: $e');
         });
       } else {
         setState(() {
@@ -556,14 +562,30 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
     
     final List<_EnrichedPath> enriched = [];
     
+    // 카드가 자체 로딩할 시간을 확보하여 캐시 적중률을 높이고 중복 API 호출을 방지합니다.
+    await Future<void>.delayed(const Duration(seconds: 2));
+    if (!mounted) return paths;
+
     await Future.wait(topPaths.map((path) async {
       try {
-        // 1. 상세 정보 로드
-        final detail = await _routeApiService.searchRouteDetail(
+        // 1. 상세 정보 로드 (카드가 이미 캐시에 저장했으면 재사용)
+        final cacheKey = DetailedRouteCard.buildCacheKey(
+          pathIndex: path.pathIndex,
           start: _startLocation!,
           destination: _destinationLocation!,
-          pathIndex: path.pathIndex,
         );
+        final cached = _DetailedRouteCardState._memoryCache[cacheKey];
+
+        final RouteDetailResponse detail;
+        if (cached != null) {
+          detail = cached.detail;
+        } else {
+          detail = await _routeApiService.searchRouteDetail(
+            start: _startLocation!,
+            destination: _destinationLocation!,
+            pathIndex: path.pathIndex,
+          );
+        }
 
         // [Optimization] 목록 화면에서는 고정밀 좌표(DetailedSegments) 로딩이 필요 없으므로 생략합니다.
         // 이는 수십 건의 불필요한 Mapping API(TMap/ODSay) 호출을 차단합니다.
@@ -577,7 +599,9 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
           final s = updatedDetail.segments[i];
           if (s.trafficType != 1 && s.trafficType != 2) continue;
 
-          final rt = await _fetchRealtimeForEnrichment(s);
+          // 카드가 이미 캐시한 실시간 데이터가 있으면 재사용하여 중복 API 호출 방지
+          final cachedRt = cached?.realtimeCache[i];
+          final rt = cachedRt ?? await _fetchRealtimeForEnrichment(s);
           if (rt != null) {
             // [Optimization] 정렬 가중치 계산 후, 해당 경로의 상세 카드에서 바로 쓸 수 있도록 실시간 데이터도 캐싱합니다.
             final cardCacheKey = DetailedRouteCard.buildCacheKey(
@@ -620,12 +644,6 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
         }
 
         // 3. 메모리 캐시 저장 (DetailedRouteCard에서 즉시 사용)
-        final cacheKey = DetailedRouteCard.buildCacheKey(
-          pathIndex: path.pathIndex,
-          start: _startLocation!,
-          destination: _destinationLocation!,
-        );
-        
         _DetailedRouteCardState._memoryCache[cacheKey] = _RouteCardMemoryCacheEntry(
           detail: updatedDetail,
           detailFetchedAt: DateTime.now(),

@@ -47,18 +47,33 @@ class ArCameraManager {
     _isInitializing = true;
     try {
       if (kDebugMode) debugPrint('[ArCameraManager] Starting new camera initialization for client: ${token.hashCode}');
-      
+
       _cachedCameras ??= await availableCameras();
       if (_cachedCameras == null || _cachedCameras!.isEmpty) return null;
 
-      _controller = CameraController(
+      // dispose가 대기 중이면 초기화를 시도하지 않음
+      if (_isDisposing) {
+        if (kDebugMode) debugPrint('[ArCameraManager] Disposal requested during init setup, aborting.');
+        return null;
+      }
+
+      final controller = CameraController(
         _cachedCameras!.first,
         ResolutionPreset.medium, // 부하 최소화를 위해 medium 사용
         enableAudio: false,
         imageFormatGroup: ImageFormatGroup.jpeg,
       );
 
-      await _controller!.initialize();
+      await controller.initialize();
+
+      // 초기화 완료 후 dispose가 요청되었으면 즉시 정리
+      if (_isDisposing) {
+        if (kDebugMode) debugPrint('[ArCameraManager] Disposal requested during init, disposing new controller.');
+        await controller.dispose().timeout(const Duration(seconds: 4)).catchError((_) => null);
+        return null;
+      }
+
+      _controller = controller;
       if (kDebugMode) debugPrint('[ArCameraManager] Initialization completed at ${DateTime.now()}');
       return _controller;
     } catch (e) {
@@ -99,11 +114,22 @@ class ArCameraManager {
   /// 강제 정리 (로그아웃이나 전체 경로 종료 시)
   Future<void> forceDispose() async {
     _disposeTimer?.cancel();
+
+    // 초기화가 진행 중이면 완료될 때까지 대기하여 레이스 컨디션 방지
+    if (_isInitializing) {
+      if (kDebugMode) debugPrint('[ArCameraManager] Waiting for initialization to complete before disposing...');
+      final sw = Stopwatch()..start();
+      while (_isInitializing && sw.elapsedMilliseconds < 5000) {
+        await Future.delayed(const Duration(milliseconds: 50));
+      }
+      if (kDebugMode) debugPrint('[ArCameraManager] Init wait finished (${sw.elapsedMilliseconds}ms)');
+    }
+
     if (_controller != null && !_isDisposing) {
       if (kDebugMode) debugPrint('[ArCameraManager] Disposing camera resources... (Clients: ${_clients.length})');
       _isDisposing = true;
       _clients.clear();
-      
+
       final toDispose = _controller!;
       _controller = null; // 재진입 시 null임을 미리 알림
 

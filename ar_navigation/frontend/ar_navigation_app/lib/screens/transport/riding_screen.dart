@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../css_style.dart';
+import '../../app_settings.dart';
 import '../../route_flow/route_manager.dart';
 import '../../utils/vibration_util.dart';
 import '../ar/models/route_step.dart';
@@ -12,6 +13,8 @@ import '../search/models/route_ui_models.dart';
 import '../search/services/route_realtime_adapter.dart';
 import '../search/services/route_realtime_loader.dart';
 import '../ar/models/transport_type.dart';
+import '../../background_navigation_service.dart';
+import '../../utils/foreground_util.dart';
 import 'widgets/transit_route_timeline.dart';
 import 'widgets/transport_status_card.dart';
 
@@ -36,7 +39,8 @@ class RidingScreen extends StatefulWidget {
   State<RidingScreen> createState() => _RidingScreenState();
 }
 
-class _RidingScreenState extends State<RidingScreen> {
+class _RidingScreenState extends State<RidingScreen>
+    with WidgetsBindingObserver {
   late final Timer _tipTimer;
   int _tipIndex = 0;
 
@@ -49,6 +53,10 @@ class _RidingScreenState extends State<RidingScreen> {
   RealtimePanelData? _realtimeOrigin;
   RealtimePanelData? _realtimePanel; // UI 출력용 메인 패널
   bool _approachingNotified = false;
+
+  /// 백그라운드에서 도착 감지 후 포그라운드 복귀 시 하차 화면 전환을 실행하기 위한 플래그
+  bool _pendingArrivalNavigation = false;
+  AppLifecycleState _lifecycleState = AppLifecycleState.resumed;
 
   /// 버스가 출발지 정류장을 지나치면(=탑승 완료) true로 세팅 후 돌아오지 않음
   bool _busHasBoarded = false;
@@ -95,10 +103,11 @@ class _RidingScreenState extends State<RidingScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _routeStep = widget.routeStep;
     _routeSegment = _routeStep?.segment;
-    
-    // [Initialization Upgrade] RouteManager에 이미 매칭된 차량 정보가 있다면 
+
+    // [Initialization Upgrade] RouteManager에 이미 매칭된 차량 정보가 있다면
     // 탑승 확인 단계를 거쳐 온 것이므로 즉시 '탑승 완료' 상태로 초기화합니다.
     final rm = RouteManager.instance;
     if (rm.matchedPlateNo != null || rm.matchedVehId != null) {
@@ -118,9 +127,27 @@ class _RidingScreenState extends State<RidingScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _tipTimer.cancel();
     _realtimeTimer?.cancel();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _lifecycleState = state;
+    if (state == AppLifecycleState.resumed && _pendingArrivalNavigation) {
+      _pendingArrivalNavigation = false;
+      // 렌더링 파이프라인이 완전히 복구된 후 화면 전환 실행
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final rm = RouteManager.instance;
+        if (rm.isActive && rm.currentStep?.stepType == StepType.riding) {
+          debugPrint('🔔 [RidingScreen] App resumed → executing pending arrival navigation');
+          rm.nextStep();
+        }
+      });
+    }
   }
 
   // ─── 실시간 API ────────────────────────────────────────────────────────────
@@ -475,6 +502,8 @@ class _RidingScreenState extends State<RidingScreen> {
 
       if (!mounted) return;
 
+      bool shouldShowApproachingPopup = false;
+
       setState(() {
         _originWasSeen = nextOriginWasSeen;
         _busHasBoarded = nextBusHasBoarded;
@@ -486,17 +515,55 @@ class _RidingScreenState extends State<RidingScreen> {
         _realtimePanel = nextRealtimePanel;
 
         if (isOneStopAway && !isArrived) {
+          BackgroundNavigationService.updateStatus('내릴 준비', '다음 정류장이 목적지입니다! 하차를 준비해주세요.');
           if (!_approachingNotified) {
-            VibrationUtil.notifyApproaching();
+            AppSettingsStorage.getVibrationEnabled().then((isEnabled) {
+              if (isEnabled) VibrationUtil.notifyApproaching();
+            });
             _approachingNotified = true;
+            shouldShowApproachingPopup = true;
           }
         } else if (!isOneStopAway && !isArrived) {
           _approachingNotified = false;
+          final currentIdxValue = nextCurrentIdx ?? 0;
+          if (currentIdxValue >= 0) {
+             final remainStops = (totalStopsCount - 1) - currentIdxValue;
+             if (remainStops > 0) {
+                final suffix = segment.trafficType == 2 ? '정거장' : '역';
+                BackgroundNavigationService.updateStatus('탑승 이동 중', '목적지까지 $remainStops$suffix 남았습니다.');
+             }
+          }
         }
       });
 
+      // 1정거장 남음 팝업 (setState 외부에서 실행)
+      if (shouldShowApproachingPopup && mounted) {
+        final destName = segment.endName ?? '목적지';
+        _showApproachingPopup(destName);
+      }
+
       if (shouldNavigate) {
-        rm.nextStep();
+        // 도착 시점에 즉시 진동 발생 (백그라운드에서도 동작)
+        rm.markArrivalVibrationFired();
+        AppSettingsStorage.getVibrationEnabled().then((isEnabled) {
+          if (isEnabled) VibrationUtil.notifyArrival();
+        });
+
+        final destination = segment.endName ?? "도착지";
+        BackgroundNavigationService.updateStatus(
+          '🚩 하차 알림',
+          "'$destination'에 도착했습니다. 안전하게 하차하세요.",
+        );
+
+        if (_lifecycleState == AppLifecycleState.resumed) {
+          // 포그라운드 상태: 즉시 하차 화면으로 전환
+          rm.nextStep();
+        } else {
+          // 백그라운드/잠금 상태: 알람처럼 전체 화면 알림을 띄우고, resumed 콜백에서 화면 전환 실행
+          debugPrint('🔔 [RidingScreen] Arrival detected in background. Showing alarm-style alighting notification...');
+          _pendingArrivalNavigation = true;
+          ForegroundUtil.showAlightingAlarm(destination: destination);
+        }
       }
     } catch (_) {
       if (!mounted) return;
@@ -797,6 +864,37 @@ class _RidingScreenState extends State<RidingScreen> {
                 ),
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ─── 1정거장 전 하차 준비 팝업 ────────────────────────────────────────────
+
+  void _showApproachingPopup(String destination) {
+    showDialog(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        icon: const Icon(Icons.notifications_active_rounded, color: AppColors.primary, size: 40),
+        title: const Text('하차 준비'),
+        content: Text(
+          "'$destination'까지 1정거장 남았습니다.\n하차를 준비해 주세요!",
+          textAlign: TextAlign.center,
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 12),
+            ),
+            child: const Text('확인', style: TextStyle(fontWeight: FontWeight.bold)),
           ),
         ],
       ),
