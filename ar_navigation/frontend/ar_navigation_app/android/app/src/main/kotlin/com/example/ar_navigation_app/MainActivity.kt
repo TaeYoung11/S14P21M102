@@ -10,7 +10,6 @@ import android.content.Intent
 import android.os.Build
 import android.os.PowerManager
 import android.view.WindowManager
-import android.app.Notification
 import androidx.core.app.NotificationCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine

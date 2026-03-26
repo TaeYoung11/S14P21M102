@@ -146,15 +146,22 @@ class RouteMappingAdapter {
 
       if (segment.trafficType == 3) {
         // 도보 구간
+        // 환승 시 같은 정류장(도보 0~30m)이면 도보 스텝을 생략하여
+        // 불필요한 AR 도보 화면이 뜨지 않도록 합니다.
+        final isTransferWalk = i > 0 && i < segments.length - 1;
+        if (isTransferWalk && segment.distance <= 30) {
+          continue;
+        }
+
         String title = segment.endName ?? '경유지';
-        
+
         if (isLastSegment && destinationName != null) {
           title = destinationName;
         } else if (i < segments.length - 1) {
           final nextSeg = segments[i + 1];
           title = nextSeg.startName ?? segment.endName ?? '경유지';
         }
-        
+
         steps.add(RouteStep(
           type: TransportType.walk,
           stepType: StepType.arOutdoor,
