@@ -1,3 +1,5 @@
+ar_navigation/unity_export/**/*.so filter=lfs diff=lfs merge=lfs -text
+ar_navigation/unity_export/**/*.aar filter=lfs diff=lfs merge=lfs -text
 *.tgz filter=lfs diff=lfs merge=lfs -text
 *.apk filter=lfs diff=lfs merge=lfs -text
 *.pptx filter=lfs diff=lfs merge=lfs -text
