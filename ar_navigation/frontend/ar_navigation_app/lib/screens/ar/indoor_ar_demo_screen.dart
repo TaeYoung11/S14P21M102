@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:flutter_compass/flutter_compass.dart';
 
 import '../../css_style.dart';
 import 'models/indoor_demo_models.dart';
@@ -21,7 +22,7 @@ class _IndoorArDemoScreenState extends State<IndoorArDemoScreen>
     with WidgetsBindingObserver {
   // Navigation Data
   final List<ArPathPoint> _path = List.from(IndoorArDemoData.defaultPath);
-  int _targetIndex = 1;
+  int _targetIndex = 1; // 0번은 시작점, 1번이 첫 목표(15m 지점)
   bool _isStarted = false;
 
   // Camera State
@@ -34,6 +35,10 @@ class _IndoorArDemoScreenState extends State<IndoorArDemoScreen>
   ArCoordinate _currentPos = const ArCoordinate(0, 0, 0);
   Timer? _simulationTimer;
   double _remainingDistance = 0.0;
+  double _deviceHeading = 0.0; // 현재 스마트폰이 가리키는 방향 (도)
+  double _initialHeading = 0.0; // 처음 앱을 켰을 때의 방향
+  bool _hasInitialHeading = false; // 초기 방향 설정 여부
+  StreamSubscription? _compassSubscription;
 
   // Projection Constants
   static const double _arVisualRangeMeters = 20.0;
@@ -45,11 +50,29 @@ class _IndoorArDemoScreenState extends State<IndoorArDemoScreen>
     WidgetsBinding.instance.addObserver(this);
     _calculateRemainingDistance();
     _prepareCamera();
+    _initCompass();
+  }
+
+  void _initCompass() {
+    _compassSubscription = FlutterCompass.events?.listen((event) {
+      if (!mounted) return;
+      final heading = event.heading ?? 0.0;
+      
+      setState(() {
+        if (!_hasInitialHeading) {
+          _initialHeading = heading;
+          _hasInitialHeading = true;
+        }
+        // 초기 방향을 0.0으로 하여 상대적인 회전량만 계산
+        _deviceHeading = heading - _initialHeading;
+      });
+    });
   }
 
   @override
   void dispose() {
     _simulationTimer?.cancel();
+    _compassSubscription?.cancel();
     _stopCamera(immediate: true);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -172,10 +195,18 @@ class _IndoorArDemoScreenState extends State<IndoorArDemoScreen>
   }
 
   void _onTargetReachedAndTapped() {
+    // 만약 현재 시뮬레이션이 시작되지 않았고, 첫 화면(인덱스 1)이라면 인덱스 증가 없이 바로 시작
+    if (!_isStarted && _targetIndex == 1 && _currentPos == _path[0].coordinate) {
+        _continueNavigation();
+        return;
+    }
+
     if (_targetIndex < _path.length - 1) {
       setState(() {
         _targetIndex++;
         _calculateRemainingDistance();
+        // 다음 구간 시작 시에도 정면(0.0)을 유지하도록 초기화
+        _hasInitialHeading = false; 
       });
       _continueNavigation();
     } else {
@@ -196,7 +227,6 @@ class _IndoorArDemoScreenState extends State<IndoorArDemoScreen>
     final dz = worldCoord.z - _currentPos.z;
 
     // 2. 현재 이동 방향(진행 방향)을 계산
-    // 현재 _targetIndex를 향해 가고 있으므로, (직전 지점 -> 현재 목표 지점) 벡터가 정면임
     final targetIndex = _targetIndex < _path.length ? _targetIndex : _path.length - 1;
     final prevIndex = (targetIndex > 0) ? targetIndex - 1 : 0;
     
@@ -204,15 +234,19 @@ class _IndoorArDemoScreenState extends State<IndoorArDemoScreen>
     final pathDZ = _path[targetIndex].coordinate.z - _path[prevIndex].coordinate.z;
     
     // 진행 방향의 각도 (라디안)
-    // atan2(x, z)는 z축 기준의 각도를 반환
-    final forwardAngle = math.atan2(pathDX, pathDZ);
+    final pathAngle = math.atan2(pathDX, pathDZ);
 
-    // 3. 상대 벡터를 현재 진행 방향 기준으로 회전 (Local Coordinate로 변환)
-    // 카메라가 항상 진행 방향을 정면으로 보고 있다고 가정 (Rotation Matrix 적용)
-    // 정면(Local Z) = dx * sin(A) + dz * cos(A)
-    // 좌우(Local X) = dx * cos(A) - dz * sin(A)
-    final localX = dx * math.cos(forwardAngle) - dz * math.sin(forwardAngle);
-    final localZ = dx * math.sin(forwardAngle) + dz * math.cos(forwardAngle);
+    // 2.5. 스마트폰의 실제 회전(나침반) 반영
+    // 초기 방향 대비 상대적 회전량(도)을 라디안으로 변환
+    final deviceRotationRad = _deviceHeading * (math.pi / 180.0);
+    
+    // 3. 상대 벡터를 회전 보정 (카메라가 진행 방향 정면을 보고 있다고 가정)
+    // 회전 변환 (2D Rotation Matrix)
+    // 사용자가 오른쪽으로 돌리면(heading 증가), 물체는 왼쪽으로 이동해야 함
+    final angle = pathAngle - deviceRotationRad;
+    
+    final localX = dx * math.cos(angle) - dz * math.sin(angle);
+    final localZ = dx * math.sin(angle) + dz * math.cos(angle);
 
     // 타겟이 현재 진행 방향의 뒤쪽에 있다면 렌더링 안함
     if (localZ < 0.1) return null;
@@ -221,19 +255,22 @@ class _IndoorArDemoScreenState extends State<IndoorArDemoScreen>
     // 시야 범위에 따른 좌우 화면 보정
     final normalizedX = (localX / (_arVisualRangeMeters * 0.4)).clamp(-2.0, 2.0);
     // 거리에 대한 Z 깊이 보정 (0.0=직앞 ~ 1.0=멀리)
-    final normalizedZ = (localZ / _arVisualRangeMeters).clamp(0.0, 1.0);
+    // 타겟에 가까워져도 화면 아래로 완전히 사라지지 않도록 최소 거리(3m) 기준 유지
+    final effectiveZ = localZ.clamp(3.0, _arVisualRangeMeters);
+    final normalizedZ = (effectiveZ / _arVisualRangeMeters);
 
-    // 스크린 Y 지정
+    // 스크린 Y 지정 (수평선 0.45 ~ 바닥 0.95 사이 보간)
     final horizonY = constraints.maxHeight * 0.45;
     final bottomY = constraints.maxHeight * 0.95;
 
-    // 깊이(Z)가 깊어질수록 물체가 작아지고 y가 상승하는 perspective 팩터
-    final perspective = 1.0 / (1.0 + (normalizedZ * 4.0));
+    // 거리에 따른 원근 팩터 (가까울수록 큼)
+    final perspective = 1.0 / (1.0 + (normalizedZ * 5.0));
 
     final screenX = centerX + normalizedX * (constraints.maxWidth * 0.5) * perspective;
-    final screenY = horizonY + (bottomY - horizonY) * perspective;
+    // Y축을 수평선에서 일정 범위 내로 제한하여 타겟 도달 시 화면 정중앙 쪽에 머물게 함
+    final screenY = horizonY + (bottomY - horizonY) * (perspective * 0.4);
 
-    return (offset: Offset(screenX, screenY), perspective: perspective);
+    return (offset: Offset(screenX, screenY), perspective: perspective.clamp(0.1, 1.0));
   }
 
   List<Widget> _buildPathArrows(BoxConstraints constraints) {
@@ -260,16 +297,38 @@ class _IndoorArDemoScreenState extends State<IndoorArDemoScreen>
 
         final proj = _projectCoordinate(interp, constraints);
         if (proj != null && proj.perspective > 0.05) {
+          // 구간의 방향(segmentAngle)과 현재 진행 방향(pathAngle)의 차이를 계산하여 화살표가 꺾이게 표시
+          final segmentDX = end.x - start.x;
+          final segmentDZ = end.z - start.z;
+          final segmentAngle = math.atan2(segmentDX, segmentDZ);
+          
+          // 현재 구간에서는 화살표가 정면(0도)을 바라보게 하고, 
+          // 다음 구간(꺾이는 구간)의 화살표만 해당 방향으로 꺾어줌
+          
+          // 현재 진행을 위해 사용 중인 pathAngle 계산
+          final targetIdx = _targetIndex < _path.length ? _targetIndex : _path.length - 1;
+          final prevIdx = (targetIdx > 0) ? targetIdx - 1 : 0;
+          final pathAngle = math.atan2(
+              _path[targetIdx].coordinate.x - _path[prevIdx].coordinate.x,
+              _path[targetIdx].coordinate.z - _path[prevIdx].coordinate.z
+          );
+
+          final arrowLocalAngle = segmentAngle - pathAngle;
+          final arrowRotation = arrowLocalAngle;
+
           arrows.add(
             Positioned(
               left: proj.offset.dx - (24 * proj.perspective),
               top: proj.offset.dy - (24 * proj.perspective),
               child: Opacity(
                 opacity: (proj.perspective * 1.5).clamp(0.2, 1.0),
-                child: Icon(
-                  Icons.arrow_upward_rounded,
-                  color: AppColors.primary.withValues(alpha: 0.8),
-                  size: 48 * proj.perspective,
+                child: Transform.rotate(
+                  angle: arrowRotation,
+                  child: Icon(
+                    Icons.arrow_upward_rounded,
+                    color: AppColors.primary.withValues(alpha: 0.8),
+                    size: 48 * proj.perspective,
+                  ),
                 ),
               ),
             ),
@@ -396,8 +455,9 @@ class _IndoorArDemoScreenState extends State<IndoorArDemoScreen>
             // 화살표 그리기
             arElements.addAll(_buildPathArrows(constraints));
 
-            // 타겟 마커 그리기
+            // 타겟 마커 그리기 (중간 지점은 라벨 없이 핀만, 마지막만 라벨 표시)
             if (_targetIndex < _path.length) {
+              final isLastTarget = _targetIndex == _path.length - 1;
               final targetPoint = _path[_targetIndex];
               final targetProj = _projectCoordinate(
                 targetPoint.coordinate,
@@ -413,7 +473,8 @@ class _IndoorArDemoScreenState extends State<IndoorArDemoScreen>
                         120 * targetProj.perspective * 1.5,
                     width: 200,
                     child: ArMarkerWidget(
-                      title: targetPoint.label,
+                      // 마지막 지점인 '지하철 문'일 때만 라벨 타이틀 표시
+                      title: isLastTarget ? targetPoint.label : "", 
                       distance: _remainingDistance,
                       scale: targetProj.perspective * 1.5,
                       color: AppColors.primaryBlue,
