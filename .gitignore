@@ -5,6 +5,7 @@
 *.iml
 *.iws
 *.ipr
+*.so
 
 # OS related
 .DS_Store

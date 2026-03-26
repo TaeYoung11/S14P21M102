@@ -1,13 +1,9 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:ar_flutter_plugin_2/ar_flutter_plugin.dart';
-
-import 'package:ar_flutter_plugin_2/managers/ar_session_manager.dart';
-import 'package:ar_flutter_plugin_2/managers/ar_object_manager.dart';
-import 'package:ar_flutter_plugin_2/managers/ar_anchor_manager.dart';
-import 'package:ar_flutter_plugin_2/managers/ar_location_manager.dart';
-import 'package:vector_math/vector_math_64.dart' as vector_math;
+import 'package:camera/camera.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../../css_style.dart';
 import 'models/indoor_demo_models.dart';
@@ -21,342 +17,226 @@ class IndoorArDemoScreen extends StatefulWidget {
   State<IndoorArDemoScreen> createState() => _IndoorArDemoScreenState();
 }
 
-class _IndoorArDemoScreenState extends State<IndoorArDemoScreen> {
-  // AR 관련 매니저 (플러그인)
-  ARSessionManager? _arSessionManager;
-  ARObjectManager? _arObjectManager;
-
-  // 네비게이션 데이터
+class _IndoorArDemoScreenState extends State<IndoorArDemoScreen>
+    with WidgetsBindingObserver {
+  // Navigation Data
   final List<ArPathPoint> _path = List.from(IndoorArDemoData.defaultPath);
   int _targetIndex = 1;
   bool _isStarted = false;
 
-  // 가상 경로 진행을 위한 시뮬레이션 상태
+  // Camera State
+  CameraController? _cameraController;
+  bool _cameraInitialized = false;
+  bool _cameraPermissionDenied = false;
+  bool _isInitializing = false;
+
+  // Simulated State
   ArCoordinate _currentPos = const ArCoordinate(0, 0, 0);
-  ArCoordinate _startSimulatedPos = const ArCoordinate(0, 0, 0);
-  ArCoordinate _targetSimulatedPos = const ArCoordinate(0, 0, 0);
-  double _simulatedProgress = 1.0;
-  static const double _simulatedStepSpeed = 0.05; // 프레임당 5%씩 진행
+  Timer? _simulationTimer;
+  double _remainingDistance = 0.0;
 
-  vector_math.Matrix4? _currentCameraPose;
-  Timer? _poseTimer;
-
-  // 안내 상태
-  String _currentInstruction = "시작 버튼을 눌러 시연을 시작하세요.";
-  String _proximityMessage = "ARCore/ARKit 시각적 형태 추적 대기 중";
-
-  // 상태 로딩
-  bool _isARReady = false;
-
-  // AR 투영 및 상수
+  // Projection Constants
   static const double _arVisualRangeMeters = 20.0;
 
   @override
   void initState() {
     super.initState();
-    ArCameraManager.instance.forceDispose();
+    _currentPos = _path[0].coordinate;
+    WidgetsBinding.instance.addObserver(this);
+    _calculateRemainingDistance();
+    _prepareCamera();
   }
 
   @override
   void dispose() {
-    _poseTimer?.cancel();
-    _arSessionManager?.dispose();
+    _simulationTimer?.cancel();
+    _stopCamera(immediate: true);
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
-  void onARViewCreated(
-    ARSessionManager arSessionManager,
-    ARObjectManager arObjectManager,
-    ARAnchorManager arAnchorManager,
-    ARLocationManager arLocationManager,
-  ) {
-    _arSessionManager = arSessionManager;
-    _arObjectManager = arObjectManager;
-
-    _arSessionManager!.onInitialize(
-      showAnimatedGuide: false, // 가이드 애니메이션(핸드쉐이크) 완전히 끄기
-      showFeaturePoints: false,
-      showPlanes: false,
-      showWorldOrigin: false,
-      handleTaps: false,
-    );
-    _arObjectManager!.onInitialize();
-
-    setState(() {
-      _isARReady = true;
-    });
-  }
-
-  // 세션 시작 시점의 카메라 위치를 기준점(Origin)으로 저장하여 상대 이동량 계산
-  vector_math.Vector3? _sessionOrigin;
-
-  void _startNavigation() async {
-    // 현재 카메라 Pose를 즉시 가져와 기준점으로 설정 시도
-    if (_arSessionManager != null) {
-      try {
-        final initialPose = await _arSessionManager!.getCameraPose();
-        if (initialPose != null) {
-          _sessionOrigin = initialPose.getTranslation();
-        }
-      } catch (_) {}
-    }
-
-    setState(() {
-      _targetIndex = 1;
-      _isStarted = true;
-      _currentInstruction = _path[_targetIndex].instruction;
-      // [Bypass] 주변 인식 여부와 상관없이 즉시 안내 시작 메시지 노출
-      _proximityMessage = "안내 시작! 목적지로 이동하세요.";
-
-      // 엔진이 아직 데이터를 안 줬더라도 초기 기준점을 강제로 설정 (0,0,0 가정)
-      _sessionOrigin ??= vector_math.Vector3.zero();
-    });
-
-    // 30FPS로 AR 카메라 이동량 추적
-    _poseTimer?.cancel();
-    _poseTimer = Timer.periodic(const Duration(milliseconds: 64), (
-      timer,
-    ) async {
-      if (!_isStarted || _arSessionManager == null) return;
-
-      try {
-        // [Hotfix] 플러그인 내부 casting 버그 직접 대응
-        final dynamic rawPose = await (_arSessionManager as dynamic).channel
-            .invokeMethod('getCameraPose', {});
-        vector_math.Matrix4? cameraPose;
-
-        if (rawPose != null) {
-          if (rawPose is Map) {
-            final list = (rawPose['matrix'] as List?)?.cast<double>();
-            if (list != null && list.length == 16) {
-              cameraPose = vector_math.Matrix4.fromList(list);
-            }
-          } else if (rawPose is List) {
-            final list = rawPose.cast<double>();
-            if (list.length == 16) {
-              cameraPose = vector_math.Matrix4.fromList(list);
-            }
-          }
-        }
-
-        if (cameraPose != null && mounted) {
-          if (_simulatedProgress < 1.0) {
-            _simulatedProgress = (_simulatedProgress + _simulatedStepSpeed)
-                .clamp(0.0, 1.0);
-
-            // 극적인 효과를 위해 Ease-in-out 형태의 보간(Smoothstep) 사용
-            final t = _simulatedProgress;
-            final smoothT = t * t * (3 - 2 * t);
-
-            _currentPos = ArCoordinate(
-              _startSimulatedPos.x +
-                  (_targetSimulatedPos.x - _startSimulatedPos.x) * smoothT,
-              _startSimulatedPos.y +
-                  (_targetSimulatedPos.y - _startSimulatedPos.y) * smoothT,
-              _startSimulatedPos.z +
-                  (_targetSimulatedPos.z - _startSimulatedPos.z) * smoothT,
-            );
-          }
-
-          setState(() {
-            _currentCameraPose = cameraPose;
-            _checkTriggers();
-          });
-        }
-      } catch (e) {
-        debugPrint("AR Pose Tracking Error: $e");
-      }
-    });
-  }
-
-  void _checkTriggers() {
-    final targetPoint = _path[_targetIndex];
-    // 거리 계산 (y축 높이는 주로 바닥이므로 크게 중요하지 않으면 평면 변환도 고려 가능)
-    final distance = _currentPos.distanceTo(targetPoint.coordinate);
-
-    if (distance <= 1.0) {
-      // 트리거 범위 1m
-      if (_targetIndex < _path.length - 1) {
-        _targetIndex++;
-        _currentInstruction = _path[_targetIndex].instruction;
-        _proximityMessage = "${targetPoint.label} 통과! 다음 목적지로 이동하세요.";
-      } else {
-        _currentInstruction = "지하철 문 앞에 도착했습니다!";
-        _proximityMessage = "네비게이션 도착 완료!";
-        _isStarted = false;
-        _poseTimer?.cancel();
-      }
-    } else {
-      _proximityMessage =
-          "${targetPoint.label}까지 ${distance.toStringAsFixed(1)}m 남았습니다.";
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _prepareCamera();
+    } else if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      _stopCamera();
     }
   }
 
-  void _advanceSimulatedPosition() {
-    if (!_isStarted || _simulatedProgress < 1.0) return;
+  Future<void> _prepareCamera() async {
+    if (_isInitializing || _cameraInitialized) return;
 
-    if (_targetIndex < _path.length) {
+    final status = await Permission.camera.status;
+    if (!status.isGranted) {
+      final requestStatus = await Permission.camera.request();
+      if (!requestStatus.isGranted) {
+        if (mounted) setState(() => _cameraPermissionDenied = true);
+        return;
+      }
+    }
+
+    try {
+      _isInitializing = true;
+      if (!mounted) return;
+
+      final controller = await ArCameraManager.instance.getController(this);
+      if (controller == null) {
+        if (mounted) setState(() => _cameraPermissionDenied = true);
+        return;
+      }
+
+      if (!mounted) return;
+
+      _cameraController = controller;
       setState(() {
-        _startSimulatedPos = _currentPos;
-        _targetSimulatedPos = _path[_targetIndex].coordinate;
-        _simulatedProgress = 0.0;
+        _cameraInitialized = true;
+        _cameraPermissionDenied = false;
+      });
+    } catch (e) {
+      debugPrint("Camera Manager Error: $e");
+      if (mounted) setState(() => _cameraPermissionDenied = true);
+    } finally {
+      _isInitializing = false;
+    }
+  }
+
+  Future<void> _stopCamera({bool immediate = false}) async {
+    if (!_cameraInitialized) return;
+    ArCameraManager.instance.release(this, immediate: immediate);
+    _cameraController = null;
+    if (mounted) setState(() => _cameraInitialized = false);
+  }
+
+  void _calculateRemainingDistance() {
+    if (_targetIndex < _path.length) {
+      _remainingDistance = _currentPos.distanceTo(
+        _path[_targetIndex].coordinate,
+      );
+    } else {
+      _remainingDistance = 0.0;
+    }
+  }
+
+  void _continueNavigation() {
+    if (_isStarted) return;
+    setState(() {
+      _isStarted = true;
+    });
+
+    _simulationTimer?.cancel();
+    _simulationTimer = Timer.periodic(const Duration(milliseconds: 50), (
+      timer,
+    ) {
+      if (!_isStarted) {
+        timer.cancel();
+        return;
+      }
+
+      if (_targetIndex >= _path.length) {
+        _isStarted = false;
+        timer.cancel();
+        return;
+      }
+
+      final targetCoord = _path[_targetIndex].coordinate;
+      final dx = targetCoord.x - _currentPos.x;
+      final dy = targetCoord.y - _currentPos.y;
+      final dz = targetCoord.z - _currentPos.z;
+      final dist = math.sqrt(dx * dx + dy * dy + dz * dz);
+
+      if (dist < 0.2) {
+        // 0.2m 이내 목표 도달
+        setState(() {
+          _currentPos = targetCoord;
+          // 여기서 멈춤 (사용자 터치 대기)
+          _isStarted = false;
+          timer.cancel();
+          _calculateRemainingDistance();
+        });
+      } else {
+        // 1m당 0.8초 (초당 1.25m, 50ms 프레임당 0.0625m) 이동 처리
+        final stepDistance = (1.0 / 0.8) * 0.05; // speed(m/s) * dt(s)
+        final moveRatio = (stepDistance / dist).clamp(0.0, 1.0);
+        setState(() {
+          _currentPos = ArCoordinate(
+            _currentPos.x + dx * moveRatio,
+            _currentPos.y + dy * moveRatio,
+            _currentPos.z + dz * moveRatio,
+          );
+          _calculateRemainingDistance();
+        });
+      }
+    });
+  }
+
+  void _onTargetReachedAndTapped() {
+    if (_targetIndex < _path.length - 1) {
+      setState(() {
+        _targetIndex++;
+        _calculateRemainingDistance();
+      });
+      _continueNavigation();
+    } else {
+      setState(() {
+        _targetIndex++;
+        _isStarted = false;
+        _remainingDistance = 0.0;
       });
     }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: _advanceSimulatedPosition,
-      behavior: HitTestBehavior.opaque,
-      child: Scaffold(
-        backgroundColor: Colors.black,
-        body: Stack(
-          children: [
-            _buildARBackground(),
-            _buildArView(), // _isStarted 조건 제거하여 상시 렌더링 준비
-            _buildHeader(),
-            _buildControlPanel(),
-            _buildBackButton(),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildARBackground() {
-    return SizedBox.expand(child: ARView(onARViewCreated: onARViewCreated));
-  }
-
-  Widget _buildHeader() {
-    return SafeArea(
-      bottom: false,
-      child: Padding(
-        padding: const EdgeInsets.only(top: 10, left: 70, right: 20),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.6),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.white24),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                "최종 목적지: 지하철 문",
-                style: AppTextStyles.white12SemiBold.copyWith(
-                  color: Colors.white70,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(_currentInstruction, style: AppTextStyles.white16Bold),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildArView() {
-    return Positioned.fill(
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          // 시작되지 않았거나 카메라 데이터가 없으면 그리지 않음
-          if (!_isStarted || _currentCameraPose == null) {
-            return const SizedBox.shrink();
-          }
-
-          List<Widget> arElements = [];
-
-          // 경로선 (화살표) 렌더링
-          arElements.addAll(_buildPathArrows(constraints, _currentCameraPose!));
-
-          // 타겟 목적지 (ArMarkerWidget)
-          final targetPoint = _path[_targetIndex];
-          final targetProj = _projectCoordinate(
-            targetPoint.coordinate,
-            constraints,
-            _currentCameraPose!,
-          );
-
-          if (targetProj != null) {
-            arElements.add(
-              Positioned(
-                left: targetProj.offset.dx - 100,
-                top: targetProj.offset.dy - 120 * targetProj.perspective * 1.5,
-                width: 200,
-                child: ArMarkerWidget(
-                  title: targetPoint.label,
-                  distance: _currentPos.distanceTo(targetPoint.coordinate),
-                  scale: targetProj.perspective * 1.5,
-                  color: AppColors.primaryBlue,
-                ),
-              ),
-            );
-          }
-
-          return Stack(children: arElements);
-        },
-      ),
-    );
   }
 
   ({Offset offset, double perspective})? _projectCoordinate(
     ArCoordinate worldCoord,
     BoxConstraints constraints,
-    vector_math.Matrix4 cameraPose,
   ) {
-    // 1. 카메라의 역행렬(ViewMatrix)을 사용하여 World 좌표 -> Camera Local 좌표 변환
-    final vector_math.Matrix4 viewMatrix = vector_math.Matrix4.copy(cameraPose)
-      ..invert();
+    // 1. 현재 위치에서 타켓까지의 상대 벡터 계산
+    final dx = worldCoord.x - _currentPos.x;
+    final dz = worldCoord.z - _currentPos.z;
 
-    // AR 좌표계의 특성상 World 좌표 타겟 포인트를 Vector3로 변환
-    // worldCoord.z (전진=양수) -> ARCore (전진=음수이므로 -를 붙여 매핑)
-    // 현재 가상 위치(_currentPos)만큼 차감하여 시각적 거리 감소 연출
-    final relativeX = worldCoord.x - _currentPos.x;
-    final relativeY = worldCoord.y - _currentPos.y;
-    final relativeZ = worldCoord.z - _currentPos.z;
-    final worldVec = vector_math.Vector3(relativeX, relativeY, -relativeZ);
+    // 2. 현재 이동 방향(진행 방향)을 계산
+    // 현재 _targetIndex를 향해 가고 있으므로, (직전 지점 -> 현재 목표 지점) 벡터가 정면임
+    final targetIndex = _targetIndex < _path.length ? _targetIndex : _path.length - 1;
+    final prevIndex = (targetIndex > 0) ? targetIndex - 1 : 0;
+    
+    final pathDX = _path[targetIndex].coordinate.x - _path[prevIndex].coordinate.x;
+    final pathDZ = _path[targetIndex].coordinate.z - _path[prevIndex].coordinate.z;
+    
+    // 진행 방향의 각도 (라디안)
+    // atan2(x, z)는 z축 기준의 각도를 반환
+    final forwardAngle = math.atan2(pathDX, pathDZ);
 
-    // 카메라 기준(로컬) 좌표계 변환
-    final localVec = viewMatrix.transform3(worldVec);
+    // 3. 상대 벡터를 현재 진행 방향 기준으로 회전 (Local Coordinate로 변환)
+    // 카메라가 항상 진행 방향을 정면으로 보고 있다고 가정 (Rotation Matrix 적용)
+    // 정면(Local Z) = dx * sin(A) + dz * cos(A)
+    // 좌우(Local X) = dx * cos(A) - dz * sin(A)
+    final localX = dx * math.cos(forwardAngle) - dz * math.sin(forwardAngle);
+    final localZ = dx * math.sin(forwardAngle) + dz * math.cos(forwardAngle);
 
-    double rotatedX = localVec.x;
-    double rotatedZ =
-        -localVec.z; // ARCore 로컬공간 기준 (-)z축이 내 정면. 다시 +로 환산하여 전진 거리 계산
-
-    // 만약 타겟이 내 카메라 위상보다 뒤에 있다면 렌더링 안함
-    if (rotatedZ < 0) return null;
+    // 타겟이 현재 진행 방향의 뒤쪽에 있다면 렌더링 안함
+    if (localZ < 0.1) return null;
 
     final centerX = constraints.maxWidth / 2;
-    // 시야 범위에 따른 좌우 화면 보정 (-2.0 ~ 2.0으로 clamp)
-    final normalizedX = (rotatedX / (_arVisualRangeMeters * 0.5)).clamp(
-      -3.0,
-      3.0,
-    );
+    // 시야 범위에 따른 좌우 화면 보정
+    final normalizedX = (localX / (_arVisualRangeMeters * 0.4)).clamp(-2.0, 2.0);
     // 거리에 대한 Z 깊이 보정 (0.0=직앞 ~ 1.0=멀리)
-    final normalizedZ = (rotatedZ / _arVisualRangeMeters).clamp(0.0, 1.0);
+    final normalizedZ = (localZ / _arVisualRangeMeters).clamp(0.0, 1.0);
 
-    // 카메라 화면 중앙 기준 2D 스크린상 y위치 (수학적 원근 투영 휴리스틱식)
-    final horizonY = constraints.maxHeight * 0.3; // 수평선
-    final bottomY = constraints.maxHeight * 0.65; // 마커 바닥 기저점
+    // 스크린 Y 지정
+    final horizonY = constraints.maxHeight * 0.45;
+    final bottomY = constraints.maxHeight * 0.95;
 
     // 깊이(Z)가 깊어질수록 물체가 작아지고 y가 상승하는 perspective 팩터
-    final perspective = 1.0 / (1.0 + (normalizedZ * 2.5));
+    final perspective = 1.0 / (1.0 + (normalizedZ * 4.0));
 
-    final screenX =
-        centerX + normalizedX * (constraints.maxWidth * 0.5) * perspective;
+    final screenX = centerX + normalizedX * (constraints.maxWidth * 0.5) * perspective;
     final screenY = horizonY + (bottomY - horizonY) * perspective;
 
     return (offset: Offset(screenX, screenY), perspective: perspective);
   }
 
-  List<Widget> _buildPathArrows(
-    BoxConstraints constraints,
-    vector_math.Matrix4 cameraPose,
-  ) {
+  List<Widget> _buildPathArrows(BoxConstraints constraints) {
     List<Widget> arrows = [];
     List<ArCoordinate> segments = [_currentPos];
     for (int i = _targetIndex; i < _path.length; i++) {
@@ -367,29 +247,29 @@ class _IndoorArDemoScreenState extends State<IndoorArDemoScreen> {
       final start = segments[i];
       final end = segments[i + 1];
       double distance = start.distanceTo(end);
-      if (distance < 1.0) continue;
+      if (distance < 0.5) continue;
 
-      int arrowCount = (distance / 3.0).floor();
+      int arrowCount = (distance / 2.0).floor();
       for (int j = 1; j <= arrowCount; j++) {
         double t = j / (arrowCount + 1);
         ArCoordinate interp = ArCoordinate(
           start.x + (end.x - start.x) * t,
-          start.y, // y 높이 고정
+          start.y,
           start.z + (end.z - start.z) * t,
         );
 
-        final proj = _projectCoordinate(interp, constraints, cameraPose);
+        final proj = _projectCoordinate(interp, constraints);
         if (proj != null && proj.perspective > 0.05) {
           arrows.add(
             Positioned(
-              left: proj.offset.dx - (20 * proj.perspective),
-              top: proj.offset.dy - (20 * proj.perspective),
+              left: proj.offset.dx - (24 * proj.perspective),
+              top: proj.offset.dy - (24 * proj.perspective),
               child: Opacity(
-                opacity: (proj.perspective * 1.5).clamp(0.2, 0.8),
+                opacity: (proj.perspective * 1.5).clamp(0.2, 1.0),
                 child: Icon(
                   Icons.arrow_upward_rounded,
-                  color: AppColors.primary.withValues(alpha: 0.7),
-                  size: 40 * proj.perspective,
+                  color: AppColors.primary.withValues(alpha: 0.8),
+                  size: 48 * proj.perspective,
                 ),
               ),
             ),
@@ -400,139 +280,249 @@ class _IndoorArDemoScreenState extends State<IndoorArDemoScreen> {
     return arrows;
   }
 
-  Widget _buildControlPanel() {
-    return Positioned(
-      bottom: 0,
-      left: 0,
-      right: 0,
-      child: Container(
-        decoration: AppDecorations.infoPanel.copyWith(
-          color: Colors.white.withValues(alpha: 0.95),
-        ),
-        child: SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          "True AR Visual Odometry",
-                          style: AppTextStyles.body12Muted.copyWith(
-                            color: AppColors.primary,
-                          ),
-                        ),
-                        Text(
-                          _isStarted
-                              ? "남은 거리: ${_currentPos.distanceTo(_path[_targetIndex].coordinate).toStringAsFixed(1)}m"
-                              : "대기 중",
-                          style: AppTextStyles.body15Bold.copyWith(
-                            color: AppColors.primary,
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (_isStarted)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          "목표: ${_path[_targetIndex].label}",
-                          style: AppTextStyles.body13Bold.copyWith(
-                            color: AppColors.primary,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                if (_isStarted) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    _proximityMessage,
-                    style: AppTextStyles.body13Bold.copyWith(
-                      color: Colors.black87,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 12),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.grey[100],
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    "XYZ: (${_currentPos.x.toStringAsFixed(1)}, ${_currentPos.y.toStringAsFixed(1)}, ${_currentPos.z.toStringAsFixed(1)}) | "
-                    "AR Tracking Ready: $_isARReady",
-                    style: const TextStyle(
-                      fontSize: 10,
-                      color: Colors.grey,
-                      fontFamily: 'monospace',
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                if (!_isStarted)
-                  ElevatedButton(
-                    onPressed: _isARReady ? _startNavigation : null,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _isARReady
-                          ? AppColors.primary
-                          : Colors.grey,
-                      minimumSize: const Size(double.infinity, 56),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      elevation: 4,
-                    ),
-                    child: Text(
-                      _isARReady ? "시연 시작 (AR 엔진 연동)" : "AR 엔진 로딩 대기 중...",
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  )
-                else
-                  Text(
-                    "휴대폰 카메라가 포착하는 현실 공간을 기반으로 위치를 인식합니다.\n(바닥과 사물을 비추며 이동하세요)",
-                    textAlign: TextAlign.center,
-                    style: AppTextStyles.muted13.copyWith(fontSize: 11),
-                  ),
-              ],
-            ),
-          ),
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: GestureDetector(
+        onTap: () {
+          if (!_isStarted && _targetIndex < _path.length) {
+            _onTargetReachedAndTapped();
+          }
+        },
+        behavior: HitTestBehavior.opaque,
+        child: Stack(
+          children: [
+            _buildCameraView(),
+            _buildArTargetIndicator(),
+            _buildHudOverlay(),
+            SafeArea(child: _buildTopBar()),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildBackButton() {
-    return SafeArea(
-      bottom: false,
-      child: Padding(
-        padding: const EdgeInsets.only(top: 10, left: 20),
-        child: IconButton(
-          icon: const CircleAvatar(
-            backgroundColor: Colors.black45,
-            child: Icon(Icons.arrow_back, color: Colors.white),
+  Widget _buildCameraView() {
+    if (_cameraPermissionDenied) {
+      return Container(
+        color: Colors.black,
+        child: const Center(
+          child: Text('카메라 권한 필요', style: AppTextStyles.white16),
+        ),
+      );
+    }
+
+    if (_cameraInitialized &&
+        _cameraController != null &&
+        _cameraController!.value.isInitialized) {
+      return SizedBox.expand(
+        child: FittedBox(
+          fit: BoxFit.cover,
+          child: SizedBox(
+            width: _cameraController!.value.previewSize!.height,
+            height: _cameraController!.value.previewSize!.width,
+            child: CameraPreview(_cameraController!),
           ),
-          onPressed: () => Navigator.pop(context),
+        ),
+      );
+    }
+
+    return Container(
+      color: Colors.black,
+      child: const Center(
+        child: CircularProgressIndicator(color: AppColors.primary),
+      ),
+    );
+  }
+
+  Widget _buildTopBar() {
+    final finalDestination = '지하철 문';
+    final targetName = _targetIndex < _path.length
+        ? _path[_targetIndex].label
+        : '도착 완료!';
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 22),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            decoration: const BoxDecoration(
+              color: Colors.white24,
+              shape: BoxShape.circle,
+            ),
+            child: IconButton(
+              splashRadius: 20,
+              icon: const Icon(Icons.arrow_back, color: Colors.white),
+              onPressed: () => Navigator.pop(context),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '최종 목적지: $finalDestination',
+                  style: AppTextStyles.white16Bold,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  '목표: $targetName',
+                  style: AppTextStyles.white12SemiBold.copyWith(
+                    color: Colors.white70,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildArTargetIndicator() {
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            List<Widget> arElements = [];
+
+            // 화살표 그리기
+            arElements.addAll(_buildPathArrows(constraints));
+
+            // 타겟 마커 그리기
+            if (_targetIndex < _path.length) {
+              final targetPoint = _path[_targetIndex];
+              final targetProj = _projectCoordinate(
+                targetPoint.coordinate,
+                constraints,
+              );
+
+              if (targetProj != null) {
+                arElements.add(
+                  Positioned(
+                    left: targetProj.offset.dx - 100,
+                    top:
+                        targetProj.offset.dy -
+                        120 * targetProj.perspective * 1.5,
+                    width: 200,
+                    child: ArMarkerWidget(
+                      title: targetPoint.label,
+                      distance: _remainingDistance,
+                      scale: targetProj.perspective * 1.5,
+                      color: AppColors.primaryBlue,
+                    ),
+                  ),
+                );
+              }
+            }
+
+            return Stack(children: arElements);
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHudOverlay() {
+    final distanceText = _targetIndex < _path.length
+        ? '${_remainingDistance.toStringAsFixed(0)}m'
+        : '0m';
+    final stopLabel = _targetIndex < _path.length
+        ? _path[_targetIndex].label
+        : '안내 종료 (도착)';
+
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 24),
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 220),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.55),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: Colors.white24),
+              boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 10)],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.near_me_rounded,
+                      color: Colors.white,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      distanceText,
+                      style: AppTextStyles.white16Bold.copyWith(fontSize: 26),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  stopLabel,
+                  style: AppTextStyles.white12SemiBold.copyWith(
+                    color: Colors.white,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 12),
+                if (_targetIndex >= _path.length)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.green.withValues(alpha: 0.2),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Text(
+                      'ARRIVED',
+                      style: TextStyle(
+                        color: Colors.green,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1.1,
+                      ),
+                    ),
+                  )
+                else
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white12,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Text(
+                      'WALK',
+                      style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1.1,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
