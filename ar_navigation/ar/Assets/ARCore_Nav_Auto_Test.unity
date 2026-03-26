@@ -153,14 +153,20 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   earthManager: {fileID: 0}
   anchorManager: {fileID: 0}
+  arCamera: {fileID: 0}
   apiBaseUrl: http://j14m102.p.ssafy.io
   defaultAltitude: 82
-  destLongitude: 127.037241
-  destLatitude: 37.500482
-  waypointPrefab: {fileID: 0}
-  lineMaterial: {fileID: 0}
+  useRelativeAltitude: 1
+  groundOffset: 0.3
+  eyeHeight: 1.5
+  cameraFarClip: 500
   lineWidth: 0.3
   lineColor: {r: 0, g: 1, b: 1, a: 1}
+  curveSubdivisions: 5
+  destLongitude: 127.028574
+  destLatitude: 37.495289
+  waypointPrefab: {fileID: 0}
+  lineMaterial: {fileID: 0}
   statusText: {fileID: 1771326634}
 --- !u!4 &59325274
 Transform:
