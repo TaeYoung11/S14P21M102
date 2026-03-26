@@ -1744,9 +1744,7 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
             )
             .toList();
 
-    if (_isLoadingDetail) {
-      return const SizedBox.shrink();
-    }
+
 
     return GestureDetector(
       onTap: () {
