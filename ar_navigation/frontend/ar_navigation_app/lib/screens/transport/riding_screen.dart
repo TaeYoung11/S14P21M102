@@ -621,6 +621,11 @@ class _RidingScreenState extends State<RidingScreen>
                   realtimePanel: _realtimePanel,
                   isOriginRelative: _realtimeOrigin != null,
                   currentIdx: _currentIdx,
+                  liveDataProvider: () => (
+                    realtimePanel: _realtimePanel,
+                    isOriginRelative: _realtimeOrigin != null,
+                    currentIdx: _currentIdx,
+                  ),
                 ),
                 icon: const Icon(Icons.format_list_bulleted_rounded, size: 16),
                 label: const Text('전체 경로'),
@@ -652,6 +657,11 @@ class _RidingScreenState extends State<RidingScreen>
                       realtimePanel: _realtimePanel,
                       isOriginRelative: _realtimeOrigin != null,
                       currentIdx: _currentIdx,
+                      liveDataProvider: () => (
+                        realtimePanel: _realtimePanel,
+                        isOriginRelative: _realtimeOrigin != null,
+                        currentIdx: _currentIdx,
+                      ),
                     ),
                     icon: const Icon(
                       Icons.format_list_bulleted_rounded,

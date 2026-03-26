@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../../css_style.dart';
 import '../../../route_flow/route_manager.dart';
@@ -286,6 +288,13 @@ class _TimelineNode extends StatelessWidget {
 /// 전체 경로 바텀시트를 띄우는 유틸리티 함수.
 ///
 /// [riding_screen], [subway_status_screen] 등에서 공통으로 사용합니다.
+/// 실시간 데이터를 바텀시트에 전달하기 위한 콜백 타입
+typedef TransitRouteDataProvider = ({
+  RealtimePanelData? realtimePanel,
+  bool isOriginRelative,
+  int? currentIdx,
+});
+
 void showTransitRouteSheet(
   BuildContext context, {
   required RouteSegmentDetail segment,
@@ -293,6 +302,7 @@ void showTransitRouteSheet(
   List<BusArrivalSnapshot>? boardingSnapshots,
   bool isOriginRelative = false,
   int? currentIdx,
+  TransitRouteDataProvider Function()? liveDataProvider,
 }) {
   showModalBottomSheet(
     context: context,
@@ -304,16 +314,18 @@ void showTransitRouteSheet(
       boardingSnapshots: boardingSnapshots,
       isOriginRelative: isOriginRelative,
       currentIdx: currentIdx,
+      liveDataProvider: liveDataProvider,
     ),
   );
 }
 
-class _TransitRouteSheet extends StatelessWidget {
+class _TransitRouteSheet extends StatefulWidget {
   final RouteSegmentDetail segment;
   final RealtimePanelData? realtimePanel;
   final List<BusArrivalSnapshot>? boardingSnapshots;
   final bool isOriginRelative;
   final int? currentIdx;
+  final TransitRouteDataProvider Function()? liveDataProvider;
 
   const _TransitRouteSheet({
     required this.segment,
@@ -321,7 +333,49 @@ class _TransitRouteSheet extends StatelessWidget {
     this.boardingSnapshots,
     this.isOriginRelative = false,
     this.currentIdx,
+    this.liveDataProvider,
   });
+
+  @override
+  State<_TransitRouteSheet> createState() => _TransitRouteSheetState();
+}
+
+class _TransitRouteSheetState extends State<_TransitRouteSheet> {
+  Timer? _refreshTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    // liveDataProvider가 있으면 5초마다 갱신
+    if (widget.liveDataProvider != null) {
+      _refreshTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+        if (mounted) setState(() {});
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    super.dispose();
+  }
+
+  RealtimePanelData? get _realtimePanel {
+    final live = widget.liveDataProvider?.call();
+    return live?.realtimePanel ?? widget.realtimePanel;
+  }
+
+  bool get _isOriginRelative {
+    final live = widget.liveDataProvider?.call();
+    return live?.isOriginRelative ?? widget.isOriginRelative;
+  }
+
+  int? get _currentIdx {
+    final live = widget.liveDataProvider?.call();
+    return live?.currentIdx ?? widget.currentIdx;
+  }
+
+  RouteSegmentDetail get segment => widget.segment;
 
   String get _headerTitle {
     final lane = segment.laneName?.trim();
@@ -398,10 +452,10 @@ class _TransitRouteSheet extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
               child: TransitRouteTimeline(
                 segment: segment,
-                realtimePanel: realtimePanel,
-                boardingSnapshots: boardingSnapshots,
-                isOriginRelative: isOriginRelative,
-                currentIdx: currentIdx,
+                realtimePanel: _realtimePanel,
+                boardingSnapshots: widget.boardingSnapshots,
+                isOriginRelative: _isOriginRelative,
+                currentIdx: _currentIdx,
               ),
             ),
           ),
