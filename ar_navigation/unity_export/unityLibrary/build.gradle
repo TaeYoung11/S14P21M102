@@ -8,7 +8,6 @@ dependencies {
 // Android Resolver Dependencies End
     implementation(name: 'UnityARCore', ext:'aar')
     implementation(name: 'unityandroidpermissions', ext:'aar')
-    // arcore_client는 Flutter의 com.google.ar:core와 중복되므로 compileOnly로 변경
     compileOnly(name: 'arcore_client', ext:'aar')
     implementation(name: 'ARPresto', ext:'aar')
     implementation project('xrmanifest.androidlib')
