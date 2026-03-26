@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../css_style.dart';
 import '../../router.dart';
+import '../../services/unity_ar_launcher.dart';
 import 'models/route_api_models.dart';
 import 'services/route_api_service.dart';
 
@@ -165,10 +166,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                   onPressed: args == null
                       ? null
                       : () {
-                          Navigator.pushNamed(
-                            context,
-                            Routes.outdoorAr,
-                            arguments: args.destination.name,
+                          UnityARLauncher.launch(
+                            startLat: args.start.lat!,
+                            startLon: args.start.lng!,
+                            endLat: args.destination.lat!,
+                            endLon: args.destination.lng!,
                           );
                         },
                   style: ElevatedButton.styleFrom(
