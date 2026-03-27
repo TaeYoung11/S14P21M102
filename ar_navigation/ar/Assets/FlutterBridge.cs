@@ -1,32 +1,29 @@
+using System.Collections;
 using UnityEngine;
 using Newtonsoft.Json.Linq;
 
 /// <summary>
 /// Flutter ↔ Unity 메시지 브릿지.
-/// flutter_unity_widget의 postMessage()로 전달된 메시지를 수신하여
-/// AutoNavController에 좌표를 전달합니다.
+///
+/// 두 가지 방식으로 좌표를 수신합니다:
+/// 1. UnitySendMessage (독립 Activity 실행 시) - UnityPlayerActivity가 Intent extras를 읽어 전달
+/// 2. flutter_unity_widget의 postMessage (임베딩 시)
 ///
 /// 사용법:
 /// 1. 씬에 빈 GameObject를 만들고 이름을 "FlutterBridge"로 설정
 /// 2. 이 스크립트를 해당 GameObject에 부착
 /// 3. AutoNavController 참조를 연결
-///
-/// Flutter 측 호출 예시 (flutter_unity_widget):
-///   unityWidgetController.postMessage(
-///     'FlutterBridge',        // GameObject 이름
-///     'ReceiveCoordinates',   // 메서드 이름
-///     jsonEncode({
-///       'startLat': 37.501484,
-///       'startLon': 127.039514,
-///       'endLat': 37.500482,
-///       'endLon': 127.037241,
-///     }),
-///   );
 /// </summary>
 public class FlutterBridge : MonoBehaviour
 {
     [Header("References")]
     public AutoNavController navController;
+
+    // VPS 대기 후 자동 재시도용 좌표 캐시
+    private string _pendingJson = null;
+    private int _retryCount = 0;
+    private const int MAX_RETRIES = 10;
+    private const float RETRY_INTERVAL = 2.0f;
 
     void Awake()
     {
@@ -39,7 +36,7 @@ public class FlutterBridge : MonoBehaviour
 
     /// <summary>
     /// Flutter에서 좌표 JSON을 수신하여 AR 경로 안내를 시작합니다.
-    /// flutter_unity_widget의 postMessage로 호출됩니다.
+    /// UnitySendMessage 또는 flutter_unity_widget의 postMessage로 호출됩니다.
     ///
     /// JSON 형식: {"startLat":37.5,"startLon":127.0,"endLat":37.5,"endLon":127.0}
     /// </summary>
@@ -73,6 +70,19 @@ public class FlutterBridge : MonoBehaviour
             // 경로 요청 (출발/도착 좌표 직접 지정)
             navController.RequestWalkingRoute(startLat, startLon, endLat, endLon);
 
+            // VPS 미준비 시 자동 재시도를 위해 좌표 캐시
+            if (!navController.IsVpsReady)
+            {
+                Debug.Log("[FlutterBridge] VPS 미준비 - 자동 재시도 예약");
+                _pendingJson = json;
+                _retryCount = 0;
+                StartCoroutine(RetryWhenVpsReady());
+            }
+            else
+            {
+                _pendingJson = null;
+            }
+
             SendToFlutter("route_requested", $"{startLat},{startLon} -> {endLat},{endLon}");
         }
         catch (System.Exception e)
@@ -83,11 +93,41 @@ public class FlutterBridge : MonoBehaviour
     }
 
     /// <summary>
+    /// VPS가 준비될 때까지 대기 후 좌표를 재전송합니다.
+    /// </summary>
+    private IEnumerator RetryWhenVpsReady()
+    {
+        while (_pendingJson != null && _retryCount < MAX_RETRIES)
+        {
+            yield return new WaitForSeconds(RETRY_INTERVAL);
+            _retryCount++;
+
+            if (navController != null && navController.IsVpsReady && _pendingJson != null)
+            {
+                Debug.Log($"[FlutterBridge] VPS 준비됨 - 좌표 재전송 (시도 {_retryCount})");
+                string json = _pendingJson;
+                _pendingJson = null;
+                ReceiveCoordinates(json);
+                yield break;
+            }
+
+            Debug.Log($"[FlutterBridge] VPS 대기 중... ({_retryCount}/{MAX_RETRIES})");
+        }
+
+        if (_pendingJson != null)
+        {
+            Debug.LogWarning("[FlutterBridge] VPS 대기 타임아웃 - 좌표 재전송 포기");
+            _pendingJson = null;
+        }
+    }
+
+    /// <summary>
     /// Flutter에서 경로 초기화 명령을 수신합니다.
     /// </summary>
     public void ClearRoute(string _)
     {
         Debug.Log("[FlutterBridge] 경로 초기화 요청");
+        _pendingJson = null; // 대기 중인 재시도도 취소
 
         if (navController != null)
         {
@@ -99,22 +139,20 @@ public class FlutterBridge : MonoBehaviour
     /// <summary>
     /// Unity → Flutter로 메시지를 전송합니다.
     /// flutter_unity_widget의 onUnityMessage 콜백으로 수신됩니다.
+    /// 독립 Activity 실행 시에는 로그만 출력됩니다.
     /// </summary>
     private void SendToFlutter(string type, string message)
     {
         string json = $"{{\"type\":\"{type}\",\"message\":\"{message}\"}}";
         Debug.Log($"[FlutterBridge] Flutter로 전송: {json}");
 
-        // flutter_unity_widget은 UnityPlayer.UnitySendMessage 대신
-        // Unity → Flutter 방향은 UnityMessageManager를 사용
-        // 아래는 flutter_unity_widget 패키지가 제공하는 방식
         try
         {
             UnityMessageManager.Instance.SendMessageToFlutter(json);
         }
         catch (System.Exception e)
         {
-            Debug.LogWarning($"[FlutterBridge] Flutter 전송 실패 (위젯 미연결): {e.Message}");
+            Debug.LogWarning($"[FlutterBridge] Flutter 전송 실패 (독립 실행 모드): {e.Message}");
         }
     }
 }

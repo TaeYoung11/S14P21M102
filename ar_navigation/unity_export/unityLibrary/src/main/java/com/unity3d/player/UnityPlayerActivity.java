@@ -28,6 +28,10 @@ public class UnityPlayerActivity extends Activity implements IUnityPlayerLifecyc
         return cmdLine;
     }
 
+    // Flutter에서 전달받은 좌표 (Intent extras)
+    private double startLat, startLon, endLat, endLon;
+    private boolean hasCoordinates = false;
+
     // Setup activity layout
     @Override protected void onCreate(Bundle savedInstanceState)
     {
@@ -37,9 +41,70 @@ public class UnityPlayerActivity extends Activity implements IUnityPlayerLifecyc
         String cmdLine = updateUnityCommandLineArguments(getIntent().getStringExtra("unity"));
         getIntent().putExtra("unity", cmdLine);
 
+        // Flutter에서 전달된 좌표를 Intent extras에서 읽기
+        Bundle extras = getIntent().getExtras();
+        if (extras != null) {
+            startLat = extras.getDouble("startLat", 0.0);
+            startLon = extras.getDouble("startLon", 0.0);
+            endLat = extras.getDouble("endLat", 0.0);
+            endLon = extras.getDouble("endLon", 0.0);
+            hasCoordinates = (startLat != 0.0 || startLon != 0.0 || endLat != 0.0 || endLon != 0.0);
+            android.util.Log.d("UnityPlayerActivity",
+                "좌표 수신: start=(" + startLat + "," + startLon + ") end=(" + endLat + "," + endLon + ")");
+        }
+
         mUnityPlayer = new UnityPlayer(this, this);
         setContentView(mUnityPlayer);
         mUnityPlayer.requestFocus();
+
+        // Unity 초기화 완료 후 좌표를 FlutterBridge로 전달 (지연 전송)
+        if (hasCoordinates) {
+            mUnityPlayer.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    sendCoordinatesToUnity();
+                }
+            }, 3000); // Unity 씬 로딩 대기 (3초)
+        }
+    }
+
+    /**
+     * Intent로 받은 좌표를 Unity의 FlutterBridge.ReceiveCoordinates()로 전달합니다.
+     * UnitySendMessage는 메인 스레드에서 호출해야 합니다.
+     */
+    private void sendCoordinatesToUnity() {
+        if (!hasCoordinates) return;
+
+        String json = "{\"startLat\":" + startLat
+                + ",\"startLon\":" + startLon
+                + ",\"endLat\":" + endLat
+                + ",\"endLon\":" + endLon + "}";
+
+        android.util.Log.d("UnityPlayerActivity", "Unity로 좌표 전송: " + json);
+
+        try {
+            // FlutterBridge GameObject의 ReceiveCoordinates 메서드 호출
+            com.unity3d.player.UnityPlayer.UnitySendMessage(
+                "FlutterBridge", "ReceiveCoordinates", json);
+        } catch (Exception e) {
+            android.util.Log.e("UnityPlayerActivity", "Unity 좌표 전송 실패: " + e.getMessage());
+            // 1초 후 재시도 (씬 로딩이 아직 안 끝났을 수 있음)
+            mUnityPlayer.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        String retryJson = "{\"startLat\":" + startLat
+                                + ",\"startLon\":" + startLon
+                                + ",\"endLat\":" + endLat
+                                + ",\"endLon\":" + endLon + "}";
+                        com.unity3d.player.UnityPlayer.UnitySendMessage(
+                            "FlutterBridge", "ReceiveCoordinates", retryJson);
+                    } catch (Exception ex) {
+                        android.util.Log.e("UnityPlayerActivity", "Unity 좌표 재전송 실패: " + ex.getMessage());
+                    }
+                }
+            }, 2000);
+        }
     }
 
     // When Unity player unloaded move task to background

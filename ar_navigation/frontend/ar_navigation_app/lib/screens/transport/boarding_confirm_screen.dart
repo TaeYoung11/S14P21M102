@@ -82,6 +82,7 @@ class _BoardingConfirmScreenState extends State<BoardingConfirmScreen> {
     final segment = _routeSegment;
     if (segment == null) return;
     if (_isRealtimeLoading) return;
+    if (!mounted) return;
 
     setState(() => _isRealtimeLoading = true);
     try {

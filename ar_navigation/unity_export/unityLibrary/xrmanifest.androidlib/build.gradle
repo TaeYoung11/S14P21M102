@@ -20,7 +20,7 @@ android {
     compileSdk 36
     defaultConfig {
         minSdk 30
-        targetSdk 22
+        targetSdk 36
     }
 
     lint {

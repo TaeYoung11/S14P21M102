@@ -15,6 +15,10 @@ class ArCameraManager {
   Timer? _disposeTimer;
   List<CameraDescription>? _cachedCameras;
 
+  // busy-wait 대신 Completer를 사용하여 CPU 스핀 방지
+  Completer<void>? _disposeCompleter;
+  Completer<void>? _initCompleter;
+
   bool get isInitialized => _controller != null && _controller!.value.isInitialized && !_isDisposing;
 
   /// 카메라 컨트롤러를 가져옵니다. 이미 초기화되어 있다면 재사용합니다.
@@ -23,12 +27,10 @@ class ArCameraManager {
     _clients.add(token);
     _disposeTimer?.cancel(); // 새로운 클라이언트가 오면 정리 타이머 취소
 
-    // 이미 해제 중이라면 완료될 때까지 대기
-    if (_isDisposing) {
+    // 이미 해제 중이라면 완료될 때까지 대기 (Completer 기반, CPU 스핀 없음)
+    if (_isDisposing && _disposeCompleter != null) {
       if (kDebugMode) debugPrint('[ArCameraManager] Waiting for disposal to complete...');
-      while (_isDisposing) {
-        await Future.delayed(const Duration(milliseconds: 50));
-      }
+      await _disposeCompleter!.future;
     }
 
     if (_controller != null && _controller!.value.isInitialized) {
@@ -36,15 +38,15 @@ class ArCameraManager {
       return _controller;
     }
 
-    if (_isInitializing) {
+    // 이미 초기화 중이라면 완료될 때까지 대기 (Completer 기반)
+    if (_isInitializing && _initCompleter != null) {
       if (kDebugMode) debugPrint('[ArCameraManager] Already initializing, waiting...');
-      while (_isInitializing) {
-        await Future.delayed(const Duration(milliseconds: 100));
-      }
+      await _initCompleter!.future;
       return _controller;
     }
 
     _isInitializing = true;
+    _initCompleter = Completer<void>();
     try {
       if (kDebugMode) debugPrint('[ArCameraManager] Starting new camera initialization for client: ${token.hashCode}');
 
@@ -82,6 +84,8 @@ class ArCameraManager {
       return null;
     } finally {
       _isInitializing = false;
+      _initCompleter?.complete();
+      _initCompleter = null;
     }
   }
 
@@ -91,10 +95,10 @@ class ArCameraManager {
   void release(Object token, {bool immediate = false}) {
     _clients.remove(token);
     if (kDebugMode) debugPrint('[ArCameraManager] Client released: ${token.hashCode}. Remaining: ${_clients.length}');
-    
+
     if (_clients.isEmpty) {
       if (immediate) {
-        // [Non-blocking] 비동기로 즉성 Dispose 호출하되 caller를 기다리게 하지 않음
+        // [Non-blocking] 비동기로 즉시 Dispose 호출하되 caller를 기다리게 하지 않음
         forceDispose();
       } else {
         _scheduleDispose();
@@ -115,19 +119,21 @@ class ArCameraManager {
   Future<void> forceDispose() async {
     _disposeTimer?.cancel();
 
-    // 초기화가 진행 중이면 완료될 때까지 대기하여 레이스 컨디션 방지
-    if (_isInitializing) {
+    // 초기화가 진행 중이면 완료될 때까지 대기 (Completer + 타임아웃)
+    if (_isInitializing && _initCompleter != null) {
       if (kDebugMode) debugPrint('[ArCameraManager] Waiting for initialization to complete before disposing...');
-      final sw = Stopwatch()..start();
-      while (_isInitializing && sw.elapsedMilliseconds < 5000) {
-        await Future.delayed(const Duration(milliseconds: 50));
-      }
-      if (kDebugMode) debugPrint('[ArCameraManager] Init wait finished (${sw.elapsedMilliseconds}ms)');
+      await _initCompleter!.future.timeout(
+        const Duration(seconds: 5),
+        onTimeout: () {
+          if (kDebugMode) debugPrint('[ArCameraManager] Init wait timed out after 5s');
+        },
+      );
     }
 
     if (_controller != null && !_isDisposing) {
       if (kDebugMode) debugPrint('[ArCameraManager] Disposing camera resources... (Clients: ${_clients.length})');
       _isDisposing = true;
+      _disposeCompleter = Completer<void>();
       _clients.clear();
 
       final toDispose = _controller!;
@@ -144,6 +150,8 @@ class ArCameraManager {
         if (kDebugMode) debugPrint('[ArCameraManager] Dispose error: $e');
       } finally {
         _isDisposing = false;
+        _disposeCompleter?.complete();
+        _disposeCompleter = null;
       }
     }
   }

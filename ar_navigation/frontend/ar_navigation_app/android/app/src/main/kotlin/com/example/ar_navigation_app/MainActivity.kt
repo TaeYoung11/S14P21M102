@@ -27,22 +27,28 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, UNITY_CHANNEL)
             .setMethodCallHandler { call, result ->
                 if (call.method == "launchUnityAR") {
-                    val startLat = call.argument<Double>("startLat") ?: 0.0
-                    val startLon = call.argument<Double>("startLon") ?: 0.0
-                    val endLat = call.argument<Double>("endLat") ?: 0.0
-                    val endLon = call.argument<Double>("endLon") ?: 0.0
+                    try {
+                        val startLat = call.argument<Double>("startLat") ?: 0.0
+                        val startLon = call.argument<Double>("startLon") ?: 0.0
+                        val endLat = call.argument<Double>("endLat") ?: 0.0
+                        val endLon = call.argument<Double>("endLon") ?: 0.0
 
-                    val intent = Intent(
-                        this,
-                        Class.forName("com.unity3d.player.UnityPlayerActivity")
-                    )
-                    intent.putExtra("startLat", startLat)
-                    intent.putExtra("startLon", startLon)
-                    intent.putExtra("endLat", endLat)
-                    intent.putExtra("endLon", endLon)
-                    startActivity(intent)
+                        val unityClass = Class.forName("com.unity3d.player.UnityPlayerActivity")
+                        val intent = Intent(this, unityClass)
+                        intent.putExtra("startLat", startLat)
+                        intent.putExtra("startLon", startLon)
+                        intent.putExtra("endLat", endLat)
+                        intent.putExtra("endLon", endLon)
+                        startActivity(intent)
 
-                    result.success(true)
+                        result.success(true)
+                    } catch (e: ClassNotFoundException) {
+                        android.util.Log.e("MainActivity", "Unity Activity 클래스를 찾을 수 없습니다", e)
+                        result.error("UNITY_CLASS_NOT_FOUND", "UnityPlayerActivity class not found: ${e.message}", null)
+                    } catch (e: Exception) {
+                        android.util.Log.e("MainActivity", "Unity AR 실행 실패", e)
+                        result.error("UNITY_LAUNCH_FAILED", "Failed to launch Unity AR: ${e.message}", null)
+                    }
                 } else {
                     result.notImplemented()
                 }

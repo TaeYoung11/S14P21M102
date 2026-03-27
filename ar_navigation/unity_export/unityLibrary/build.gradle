@@ -28,7 +28,7 @@ android {
 // Android Resolver Exclusions End
 android {
     namespace "com.unity3d.player"
-    ndkPath "C:/Program Files/Unity/Hub/Editor/2022.3.62f3/Editor/Data/PlaybackEngines/AndroidPlayer/NDK"
+    ndkVersion "28.2.13676358"
     compileSdk 36
 
     compileOptions {
