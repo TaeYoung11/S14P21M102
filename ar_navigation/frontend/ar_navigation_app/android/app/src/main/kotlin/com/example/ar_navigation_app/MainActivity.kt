@@ -10,12 +10,17 @@ import android.os.Build
 import android.os.PowerManager
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
+import android.os.Handler
+import android.os.Looper
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private val UNITY_CHANNEL = "com.example.ar_navigation_app/unity"
+    private val UNITY_EVENT_CHANNEL = "com.example.ar_navigation_app/unity_events"
+    private var unityEventSink: EventChannel.EventSink? = null
     private val FOREGROUND_CHANNEL = "com.example.ar_navigation_app/foreground"
     private val ALIGHTING_CHANNEL_ID = "alighting_alarm"
     private val ALIGHTING_NOTIFICATION_ID = 5001
@@ -23,34 +28,69 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
+        // Unity 이벤트 전송용 EventChannel
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, UNITY_EVENT_CHANNEL)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    unityEventSink = events
+                }
+                override fun onCancel(arguments: Any?) {
+                    unityEventSink = null
+                }
+            })
+
         // Unity AR 호출용 MethodChannel
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, UNITY_CHANNEL)
             .setMethodCallHandler { call, result ->
-                if (call.method == "launchUnityAR") {
-                    try {
-                        val startLat = call.argument<Double>("startLat") ?: 0.0
-                        val startLon = call.argument<Double>("startLon") ?: 0.0
-                        val endLat = call.argument<Double>("endLat") ?: 0.0
-                        val endLon = call.argument<Double>("endLon") ?: 0.0
+                when (call.method) {
+                    "launchUnityAR" -> {
+                        try {
+                            val startLat = call.argument<Double>("startLat") ?: 0.0
+                            val startLon = call.argument<Double>("startLon") ?: 0.0
+                            val endLat = call.argument<Double>("endLat") ?: 0.0
+                            val endLon = call.argument<Double>("endLon") ?: 0.0
+                            val waypointsJson = call.argument<String>("waypoints") ?: "[]"
 
-                        val unityClass = Class.forName("com.unity3d.player.UnityPlayerActivity")
-                        val intent = Intent(this, unityClass)
-                        intent.putExtra("startLat", startLat)
-                        intent.putExtra("startLon", startLon)
-                        intent.putExtra("endLat", endLat)
-                        intent.putExtra("endLon", endLon)
-                        startActivity(intent)
+                            // 즉시 로딩 시작 이벤트 전송
+                            unityEventSink?.success("unityLoading")
 
-                        result.success(true)
-                    } catch (e: ClassNotFoundException) {
-                        android.util.Log.e("MainActivity", "Unity Activity 클래스를 찾을 수 없습니다", e)
-                        result.error("UNITY_CLASS_NOT_FOUND", "UnityPlayerActivity class not found: ${e.message}", null)
-                    } catch (e: Exception) {
-                        android.util.Log.e("MainActivity", "Unity AR 실행 실패", e)
-                        result.error("UNITY_LAUNCH_FAILED", "Failed to launch Unity AR: ${e.message}", null)
+                            val unityClass = Class.forName("com.unity3d.player.UnityPlayerActivity")
+                            val intent = Intent(this, unityClass)
+                            intent.putExtra("startLat", startLat)
+                            intent.putExtra("startLon", startLon)
+                            intent.putExtra("endLat", endLat)
+                            intent.putExtra("endLon", endLon)
+                            intent.putExtra("waypointsJson", waypointsJson)
+                            startActivity(intent)
+
+                            // 7.5초 후 Unity 준비 완료 이벤트 전송
+                            Handler(Looper.getMainLooper()).postDelayed({
+                                unityEventSink?.success("unityReady")
+                            }, 4500)
+
+                            result.success(true)
+                        } catch (e: Exception) {
+                            android.util.Log.e("MainActivity", "Unity AR 실행 실패", e)
+                            result.error("UNITY_LAUNCH_FAILED", "Failed to launch Unity AR: ${e.message}", null)
+                        }
                     }
-                } else {
-                    result.notImplemented()
+                    "warmUpUnityAR" -> {
+                        try {
+                            android.util.Log.d("MainActivity", "Warm up Unity AR process requested")
+                            val unityClass = Class.forName("com.unity3d.player.UnityPlayerActivity")
+                            val intent = Intent(this, unityClass)
+                            intent.putExtra("warmup", true) // 웜업 모드 플래그
+                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            startActivity(intent)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            android.util.Log.w("MainActivity", "Unity warm up failed: ${e.message}")
+                            result.success(false)
+                        }
+                    }
+                    else -> {
+                        result.notImplemented()
+                    }
                 }
             }
 

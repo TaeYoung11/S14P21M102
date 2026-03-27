@@ -91,7 +91,9 @@ class _ArMarkerWidgetState extends State<ArMarkerWidget>
                       ),
                       const SizedBox(width: 6),
                       Text(
-                        '${widget.distance.toStringAsFixed(1)}m',
+                        widget.distance.isFinite 
+                          ? '${widget.distance.toStringAsFixed(1)}m'
+                          : '...',
                         style: TextStyle(
                           color: widget.color.withValues(alpha: 0.7),
                           fontSize: 12,

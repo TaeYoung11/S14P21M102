@@ -135,9 +135,6 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     _startCompassTracking();
     if (widget.isActive) _prepareCamera();
 
-    // [테스트] Unity AR 3D 화살표 렌더링 일시 비활성화 — Flutter AR 화면으로 테스트
-    // _launchUnityArIfWalking();
-
     // 초기 상세 경로 패치 (실시간 상세보기에서 가져온 경로와 일치시킴)
     final currentSeg = RouteManager.instance.currentSegment;
     if (currentSeg != null &&
@@ -171,6 +168,29 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
         _destinationLatitude!,
         _destinationLongitude!,
       );
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant OutdoorArScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // [Fix] 안내 단계가 변경되었을 경우 내부 상태 동기화 (에러 방지 및 즉각 대응)
+    if (widget.routeStep != oldWidget.routeStep || widget.isActive != oldWidget.isActive) {
+      debugPrint('[OutdoorAr] didUpdateWidget - Target: ${widget.routeStep?.title}');
+      if (mounted) {
+        setState(() {
+          _routeStep = widget.routeStep;
+          _transportType = _routeStep?.type ?? widget.transportType;
+          _applyInitialTarget();
+          _exitConfirmShown = false;
+          _notifiedApproaching = false;
+          _notifiedArrived = false;
+          _arrivalZoneEnteredAt = null;
+        });
+      }
+      if (widget.isActive && !_cameraInitialized) {
+        _prepareCamera();
+      }
     }
   }
 
@@ -678,7 +698,12 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
             DateTime.now().difference(_arrivalZoneEnteredAt!) >=
                 _arrivalDwellTime;
 
-        if (inArrivalZone && dwellConfirmed) {
+        // [Optimized] 목적지 15m 반경 진입 시 즉시 자동 화면 전환 (사용자 요청 반영)
+        // 기존 3초 체류 시간 대신 15m 이내면 바로 다음 단계로 넘어갑니다.
+        final bool shouldTriggerNext = remainingDistance <= 15.0 || (inArrivalZone && dwellConfirmed);
+
+        if (shouldTriggerNext) {
+          debugPrint('[OutdoorAr] 도달 확인 - 거리: ${remainingDistance.toStringAsFixed(1)}m, 반경: ${arrivalRadius.toStringAsFixed(1)}m');
           if (!_notifiedArrived) {
             _notifiedArrived = true;
             _notifyVibration(isArrival: true);
@@ -737,9 +762,15 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
           }
 
           if (!_exitConfirmShown) {
-            if (_routeStep?.stepType == StepType.destination ||
-                _routeStep?.stepType == StepType.arOutdoor) {
+            // [Optimized] 목적지 도착이나 실외 안내 단계뿐만 아니라 하차 안내 등 모든 상호작용 단계에서 자동 전환 지원
+            final type = _routeStep?.stepType;
+            if (type == StepType.destination ||
+                type == StepType.arOutdoor ||
+                type == StepType.alight) {
               if (RouteManager.instance.isActive) {
+                // 중복 호출 방지를 위해 상태 업데이트 후 전환
+                _notifiedArrived = true;
+                debugPrint('[OutdoorAr] 자동 단계 전환 실행 (Target: ${_routeStep?.title}, Type: $type)');
                 RouteManager.instance.nextStep();
               }
             }
@@ -1025,6 +1056,24 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
   @override
   Widget build(BuildContext context) {
     final routeManager = RouteManager.instance;
+    
+    // [Fix] 라우트 전환 중(isNavigating)이거나 데이터가 없는 경우를 위한 최상위 가드
+    // build의 Stack 내부로 가기 전에 원천 차단하여 하위 위젯의 null/nan 액세스 에러 방지
+    if (routeManager.isNavigating || (_routeStep == null && widget.routeStep == null)) {
+      return Container(
+        color: Colors.black,
+        child: const Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircularProgressIndicator(color: AppColors.primary),
+              SizedBox(height: 12),
+              Text('안내 모드 전환 중...', style: AppTextStyles.white12SemiBold),
+            ],
+          ),
+        ),
+      );
+    }
 
     return PopScope(
       canPop: !routeManager.isActive,
@@ -1060,39 +1109,37 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
       );
     }
 
-    // [Stability] 전환 중에는 카메라 뷰를 즉시 제거하여 BufferQueue 충돌 방지
-    if (RouteManager.instance.isNavigating) {
-      return Container(
-        color: Colors.black,
-        child: const Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CircularProgressIndicator(color: AppColors.primary),
-              SizedBox(height: 12),
-              Text('안내 모드 전환 중...', style: AppTextStyles.white12SemiBold),
-            ],
-          ),
-        ),
-      );
+    // [Fix] 싱글톤 매니저의 상태를 실시간으로 확인하여 해제된 경우 렌더링 차단
+    final manager = ArCameraManager.instance;
+    if (!manager.isInitialized) {
+      _cameraInitialized = false;
+      _cameraController = null;
     }
 
     if (_cameraInitialized &&
-        _cameraController != null &&
-        _cameraController!.value.isInitialized) {
-      return GestureDetector(
-        onTap: _refreshCamera,
-        child: SizedBox.expand(
-          child: FittedBox(
-            fit: BoxFit.cover,
-            child: SizedBox(
-              width: _cameraController!.value.previewSize!.height,
-              height: _cameraController!.value.previewSize!.width,
-              child: CameraPreview(_cameraController!),
+        _cameraController != null) {
+      bool isCtrlReady = false;
+      try {
+        isCtrlReady = _cameraController!.value.isInitialized;
+      } catch (_) {
+        isCtrlReady = false;
+      }
+      
+      if (isCtrlReady) {
+        return GestureDetector(
+          onTap: _refreshCamera,
+          child: SizedBox.expand(
+            child: FittedBox(
+              fit: BoxFit.cover,
+              child: SizedBox(
+                width: _cameraController!.value.previewSize!.height,
+                height: _cameraController!.value.previewSize!.width,
+                child: CameraPreview(_cameraController!),
+              ),
             ),
           ),
-        ),
-      );
+        );
+      }
     }
 
     return Container(
@@ -1361,21 +1408,22 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
                     child: const SizedBox.expand(),
                   ),
                 // Floating Label & 3D Pin
-                Positioned(
-                  left: x - 100, // Center horizontally
-                  top:
-                      y -
-                      120 *
-                          perspective *
-                          1.5, // Position so bottom points to (x,y)
-                  width: 200,
-                  child: ArMarkerWidget(
-                    title: _targetEntrance,
-                    distance: _arTargetDistanceMeters ?? 0,
-                    scale: perspective * 1.5,
-                    color: markerColor,
+                if (x.isFinite && y.isFinite && perspective.isFinite)
+                  Positioned(
+                    left: x - 100, // Center horizontally
+                    top:
+                        y -
+                        120 *
+                            perspective *
+                            1.5, // Position so bottom points to (x,y)
+                    width: 200,
+                    child: ArMarkerWidget(
+                      title: _targetEntrance,
+                      distance: _arTargetDistanceMeters ?? 0,
+                      scale: perspective * 1.5,
+                      color: markerColor,
+                    ),
                   ),
-                ),
               ],
             );
           },

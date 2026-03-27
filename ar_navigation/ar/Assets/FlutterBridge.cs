@@ -42,7 +42,7 @@ public class FlutterBridge : MonoBehaviour
     /// </summary>
     public void ReceiveCoordinates(string json)
     {
-        Debug.Log($"[FlutterBridge] 좌표 수신: {json}");
+        Debug.Log($"[FlutterBridge] 데이터 수신: {json}");
 
         if (navController == null)
         {
@@ -58,32 +58,61 @@ public class FlutterBridge : MonoBehaviour
         try
         {
             JObject data = JObject.Parse(json);
-            double startLat = data["startLat"].Value<double>();
-            double startLon = data["startLon"].Value<double>();
-            double endLat = data["endLat"].Value<double>();
-            double endLon = data["endLon"].Value<double>();
+            double startLat = data["startLat"]?.Value<double>() ?? 0;
+            double startLon = data["startLon"]?.Value<double>() ?? 0;
+            double endLat = data["endLat"]?.Value<double>() ?? 0;
+            double endLon = data["endLon"]?.Value<double>() ?? 0;
 
             // 목적지 좌표 업데이트
             navController.destLatitude = endLat;
             navController.destLongitude = endLon;
 
-            // 경로 요청 (출발/도착 좌표 직접 지정)
-            navController.RequestWalkingRoute(startLat, startLon, endLat, endLon);
-
-            // VPS 미준비 시 자동 재시도를 위해 좌표 캐시
-            if (!navController.IsVpsReady)
+            // Flutter에서 직접 전달한 waypoints가 있는지 확인
+            JArray waypoints = data["waypoints"] as JArray;
+            if (waypoints != null && waypoints.Count > 0)
             {
-                Debug.Log("[FlutterBridge] VPS 미준비 - 자동 재시도 예약");
-                _pendingJson = json;
-                _retryCount = 0;
-                StartCoroutine(RetryWhenVpsReady());
+                Debug.Log($"[FlutterBridge] {waypoints.Count}개의 직접 경로(waypoints) 수신");
+                List<WaypointCoord> coords = new List<WaypointCoord>();
+                foreach (var wp in waypoints)
+                {
+                    coords.Add(new WaypointCoord
+                    {
+                        latitude = wp["lat"]?.Value<double>() ?? 0,
+                        longitude = wp["lng"]?.Value<double>() ?? 0,
+                        altitude = 0 // AutoNavController에서 지면 고도로 자동 계산됨
+                    });
+                }
+
+                if (navController.IsVpsReady)
+                {
+                    navController.PlaceAnchorsFromCoordinates(coords);
+                    _pendingJson = null;
+                }
+                else
+                {
+                    Debug.Log("[FlutterBridge] VPS 미준비 - 경로 배치 예약");
+                    _pendingJson = json;
+                    _retryCount = 0;
+                    StopAllCoroutines();
+                    StartCoroutine(RetryWhenVpsReady());
+                }
             }
             else
             {
-                _pendingJson = null;
+                // waypoints가 없으면 기존 방식(API 요청)으로 진행
+                Debug.Log("[FlutterBridge] waypoints 없음 - 기존 API 요청 수행");
+                navController.RequestWalkingRoute(startLat, startLon, endLat, endLon);
+                
+                if (!navController.IsVpsReady)
+                {
+                    _pendingJson = json;
+                    _retryCount = 0;
+                    StopAllCoroutines();
+                    StartCoroutine(RetryWhenVpsReady());
+                }
             }
 
-            SendToFlutter("route_requested", $"{startLat},{startLon} -> {endLat},{endLon}");
+            SendToFlutter("route_processed", "ok");
         }
         catch (System.Exception e)
         {

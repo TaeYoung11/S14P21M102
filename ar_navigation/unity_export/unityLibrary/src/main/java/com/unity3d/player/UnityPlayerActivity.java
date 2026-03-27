@@ -28,8 +28,9 @@ public class UnityPlayerActivity extends Activity implements IUnityPlayerLifecyc
         return cmdLine;
     }
 
-    // Flutter에서 전달받은 좌표 (Intent extras)
+    // Flutter에서 전달받은 좌표 및 경로 (Intent extras)
     private double startLat, startLon, endLat, endLon;
+    private String waypointsJson = "[]";
     private boolean hasCoordinates = false;
 
     // Setup activity layout
@@ -48,9 +49,10 @@ public class UnityPlayerActivity extends Activity implements IUnityPlayerLifecyc
             startLon = extras.getDouble("startLon", 0.0);
             endLat = extras.getDouble("endLat", 0.0);
             endLon = extras.getDouble("endLon", 0.0);
+            waypointsJson = extras.getString("waypointsJson", "[]");
             hasCoordinates = (startLat != 0.0 || startLon != 0.0 || endLat != 0.0 || endLon != 0.0);
             android.util.Log.d("UnityPlayerActivity",
-                "좌표 수신: start=(" + startLat + "," + startLon + ") end=(" + endLat + "," + endLon + ")");
+                "데이터 수신: start=(" + startLat + "," + startLon + ") end=(" + endLat + "," + endLon + ") points=" + waypointsJson);
         }
 
         mUnityPlayer = new UnityPlayer(this, this);
@@ -64,7 +66,13 @@ public class UnityPlayerActivity extends Activity implements IUnityPlayerLifecyc
                 public void run() {
                     sendCoordinatesToUnity();
                 }
-            }, 3000); // Unity 씬 로딩 대기 (3초)
+            }, 1000); // Unity 씬 로딩 대기 (1초)
+        }
+
+        // 웜업 모드인 경우 즉시 백그라운드로 이동
+        if (extras != null && extras.getBoolean("warmup", false)) {
+            android.util.Log.d("UnityPlayerActivity", "Warm-up task being sent to background");
+            moveTaskToBack(true);
         }
     }
 
@@ -78,7 +86,8 @@ public class UnityPlayerActivity extends Activity implements IUnityPlayerLifecyc
         String json = "{\"startLat\":" + startLat
                 + ",\"startLon\":" + startLon
                 + ",\"endLat\":" + endLat
-                + ",\"endLon\":" + endLon + "}";
+                + ",\"endLon\":" + endLon
+                + ",\"waypoints\":" + (waypointsJson != null ? waypointsJson : "[]") + "}";
 
         android.util.Log.d("UnityPlayerActivity", "Unity로 좌표 전송: " + json);
 
@@ -96,7 +105,8 @@ public class UnityPlayerActivity extends Activity implements IUnityPlayerLifecyc
                         String retryJson = "{\"startLat\":" + startLat
                                 + ",\"startLon\":" + startLon
                                 + ",\"endLat\":" + endLat
-                                + ",\"endLon\":" + endLon + "}";
+                                + ",\"endLon\":" + endLon
+                                + ",\"waypoints\":" + (waypointsJson != null ? waypointsJson : "[]") + "}";
                         com.unity3d.player.UnityPlayer.UnitySendMessage(
                             "FlutterBridge", "ReceiveCoordinates", retryJson);
                     } catch (Exception ex) {
@@ -124,6 +134,22 @@ public class UnityPlayerActivity extends Activity implements IUnityPlayerLifecyc
         // replace the intent with the one caught here.
         setIntent(intent);
         mUnityPlayer.newIntent(intent);
+
+        // 새 인텐트에서 좌표 정보 다시 읽기
+        Bundle extras = intent.getExtras();
+        if (extras != null) {
+            startLat = extras.getDouble("startLat", 0.0);
+            startLon = extras.getDouble("startLon", 0.0);
+            endLat = extras.getDouble("endLat", 0.0);
+            endLon = extras.getDouble("endLon", 0.0);
+            waypointsJson = extras.getString("waypointsJson", "[]");
+            hasCoordinates = (startLat != 0.0 || startLon != 0.0 || endLat != 0.0 || endLon != 0.0);
+            
+            if (hasCoordinates) {
+                android.util.Log.d("UnityPlayerActivity", "New coordinates received in onNewIntent, sending to Unity...");
+                sendCoordinatesToUnity();
+            }
+        }
     }
 
     // Quit Unity

@@ -19,7 +19,14 @@ class ArCameraManager {
   Completer<void>? _disposeCompleter;
   Completer<void>? _initCompleter;
 
-  bool get isInitialized => _controller != null && _controller!.value.isInitialized && !_isDisposing;
+  bool get isInitialized {
+    if (_controller == null || _isDisposing) return false;
+    try {
+      return _controller!.value.isInitialized;
+    } catch (_) {
+      return false;
+    }
+  }
 
   /// 카메라 컨트롤러를 가져옵니다. 이미 초기화되어 있다면 재사용합니다.
   /// [token]은 통상적으로 화면(State) 자신을 전달합니다.
