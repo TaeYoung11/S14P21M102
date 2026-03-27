@@ -25,109 +25,184 @@ class FavoriteDestinationsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 20, 16, 12),
-        child: ListView(
-          children: [
-            const SizedBox(height: 12),
-            Text('경로 즐겨찾기', style: AppTextStyles.title16Bold),
-            const SizedBox(height: 8),
-            Text(
-              '탭하면 길찾기 화면으로 이동하고 출발지/목적지가 자동 입력됩니다.',
-              style: AppTextStyles.muted13,
+    return Scaffold(
+      backgroundColor: AppColors.scaffoldBg,
+      body: SafeArea(
+        child: CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFF3B82F6), Color(0xFF2563EB)],
+                            ),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(Icons.bookmark_rounded, color: Colors.white, size: 20),
+                        ),
+                        const SizedBox(width: 12),
+                        const Text('즐겨찾기', style: AppTextStyles.title24Bold),
+                      ],
+                    ),
+                    const SizedBox(height: 24),
+                    _SectionHeader(
+                      icon: Icons.star_rounded,
+                      iconColor: AppColors.amber,
+                      title: '저장된 경로',
+                      subtitle: '탭하면 길찾기 화면으로 이동합니다',
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                ),
+              ),
             ),
-            const SizedBox(height: 12),
             if (routeFavorites.isEmpty)
-              const _EmptySection(message: '아직 저장된 경로가 없습니다.')
-            else
-              ...routeFavorites.map((route) {
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: _RouteTile(
-                    route: route,
-                    favorite: true,
-                    onTap: () => onSelectRoute(route),
-                    onDelete: () => onRemoveRoute(route),
-                    deleteTooltip: '경로 즐겨찾기 삭제',
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: _EmptySection(
+                    icon: Icons.bookmark_border_rounded,
+                    message: '아직 저장된 경로가 없습니다',
                   ),
-                );
-              }),
-            const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text('최근 경로', style: AppTextStyles.title16Bold),
-                if (recentRoutes.isNotEmpty)
-                  TextButton(
-                    onPressed: () {
-                      showDialog(
-                        context: context,
-                        builder: (context) => AlertDialog(
-                          title: const Text('최근 경로 삭제'),
-                          content: const Text('모든 최근 경로를 삭제하시겠습니까?'),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(context),
-                              child: const Text('취소'),
+                ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                sliver: SliverList(
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _RouteTile(
+                        route: routeFavorites[index],
+                        favorite: true,
+                        onTap: () => onSelectRoute(routeFavorites[index]),
+                        onDelete: () => onRemoveRoute(routeFavorites[index]),
+                        deleteTooltip: '경로 즐겨찾기 삭제',
+                      ),
+                    ),
+                    childCount: routeFavorites.length,
+                  ),
+                ),
+              ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        _SectionHeader(
+                          icon: Icons.history_rounded,
+                          iconColor: AppColors.muted,
+                          title: '최근 경로',
+                        ),
+                        if (recentRoutes.isNotEmpty)
+                          TextButton(
+                            onPressed: () {
+                              showDialog(
+                                context: context,
+                                builder: (context) => AlertDialog(
+                                  title: const Text('최근 경로 삭제'),
+                                  content: const Text('모든 최근 경로를 삭제하시겠습니까?'),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.pop(context),
+                                      child: const Text('취소'),
+                                    ),
+                                    TextButton(
+                                      onPressed: () {
+                                        onClearRecentRoutes();
+                                        Navigator.pop(context);
+                                      },
+                                      child: const Text('삭제', style: TextStyle(color: AppColors.danger)),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                             ),
-                            TextButton(
-                              onPressed: () {
-                                onClearRecentRoutes();
-                                Navigator.pop(context);
-                              },
-                              child: const Text('삭제', style: TextStyle(color: Colors.redAccent)),
+                            child: Text(
+                              '전체 삭제',
+                              style: AppTextStyles.muted13.copyWith(
+                                color: AppColors.danger,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
-                          ],
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                ),
+              ),
+            ),
+            if (recentRoutes.isEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: _EmptySection(
+                    icon: Icons.history_rounded,
+                    message: '최근 경로가 없습니다',
+                  ),
+                ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+                sliver: SliverList(
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) {
+                      final route = recentRoutes[index];
+                      final alreadyFavorite = routeFavorites.any(route.isSameRoute);
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: _RouteTile(
+                          route: route,
+                          favorite: alreadyFavorite,
+                          onTap: () => onSelectRoute(route),
+                          onDelete: () => onRemoveRecentRoute(route),
+                          deleteTooltip: '최근 경로 삭제',
+                          onFavorite: alreadyFavorite
+                              ? null
+                              : () async {
+                                  final added = await onAddRouteFavorite(route);
+                                  if (!context.mounted) {
+                                    return;
+                                  }
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        added ? '경로 즐겨찾기에 추가되었습니다.' : '이미 저장된 경로입니다.',
+                                      ),
+                                      behavior: SnackBarBehavior.floating,
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                    ),
+                                  );
+                                },
                         ),
                       );
                     },
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 0),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: Text('전체 삭제', style: AppTextStyles.muted13.copyWith(color: Colors.redAccent)),
+                    childCount: recentRoutes.length,
                   ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '최근에 조회한 경로입니다. 별 버튼으로 경로 즐겨찾기에 추가할 수 있습니다.',
-              style: AppTextStyles.muted13,
-            ),
-            const SizedBox(height: 12),
-            if (recentRoutes.isEmpty)
-              const _EmptySection(message: '최근 경로가 없습니다.')
-            else
-              ...recentRoutes.map((route) {
-                final alreadyFavorite = routeFavorites.any(route.isSameRoute);
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: _RouteTile(
-                    route: route,
-                    favorite: alreadyFavorite,
-                    onTap: () => onSelectRoute(route),
-                    onDelete: () => onRemoveRecentRoute(route),
-                    deleteTooltip: '최근 경로 삭제',
-                    onFavorite: alreadyFavorite
-                        ? null
-                        : () async {
-                            final added = await onAddRouteFavorite(route);
-                            if (!context.mounted) {
-                              return;
-                            }
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  added ? '경로 즐겨찾기에 추가되었습니다.' : '이미 저장된 경로입니다.',
-                                ),
-                              ),
-                            );
-                          },
-                  ),
-                );
-              }),
+                ),
+              ),
           ],
         ),
       ),
@@ -135,29 +210,72 @@ class FavoriteDestinationsPage extends StatelessWidget {
   }
 }
 
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({
+    required this.icon,
+    required this.iconColor,
+    required this.title,
+    this.subtitle,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final String title;
+  final String? subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(icon, size: 18, color: iconColor),
+            const SizedBox(width: 6),
+            Text(title, style: AppTextStyles.title16Bold),
+          ],
+        ),
+        if (subtitle != null) ...[
+          const SizedBox(height: 4),
+          Padding(
+            padding: const EdgeInsets.only(left: 24),
+            child: Text(subtitle!, style: AppTextStyles.muted13),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 class _EmptySection extends StatelessWidget {
-  const _EmptySection({required this.message});
+  const _EmptySection({required this.message, required this.icon});
 
   final String message;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
     return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
       decoration: AppDecorations.card(),
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-          child: Text(
+      child: Column(
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: AppColors.primarySurface,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Icon(icon, color: AppColors.mutedLight, size: 24),
+          ),
+          const SizedBox(height: 12),
+          Text(
             message,
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 13,
-              color: AppColors.muted,
-              height: 1.45,
-              fontWeight: FontWeight.w600,
-            ),
+            style: AppTextStyles.muted13.copyWith(fontWeight: FontWeight.w600),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -182,64 +300,110 @@ class _RouteTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.inputBorder),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                Icons.route_rounded,
-                color: favorite ? const Color(0xFF2D6FDE) : AppColors.muted,
-                size: 21,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      route.start.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.body15Bold.copyWith(
-                        color: Colors.black87,
+    return Container(
+      decoration: AppDecorations.card(),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(20),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(20),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: favorite
+                        ? AppColors.primary.withValues(alpha: 0.08)
+                        : AppColors.inputBg,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(
+                    Icons.route_rounded,
+                    color: favorite ? AppColors.primary : AppColors.mutedLight,
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        route.start.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.body15Bold,
                       ),
-                    ),
-                    Text(
-                      route.destination.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.muted13,
-                    ),
-                  ],
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          const Icon(Icons.arrow_forward_rounded, size: 12, color: AppColors.mutedLight),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              route.destination.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyles.muted13,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              if (onFavorite != null)
-                IconButton(
-                  onPressed: onFavorite,
-                  icon: const Icon(Icons.star_border_rounded),
-                  tooltip: '경로 즐겨찾기 추가',
-                  color: const Color(0xFFE1A900),
-                ),
-              if (onDelete != null)
-                IconButton(
-                  onPressed: onDelete,
-                  icon: const Icon(Icons.delete_outline_rounded),
-                  color: AppColors.muted,
-                  tooltip: deleteTooltip ?? '경로 즐겨찾기 삭제',
-                ),
-            ],
+                if (onFavorite != null)
+                  _ActionButton(
+                    icon: Icons.star_border_rounded,
+                    color: AppColors.amber,
+                    tooltip: '경로 즐겨찾기 추가',
+                    onTap: onFavorite!,
+                  ),
+                if (onDelete != null)
+                  _ActionButton(
+                    icon: Icons.close_rounded,
+                    color: AppColors.mutedLight,
+                    tooltip: deleteTooltip ?? '경로 즐겨찾기 삭제',
+                    onTap: onDelete!,
+                  ),
+              ],
+            ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _ActionButton extends StatelessWidget {
+  const _ActionButton({
+    required this.icon,
+    required this.color,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 36,
+      height: 36,
+      child: IconButton(
+        onPressed: onTap,
+        icon: Icon(icon, size: 20),
+        color: color,
+        tooltip: tooltip,
+        padding: EdgeInsets.zero,
+        splashRadius: 18,
       ),
     );
   }

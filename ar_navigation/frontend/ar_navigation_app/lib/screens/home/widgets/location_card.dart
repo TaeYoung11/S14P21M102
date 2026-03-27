@@ -28,7 +28,7 @@ class _LocationCardState extends State<LocationCard>
       vsync: this,
       duration: const Duration(milliseconds: 220),
     );
-    _scale = Tween<double>(begin: 1.0, end: 1.16).animate(
+    _scale = Tween<double>(begin: 1.0, end: 1.12).animate(
       CurvedAnimation(parent: _controller, curve: Curves.easeOutBack),
     );
   }
@@ -50,30 +50,34 @@ class _LocationCardState extends State<LocationCard>
     // 활성 모드에서는 색/아이콘을 변경해 상태를 즉시 인지하도록 한다.
     final isActive = widget.isFovMode;
     return SizedBox(
-      width: 54,
-      height: 54,
+      width: 52,
+      height: 52,
       child: ScaleTransition(
         scale: _scale,
-        child: InkWell(
+        child: GestureDetector(
           onTap: _handleTap,
-          borderRadius: BorderRadius.circular(27),
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
+            duration: const Duration(milliseconds: 200),
             decoration: BoxDecoration(
-              color: isActive ? const Color(0xFF0D5CD7) : AppColors.primary,
               shape: BoxShape.circle,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: isActive
+                    ? [const Color(0xFF1D4ED8), const Color(0xFF1E40AF)]
+                    : [const Color(0xFF3B82F6), const Color(0xFF2563EB)],
+              ),
               boxShadow: [
                 BoxShadow(
-                  color: (isActive ? const Color(0xFF0D5CD7) : AppColors.primary)
-                      .withValues(alpha: 0.35),
-                  blurRadius: 12,
-                  offset: const Offset(0, 3),
+                  color: AppColors.primary.withValues(alpha: 0.30),
+                  blurRadius: 14,
+                  offset: const Offset(0, 4),
                 ),
               ],
             ),
             child: Icon(
               isActive ? Icons.explore_rounded : Icons.my_location_rounded,
-              size: 25,
+              size: 24,
               color: Colors.white,
             ),
           ),

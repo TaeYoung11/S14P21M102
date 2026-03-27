@@ -60,8 +60,6 @@ class _PermissionScreenState extends State<PermissionScreen>
     final geoPermission = await Geolocator.checkPermission();
     final locationGranted = geoPermission == LocationPermission.always ||
         geoPermission == LocationPermission.whileInUse;
-    // 알림 권한과 백그라운드 위치 권한은 권장 사항이지만,
-    // 최소한 카메라와 일반 위치 권한이 있어야 메인으로 진입하게 한다.
     return cameraGranted && locationGranted;
   }
 
@@ -90,8 +88,6 @@ class _PermissionScreenState extends State<PermissionScreen>
       Permission.notification,
     ].request();
 
-    // Android 기기마다 Permission.location 결과가 다르게 보고될 수 있어
-    // geolocator의 실제 위치 권한 상태를 함께 확인한다.
     var geoPermission = await Geolocator.checkPermission();
     if (geoPermission == LocationPermission.denied) {
       geoPermission = await Geolocator.requestPermission();
@@ -119,15 +115,11 @@ class _PermissionScreenState extends State<PermissionScreen>
     final overlayGranted = await OverlayNavigationService.isPermissionGranted();
     if (!overlayGranted) {
       if (!mounted) return;
-      // 오버레이 권한 안내 다이얼로그 표시
       final userWants = await _showOverlayPermissionDialog(context);
       if (userWants && mounted) {
-        // 시스템 설정으로 이동 → 돌아오면 메인으로 진행
         _pendingGoMain = true;
         await OverlayNavigationService.requestPermission();
-        // requestPermission이 즉시 리턴하는 기기도 있으므로 대비
         if (_pendingGoMain && mounted) {
-          // 아직 resumed 콜백이 안 왔으면 여기서 대기 (resumed에서 처리)
           return;
         }
       }
@@ -138,7 +130,6 @@ class _PermissionScreenState extends State<PermissionScreen>
     await _markApprovedAndGoMain();
   }
 
-  /// 오버레이 권한 안내 다이얼로그 — 허용/건너뛰기 선택
   Future<bool> _showOverlayPermissionDialog(BuildContext context) async {
     return await showDialog<bool>(
           context: context,
@@ -189,7 +180,7 @@ class _PermissionScreenState extends State<PermissionScreen>
             child: const Text("취소"),
           ),
           TextButton(
-            onPressed: () => openAppSettings(), // 시스템 설정창 열기
+            onPressed: () => openAppSettings(),
             child: const Text("설정으로 이동"),
           ),
         ],
@@ -210,8 +201,19 @@ class _PermissionScreenState extends State<PermissionScreen>
           ),
           Positioned.fill(
             child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
-              child: Container(color: Colors.black.withValues(alpha: 0.2)),
+              filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+              child: Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      const Color(0xFF1E3A5F).withValues(alpha: 0.35),
+                      const Color(0xFF0F172A).withValues(alpha: 0.25),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
           SafeArea(
@@ -219,59 +221,124 @@ class _PermissionScreenState extends State<PermissionScreen>
               child: Material(
                 color: Colors.transparent,
                 child: Container(
-                  width: MediaQuery.of(context).size.width * 0.85,
-                  padding: const EdgeInsets.all(24),
-                  decoration: AppDecorations.permissionCard,
+                  width: MediaQuery.of(context).size.width * 0.88,
+                  padding: const EdgeInsets.all(28),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(32),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF1E293B).withValues(alpha: 0.16),
+                        blurRadius: 40,
+                        offset: const Offset(0, 12),
+                      ),
+                    ],
+                  ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      // 앱 아이콘
+                      Container(
+                        width: 56,
+                        height: 56,
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [Color(0xFF3B82F6), Color(0xFF1D4ED8)],
+                          ),
+                          borderRadius: BorderRadius.circular(16),
+                          boxShadow: [
+                            BoxShadow(
+                              color: AppColors.primary.withValues(alpha: 0.3),
+                              blurRadius: 16,
+                              offset: const Offset(0, 6),
+                            ),
+                          ],
+                        ),
+                        child: const Icon(Icons.near_me_rounded, color: Colors.white, size: 28),
+                      ),
+                      const SizedBox(height: 16),
                       const Text("권한 안내", style: AppTextStyles.title20Bold),
-                      const SizedBox(height: 20),
-                      _buildIconTile(
-                        Icons.camera_alt_outlined,
+                      const SizedBox(height: 4),
+                      Text(
+                        "원활한 서비스를 위해 권한을 허용해 주세요",
+                        style: AppTextStyles.muted13,
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 24),
+                      _buildPermissionItem(
+                        Icons.camera_alt_rounded,
+                        const [Color(0xFF3B82F6), Color(0xFF2563EB)],
                         "카메라",
                         "AR 길 안내 및 주변 인식",
                       ),
-                      const SizedBox(height: 12),
-                      _buildIconTile(
-                        Icons.location_on_outlined,
+                      _buildPermissionItem(
+                        Icons.location_on_rounded,
+                        const [Color(0xFF10B981), Color(0xFF059669)],
                         "위치",
                         "현재 위치 실시간 경로 안내",
                       ),
-                      const SizedBox(height: 12),
-                      _buildIconTile(
-                        Icons.notifications_none_outlined,
+                      _buildPermissionItem(
+                        Icons.notifications_rounded,
+                        const [Color(0xFFF59E0B), Color(0xFFD97706)],
                         "알림",
                         "경로 이탈 및 하차 알림 제공",
                       ),
-                      const SizedBox(height: 12),
-                      _buildIconTile(
-                        Icons.history_toggle_off_outlined,
+                      _buildPermissionItem(
+                        Icons.sync_rounded,
+                        const [Color(0xFF8B5CF6), Color(0xFF7C3AED)],
                         "백그라운드",
                         "화면이 꺼져도 위치 추적 유지",
                       ),
-                      const SizedBox(height: 12),
-                      _buildIconTile(
-                        Icons.picture_in_picture_alt_outlined,
+                      _buildPermissionItem(
+                        Icons.picture_in_picture_alt_rounded,
+                        const [Color(0xFFEC4899), Color(0xFFDB2777)],
                         "다른 앱 위에 표시",
-                        "백그라운드에서 미니 네비게이션 표시",
+                        "백그라운드에서 미니 네비게이션",
+                        isLast: true,
                       ),
-                      const SizedBox(height: 32),
+                      const SizedBox(height: 28),
                       SizedBox(
                         width: double.infinity,
-                        height: 56,
+                        height: 54,
                         child: ElevatedButton(
                           onPressed: () => _handlePermissions(),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primaryBlue,
+                            backgroundColor: Colors.transparent,
                             foregroundColor: Colors.white,
+                            elevation: 0,
+                            padding: EdgeInsets.zero,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(16),
                             ),
                           ),
-                          child: const Text(
-                            "확인 및 시작",
-                            style: AppTextStyles.white16,
+                          child: Ink(
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFF3B82F6), Color(0xFF1D4ED8)],
+                              ),
+                              borderRadius: BorderRadius.circular(16),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: AppColors.primary.withValues(alpha: 0.3),
+                                  blurRadius: 12,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
+                            ),
+                            child: Container(
+                              alignment: Alignment.center,
+                              child: const Text(
+                                "확인 및 시작",
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                  letterSpacing: -0.2,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -286,19 +353,39 @@ class _PermissionScreenState extends State<PermissionScreen>
     );
   }
 
-  Widget _buildIconTile(IconData icon, String title, String sub) {
-    return Row(
-      children: [
-        Icon(icon, color: AppColors.primaryBlue, size: 28),
-        const SizedBox(width: 16),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: AppTextStyles.body15Bold),
-            Text(sub, style: AppTextStyles.muted13),
-          ],
-        ),
-      ],
+  Widget _buildPermissionItem(
+    IconData icon,
+    List<Color> gradient,
+    String title,
+    String sub, {
+    bool isLast = false,
+  }) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: isLast ? 0 : 12),
+      child: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(colors: gradient),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, color: Colors.white, size: 20),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: AppTextStyles.body15Bold),
+                const SizedBox(height: 1),
+                Text(sub, style: AppTextStyles.muted13),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
