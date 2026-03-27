@@ -138,134 +138,272 @@ class _SettingsPageState extends State<SettingsPage> {
     return;
   }
 
-  Widget _settingItem({
-    required BuildContext context,
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required VoidCallback onTap,
-    String? trailingText,
-  }) {
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      leading: CircleAvatar(
-        backgroundColor: AppColors.inputBg,
-        child: Icon(icon, color: AppColors.primary),
-      ),
-      title: Text(title, style: AppTextStyles.body15Bold),
-      subtitle: Text(
-        subtitle,
-        style: AppTextStyles.body13Bold.copyWith(
-          color: AppColors.muted,
-          fontWeight: FontWeight.w500,
-        ),
-      ),
-      trailing: trailingText == null
-          ? const Icon(Icons.chevron_right_rounded)
-          : Text(
-              trailingText,
-              style: AppTextStyles.body13Bold.copyWith(color: AppColors.muted),
-            ),
-      onTap: onTap,
-    );
-  }
-
-  Widget _switchSettingItem({
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required bool value,
-    required ValueChanged<bool> onChanged,
-  }) {
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      leading: CircleAvatar(
-        backgroundColor: AppColors.inputBg,
-        child: Icon(icon, color: AppColors.primary),
-      ),
-      title: Text(title, style: AppTextStyles.body15Bold),
-      subtitle: Text(
-        subtitle,
-        style: AppTextStyles.body13Bold.copyWith(
-          color: AppColors.muted,
-          fontWeight: FontWeight.w500,
-        ),
-      ),
-      trailing: Switch.adaptive(value: value, onChanged: onChanged),
-      onTap: () => onChanged(!value),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.scaffoldBg,
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('설정', style: AppTextStyles.title20Bold),
-              const SizedBox(height: 14),
+              // 헤더
+              Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF3B82F6), Color(0xFF2563EB)],
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(Icons.settings_rounded, color: Colors.white, size: 20),
+                  ),
+                  const SizedBox(width: 12),
+                  const Text('설정', style: AppTextStyles.title24Bold),
+                ],
+              ),
+              const SizedBox(height: 24),
+
+              // 기능 설정 섹션
+              _SectionLabel(label: '기능'),
+              const SizedBox(height: 10),
               Container(
-                width: double.infinity,
-                decoration: AppDecorations.card(radius: 18),
+                decoration: AppDecorations.card(),
+                clipBehavior: Clip.antiAlias,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _settingItem(
-                      context: context,
+                    _SettingTile(
                       icon: Icons.directions_transit_rounded,
+                      iconGradient: const [Color(0xFF10B981), Color(0xFF059669)],
                       title: '대중교통 요금/환승 안내',
-                      subtitle: '환승 할인 규칙과 이용 가이드를 확인하세요.',
+                      subtitle: '환승 할인 규칙과 이용 가이드',
                       onTap: () => showTransitGuideSheet(context: context),
                     ),
-                    const Divider(height: 1),
-                    // 개발/QA용: BUS/SUBWAY/WALK 실외 AR + 도착 화면 빠른 테스트.
-                    _settingItem(
-                      context: context,
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 16),
+                      child: Divider(height: 1, color: AppColors.divider),
+                    ),
+                    _SettingTile(
                       icon: Icons.bug_report_rounded,
+                      iconGradient: const [Color(0xFFF59E0B), Color(0xFFD97706)],
                       title: 'AR 기능 테스트',
-                      subtitle: '버스/지하철/도보 실외 AR 및 도착 화면을 테스트합니다.',
+                      subtitle: '버스/지하철/도보 실외 AR 테스트',
                       onTap: () =>
                           Navigator.pushNamed(context, '/ar_flow_test'),
                     ),
-                    const Divider(height: 1),
-                    _switchSettingItem(
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 16),
+                      child: Divider(height: 1, color: AppColors.divider),
+                    ),
+                    _SwitchTile(
                       icon: Icons.play_circle_outline_rounded,
+                      iconGradient: const [Color(0xFF8B5CF6), Color(0xFF7C3AED)],
                       title: '백그라운드 재생',
-                      subtitle: '현재는 설정 ON/OFF로 동작 여부를 제어합니다.',
+                      subtitle: '길안내 백그라운드 동작 제어',
                       value: _isBackgroundPlaybackEnabled,
                       onChanged: _toggleBackgroundPlayback,
                     ),
-                    const Divider(height: 1),
-                    _settingItem(
-                      context: context,
+                  ],
+                ),
+              ),
+              const SizedBox(height: 24),
+
+              // 정보 섹션
+              _SectionLabel(label: '정보'),
+              const SizedBox(height: 10),
+              Container(
+                decoration: AppDecorations.card(),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _SettingTile(
                       icon: Icons.description_outlined,
+                      iconGradient: const [Color(0xFF64748B), Color(0xFF475569)],
                       title: '약관',
-                      subtitle: '서비스 이용약관을 확인하세요.',
+                      subtitle: '서비스 이용약관',
                       onTap: () => _showPlaceholder(context, '약관'),
                     ),
-                    const Divider(height: 1),
-                    _settingItem(
-                      context: context,
-                      icon: Icons.privacy_tip_outlined,
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 16),
+                      child: Divider(height: 1, color: AppColors.divider),
+                    ),
+                    _SettingTile(
+                      icon: Icons.shield_outlined,
+                      iconGradient: const [Color(0xFF64748B), Color(0xFF475569)],
                       title: '개인정보 처리방침',
-                      subtitle: '개인정보 수집 및 처리 내용을 확인하세요.',
+                      subtitle: '개인정보 수집 및 처리 내용',
                       onTap: () => _showPlaceholder(context, '개인정보 처리방침'),
                     ),
-                    const Divider(height: 1),
-                    _settingItem(
-                      context: context,
-                      icon: Icons.info_outline,
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 16),
+                      child: Divider(height: 1, color: AppColors.divider),
+                    ),
+                    _SettingTile(
+                      icon: Icons.info_outline_rounded,
+                      iconGradient: const [Color(0xFF64748B), Color(0xFF475569)],
                       title: '버전',
-                      subtitle: '현재 앱 버전 정보입니다.',
+                      subtitle: '현재 앱 버전',
                       trailingText: _appVersion,
                       onTap: () => _showPlaceholder(context, '버전'),
                     ),
                   ],
                 ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel({required this.label});
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          color: AppColors.muted.withValues(alpha: 0.7),
+          letterSpacing: 0.5,
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingTile extends StatelessWidget {
+  const _SettingTile({
+    required this.icon,
+    required this.iconGradient,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.trailingText,
+  });
+
+  final IconData icon;
+  final List<Color> iconGradient;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+  final String? trailingText;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(colors: iconGradient),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, color: Colors.white, size: 20),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: AppTextStyles.body15Bold),
+                    const SizedBox(height: 2),
+                    Text(subtitle, style: AppTextStyles.muted13),
+                  ],
+                ),
+              ),
+              if (trailingText != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.primarySurface,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    trailingText!,
+                    style: AppTextStyles.body13Bold.copyWith(color: AppColors.primary),
+                  ),
+                )
+              else
+                const Icon(Icons.chevron_right_rounded, color: AppColors.mutedLight, size: 22),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SwitchTile extends StatelessWidget {
+  const _SwitchTile({
+    required this.icon,
+    required this.iconGradient,
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final IconData icon;
+  final List<Color> iconGradient;
+  final String title;
+  final String subtitle;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => onChanged(!value),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(colors: iconGradient),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, color: Colors.white, size: 20),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: AppTextStyles.body15Bold),
+                    const SizedBox(height: 2),
+                    Text(subtitle, style: AppTextStyles.muted13),
+                  ],
+                ),
+              ),
+              Switch.adaptive(
+                value: value,
+                onChanged: onChanged,
+                activeTrackColor: AppColors.primary,
               ),
             ],
           ),
