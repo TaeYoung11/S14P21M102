@@ -34,7 +34,10 @@ class UnityARLauncher {
       });
       return result == true;
     } on PlatformException catch (e) {
-      debugPrint('[UnityARLauncher] 실행 실패: ${e.message}');
+      debugPrint('[UnityARLauncher] 실행 실패 (${e.code}): ${e.message}');
+      return false;
+    } catch (e) {
+      debugPrint('[UnityARLauncher] 예기치 않은 오류: $e');
       return false;
     }
   }

@@ -142,8 +142,7 @@ class RouteManager extends ChangeNotifier {
   }
 
   void searchAgain() {
-    endRoute();
-    ArCameraManager.instance.forceDispose();
+    endRoute(); // endRoute 내에서 이미 forceDispose 호출
     navigatorKey.currentState?.popUntil((route) => route.isFirst);
   }
 
@@ -216,11 +215,18 @@ class RouteManager extends ChangeNotifier {
     if (_isNavigating) return;
     if (_currentIndex > 0) {
       _isNavigating = true;
-      _currentIndex--;
-      debugPrint('🔙 [RouteManager] Back to step $_currentIndex: ${_steps[_currentIndex].title}');
       notifyListeners();
-      _navigate(replace: true);
-      _isNavigating = false;
+      try {
+        _currentIndex--;
+        debugPrint('🔙 [RouteManager] Back to step $_currentIndex: ${_steps[_currentIndex].title}');
+        _navigate(replace: true);
+      } catch (e) {
+        debugPrint('❌ [RouteManager] previousStep navigation failed: $e');
+        _currentIndex++; // 실패 시 원복
+      } finally {
+        _isNavigating = false;
+        notifyListeners();
+      }
     } else {
       // 첫 단계에서 뒤로가기 시 경로 안내 종료 및 이전 화면으로 복귀
       debugPrint('🚪 [RouteManager] First step reached. Ending route.');

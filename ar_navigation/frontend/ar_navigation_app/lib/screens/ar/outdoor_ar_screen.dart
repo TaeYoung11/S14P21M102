@@ -12,7 +12,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 import '../../css_style.dart';
-import '../../services/unity_ar_launcher.dart';
+import '../../services/overlay_navigation_service.dart';
 import '../../route_flow/route_manager.dart';
 import '../../router.dart';
 import '../search/models/route_api_models.dart';
@@ -92,6 +92,16 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
   bool _hasFetchedRoute = false;
   // 지하철 출구 확인 화면 표시 여부 (중복 방지)
   bool _exitConfirmShown = false;
+
+  // ── 적응형 도착 판정 (GPS 정확도 + 체류 시간 기반) ──
+  static const double _arrivalBaseRadius = 15.0;      // 기본 도착 반경(m)
+  static const double _arrivalMaxRadius = 30.0;       // 최대 도착 반경(m)
+  static const double _arrivalAccuracyFactor = 0.5;   // accuracy 반영 계수
+  static const Duration _arrivalDwellTime =
+      Duration(seconds: 3);                            // 체류 확정 시간
+  DateTime? _arrivalZoneEnteredAt;                     // 도착 반경 진입 시각
+  // 오버레이 권한 안내 다이얼로그 표시 여부 (중복 방지)
+  bool _overlayPermissionAsked = false;
   final RouteApiService _routeApiService = RouteApiService();
 
   // 미니맵 관련 상태
@@ -125,8 +135,8 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     _startCompassTracking();
     if (widget.isActive) _prepareCamera();
 
-    // Unity AR 3D 화살표 렌더링을 병렬로 실행 (도보 구간에서만)
-    _launchUnityArIfWalking();
+    // [테스트] Unity AR 3D 화살표 렌더링 일시 비활성화 — Flutter AR 화면으로 테스트
+    // _launchUnityArIfWalking();
 
     // 초기 상세 경로 패치 (실시간 상세보기에서 가져온 경로와 일치시킴)
     final currentSeg = RouteManager.instance.currentSegment;
@@ -166,9 +176,11 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
 
   @override
   void dispose() {
+    _overlayDataTimer?.cancel();
+    _overlayDataTimer = null;
+    OverlayNavigationService.close(); // 화면 해제 시 오버레이도 닫기
     _webViewController = null;
     _realtimeTimer?.cancel();
-    // _reanchorTimer?.cancel(); // This line was not in the original code, but was in the instruction. I will add it.
     _stopCamera(immediate: true); // 화면 해제 시 자원 즉시 반납 (크래시 방지)
     WidgetsBinding.instance.removeObserver(this);
     _compassSubscription?.cancel();
@@ -275,16 +287,146 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     });
   }
 
+  // 기기 화면 밀도 (오버레이 크기 계산용)
+  double _devicePixelRatio = 0;
+  // 백그라운드 오버레이 데이터 주기 전송 타이머
+  Timer? _overlayDataTimer;
+  // 앱이 백그라운드(paused) 상태인지 추적
+  bool _isInBackground = false;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      _isInBackground = false;
+      // 포그라운드 복귀: 오버레이 닫고 주기 전송 중단
+      _overlayDataTimer?.cancel();
+      _overlayDataTimer = null;
+      OverlayNavigationService.close();
       if (widget.isActive) {
         _prepareCamera();
       }
-    } else if (state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.paused) {
+      // 오버레이 권한 미허용 시 안내 다이얼로그 표시
+      if (_pendingOverlayPrompt && mounted) {
+        _pendingOverlayPrompt = false;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _showOverlayPermissionGuide();
+        });
+      }
+    } else if (state == AppLifecycleState.inactive) {
+      // inactive = 아직 포그라운드 상태 (홈버튼 누르는 중)
+      // Android 12+에서는 포그라운드에서만 포그라운드 서비스를 시작할 수 있으므로
+      // 이 시점에 오버레이 서비스를 시작해야 합니다.
+      if (mounted) {
+        _devicePixelRatio = MediaQuery.of(context).devicePixelRatio;
+      }
       _stopCamera();
+      _showNavigationOverlay();
+    } else if (state == AppLifecycleState.paused) {
+      _isInBackground = true;
+      // 백그라운드 완전 진입 후 데이터 전송 + 주기적 전송 시작
+      _sendOverlayData();
+      _startOverlayDataTimer();
     }
+  }
+
+  /// 백그라운드 진입 시 플로팅 2D 네비게이션 오버레이를 표시하고 초기 데이터를 전송
+  Future<void> _showNavigationOverlay() async {
+    final granted = await OverlayNavigationService.isPermissionGranted();
+    if (!granted) {
+      // 권한이 없으면 포그라운드 복귀 시 안내 다이얼로그 표시 예약
+      if (!_overlayPermissionAsked) {
+        _overlayPermissionAsked = true;
+        _pendingOverlayPrompt = true;
+      }
+      return;
+    }
+    await OverlayNavigationService.show(devicePixelRatio: _devicePixelRatio);
+    // 딜레이 후 데이터 전송 (오버레이 렌더링 완료 대기)
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    _sendOverlayData();
+  }
+
+  /// 백그라운드에서 주기적으로 오버레이에 네비게이션 데이터를 전송
+  void _startOverlayDataTimer() {
+    _overlayDataTimer?.cancel();
+    _overlayDataTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (!_isInBackground) {
+        _overlayDataTimer?.cancel();
+        _overlayDataTimer = null;
+        return;
+      }
+      _sendOverlayData();
+    });
+  }
+
+  bool _pendingOverlayPrompt = false;
+
+  /// 오버레이 권한이 없을 때 허용 안내 다이얼로그
+  void _showOverlayPermissionGuide() {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.picture_in_picture_alt,
+                color: Color(0xFF0351C1), size: 24),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text("다른 앱 위에 표시",
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+        content: const Text(
+          "홈 화면이나 다른 앱 사용 중에도\n"
+          "미니 네비게이션을 표시하려면\n"
+          "'다른 앱 위에 표시' 권한이 필요합니다.\n\n"
+          "허용하시겠습니까?",
+          style: TextStyle(fontSize: 14, height: 1.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text("나중에"),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              OverlayNavigationService.requestPermission();
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF0351C1),
+              foregroundColor: Colors.white,
+            ),
+            child: const Text("설정으로 이동"),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 현재 네비게이션 상태를 오버레이에 전송
+  void _sendOverlayData() async {
+    // static 플래그가 false여도 백그라운드이면 실제 활성 상태를 비동기 확인
+    if (!OverlayNavigationService.isShowing) {
+      if (!_isInBackground) return;
+      final active = await OverlayNavigationService.isActive();
+      if (!active) return;
+    }
+    final rm = RouteManager.instance;
+
+    OverlayNavigationService.sendNavigationData(
+      currentLat: _currentPosition?.latitude ?? 0,
+      currentLng: _currentPosition?.longitude ?? 0,
+      destLat: _destinationLatitude ?? 0,
+      destLng: _destinationLongitude ?? 0,
+      heading: _headingDegrees ?? 0,
+      remainingDistance: remainingDistance.isFinite ? remainingDistance : 0,
+      targetName: _targetEntrance,
+      modeLabel: _transportModeLabel,
+      totalRemaining: rm.isActive ? '${rm.remainingTotalDistance}m' : '',
+      routePoints: _segmentPathPoints.isNotEmpty ? _segmentPathPoints : null,
+    );
   }
 
   Future<void> _prepareCamera() async {
@@ -359,23 +501,6 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     }
   }
 
-  /// 도보 구간일 때 Unity AR Activity를 병렬 실행하여 3D 화살표를 표시합니다.
-  /// Flutter는 백그라운드에서 GPS 추적/도착 감지/경로 관리를 계속합니다.
-  void _launchUnityArIfWalking() {
-    if (_routeStep?.stepType != StepType.arOutdoor) return;
-    final currentPos = RouteManager.instance.lastPosition;
-    final destLat = _destinationLatitude;
-    final destLng = _destinationLongitude;
-    if (destLat == null || destLng == null) return;
-
-    UnityARLauncher.launch(
-      startLat: currentPos?.latitude ?? _routeStep!.position.latitude,
-      startLon: currentPos?.longitude ?? _routeStep!.position.longitude,
-      endLat: destLat,
-      endLon: destLng,
-    );
-  }
-
   Future<void> _stopCamera({bool immediate = false}) async {
     if (!_cameraInitialized) return;
 
@@ -429,29 +554,18 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
             pathIndex: 0, pathType: 0, totalTime: 0, totalFare: 0, totalWalk: 0,
             segments: rm.segments,
           );
-          
-          if (_transportType == TransportType.bus) {
-             debugPrint("🚌 Fetching detailed BUS path...");
-             points = await _routeMappingLoader.loadSegmentPoints(
-                detail, segmentIndex,
-                startLocation: RouteLocation(name: '현재', lat: current.latitude, lng: current.longitude),
-                destLocation: RouteLocation(name: _targetEntrance, lat: destLat, lng: destLng),
-             );
-          } else if (_transportType == TransportType.subway) {
-             debugPrint("🚇 Fetching detailed SUBWAY path...");
-             points = await _routeMappingLoader.loadSegmentPoints(
-                detail, segmentIndex,
-                startLocation: RouteLocation(name: '현재', lat: current.latitude, lng: current.longitude),
-                destLocation: RouteLocation(name: _targetEntrance, lat: destLat, lng: destLng),
-             );
-          } else {
-             // Default for Walk or others
-             points = await _routeMappingLoader.loadSegmentPoints(
-                detail, segmentIndex,
-                startLocation: RouteLocation(name: '현재', lat: current.latitude, lng: current.longitude),
-                destLocation: RouteLocation(name: _targetEntrance, lat: destLat, lng: destLng),
-             );
-          }
+
+          final modeLabel = _transportType == TransportType.bus
+              ? '🚌 BUS'
+              : _transportType == TransportType.subway
+                  ? '🚇 SUBWAY'
+                  : '🚶 WALK';
+          debugPrint("$modeLabel Fetching detailed path...");
+          points = await _routeMappingLoader.loadSegmentPoints(
+            detail, segmentIndex,
+            startLocation: RouteLocation(name: '현재', lat: current.latitude, lng: current.longitude),
+            destLocation: RouteLocation(name: _targetEntrance, lat: destLat, lng: destLng),
+          );
         }
       }
 
@@ -544,7 +658,27 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
           _notifyVibration(isArrival: false);
         }
 
-        if (remainingDistance < 15) {
+        // ── 적응형 도착 판정: GPS 정확도에 따라 반경 확장 + 체류 시간 확인 ──
+        final double gpsAccuracy = corrected.accuracy;
+        final double arrivalRadius = (
+          _arrivalBaseRadius + gpsAccuracy * _arrivalAccuracyFactor
+        ).clamp(_arrivalBaseRadius, _arrivalMaxRadius);
+
+        final bool inArrivalZone = remainingDistance < arrivalRadius;
+
+        if (inArrivalZone) {
+          // 반경 진입 시각 기록 (최초 1회)
+          _arrivalZoneEnteredAt ??= DateTime.now();
+        } else {
+          // 반경 이탈 시 체류 시간 초기화
+          _arrivalZoneEnteredAt = null;
+        }
+
+        final bool dwellConfirmed = _arrivalZoneEnteredAt != null &&
+            DateTime.now().difference(_arrivalZoneEnteredAt!) >=
+                _arrivalDwellTime;
+
+        if (inArrivalZone && dwellConfirmed) {
           if (!_notifiedArrived) {
             _notifiedArrived = true;
             _notifyVibration(isArrival: true);
@@ -649,6 +783,9 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
         '__moveTo(${corrected.latitude}, ${corrected.longitude})',
       );
     }
+
+    // 오버레이가 표시 중이면 실시간 데이터 전송
+    _sendOverlayData();
   }
 
 
@@ -764,13 +901,14 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     final segment = _routeStep?.segment;
     if (segment == null) return;
     if (_isRealtimeLoading) return;
+    if (!mounted) return;
 
     setState(() => _isRealtimeLoading = true);
     try {
       final data = await _realtimeLoader.load(segment);
       if (!mounted) return;
       setState(() => _realtimePanel = data);
-      
+
       // 버스 위치 정보를 미니맵에 동기화 (사용자 요청: 현재 위치와 실시간 버스 매핑)
       if (segment.trafficType == 2) {
         _syncBusLocationsToMap(segment);

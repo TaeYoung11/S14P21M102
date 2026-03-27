@@ -10,6 +10,8 @@ import 'route_flow/route_manager.dart';
 import 'router.dart';
 import 'main_holder.dart';
 import 'permission_screen.dart';
+import 'services/overlay_navigation_service.dart';
+import 'overlay_navigation_entry.dart' as overlay_entry;
 
 const String kPermissionApprovedKey = 'permission_approved_once';
 
@@ -57,13 +59,42 @@ Future<void> main() async {
   final prefs = await SharedPreferences.getInstance();
   final isPermissionApproved = prefs.getBool(kPermissionApprovedKey) ?? false;
 
+  // overlay_navigation_entry.dart의 overlayMain 진입점을 컴파일에 포함시키기 위한 참조
+  assert(() { overlay_entry.overlayMain.hashCode; return true; }());
+
   runApp(MyApp(isPermissionApproved: isPermissionApproved));
 }
 
-class MyApp extends StatelessWidget {
+class MyApp extends StatefulWidget {
   const MyApp({super.key, required this.isPermissionApproved});
 
   final bool isPermissionApproved;
+
+  @override
+  State<MyApp> createState() => _MyAppState();
+}
+
+class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.detached) {
+      // 앱이 완전히 종료될 때 모든 백그라운드 서비스 정리
+      BackgroundNavigationService.stop();
+      OverlayNavigationService.close();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -115,7 +146,7 @@ class MyApp extends StatelessWidget {
         );
       },
       onGenerateRoute: AppRouter.generateRoute,
-      home: isPermissionApproved
+      home: widget.isPermissionApproved
           ? const MainHolder()
           : const PermissionScreen(),
     );

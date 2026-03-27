@@ -29,6 +29,7 @@ import '../ar/models/route_step.dart';
 import '../ar/models/step_type.dart';
 import '../ar/models/transport_type.dart';
 import 'services/route_mapping_adapter.dart';
+import 'services/route_mapping_loader.dart';
 
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
@@ -1867,43 +1868,66 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
                 onPressed: _isStartingGuidance
                     ? null
                     : () async {
-                        final routeManager = RouteManager.instance;
+                        setState(() => _isStartingGuidance = true);
+                        try {
+                          final routeManager = RouteManager.instance;
 
-                        if (_routeDetail == null) {
-                          setState(() => _isStartingGuidance = true);
-                          try {
+                          // 상세 정보가 없거나 pathPoints가 비어있으면 재로딩 (AR 안내 시작과 동일)
+                          var routeDetail = _routeDetail;
+                          if (routeDetail == null || routeDetail.segments.any(
+                            (s) => s.pathPoints == null || s.pathPoints!.isEmpty,
+                          )) {
                             await _loadRouteDetail();
-                          } finally {
-                            if (mounted) setState(() => _isStartingGuidance = false);
-                          }
-                        }
+                            if (!mounted) return;
+                            routeDetail = _routeDetail;
 
-                        final routeDetail = _routeDetail;
-                        if (routeDetail != null && routeDetail.segments.isNotEmpty) {
-                          final steps = RouteMappingAdapter.buildRouteSteps(
-                            routeDetail.segments,
-                            destinationName: widget.destinationLocation.name,
-                          );
-                          routeManager.startJourney(steps, routeDetail.segments, replace: false);
-                        } else {
-                          // 상세 정보가 없는 경우 fallback
-                          final dest = widget.destinationLocation;
-                          if (dest.lat != null && dest.lng != null) {
-                            routeManager.startRoute([
-                              RouteStep(
-                                type: TransportType.walk,
-                                stepType: StepType.arOutdoor,
-                                title: dest.name,
-                                position: LatLng(dest.lat!, dest.lng!),
-                              ),
-                              RouteStep(
-                                type: TransportType.walk,
-                                stepType: StepType.destination,
-                                title: dest.name,
-                                position: LatLng(dest.lat!, dest.lng!),
-                              ),
-                            ], replace: false);
+                            // 고정밀 좌표 로딩 (route_detail_screen의 _loadRouteMappingPaths와 동일)
+                            if (routeDetail != null) {
+                              final loader = RouteMappingLoader(api: _routeApiService);
+                              try {
+                                final updatedSegments = await loader.loadDetailedSegments(
+                                  routeDetail,
+                                  start: widget.startLocation,
+                                  destination: widget.destinationLocation,
+                                );
+                                if (mounted) {
+                                  routeDetail = routeDetail.copyWith(segments: updatedSegments);
+                                  setState(() { _routeDetail = routeDetail; });
+                                }
+                              } catch (e) {
+                                debugPrint('[RouteSelection] loadDetailedSegments 에러: $e');
+                              }
+                            }
                           }
+
+                          if (routeDetail != null && routeDetail.segments.isNotEmpty) {
+                            final steps = RouteMappingAdapter.buildRouteSteps(
+                              routeDetail.segments,
+                              destinationName: widget.destinationLocation.name,
+                            );
+                            routeManager.startJourney(steps, routeDetail.segments, replace: false);
+                          } else {
+                            // 상세 정보가 없는 경우 fallback
+                            final dest = widget.destinationLocation;
+                            if (dest.lat != null && dest.lng != null) {
+                              routeManager.startRoute([
+                                RouteStep(
+                                  type: TransportType.walk,
+                                  stepType: StepType.arOutdoor,
+                                  title: dest.name,
+                                  position: LatLng(dest.lat!, dest.lng!),
+                                ),
+                                RouteStep(
+                                  type: TransportType.walk,
+                                  stepType: StepType.destination,
+                                  title: dest.name,
+                                  position: LatLng(dest.lat!, dest.lng!),
+                                ),
+                              ], replace: false);
+                            }
+                          }
+                        } finally {
+                          if (mounted) setState(() => _isStartingGuidance = false);
                         }
                       },
                 icon: const Icon(Icons.directions_bus, size: 20),

@@ -66,6 +66,7 @@ class BackgroundNavigationService {
   static bool _configured = false;
   static Timer? _watchdogTimer;
   static bool _watchdogBusy = false;
+  static bool _shouldRun = false; // stop() 이후 watchdog이 서비스를 재시작하는 것을 방지
 
   // 1. 백그라운드 서비스 초기 설정 (알림창 디자인, 기본 세팅)
   static Future<void> configure() async {
@@ -95,6 +96,7 @@ class BackgroundNavigationService {
   // 2. 백그라운드 길 안내 시작
   static Future<void> start() async {
     await configure();
+    _shouldRun = true;
 
     final running = await _service.isRunning();
     if (running) {
@@ -103,8 +105,12 @@ class BackgroundNavigationService {
       await Future<void>.delayed(const Duration(milliseconds: 700));
     }
 
+    if (!_shouldRun) return; // stop()이 start() 중간에 호출된 경우
+
     await _service.startService();
     await Future<void>.delayed(const Duration(milliseconds: 500));
+
+    if (!_shouldRun) return;
 
     _service.invoke('tick-now'); // 시작하자마자 즉시 알림창 업데이트 요청
     _startWatchdog();
@@ -112,6 +118,7 @@ class BackgroundNavigationService {
 
   // 3. 백그라운드 길 안내 종료
   static Future<void> stop() async {
+    _shouldRun = false; // watchdog 콜백 내 재시작 방지
     _watchdogTimer?.cancel();
     _watchdogTimer = null;
 
@@ -123,17 +130,20 @@ class BackgroundNavigationService {
   static void _startWatchdog() {
     _watchdogTimer?.cancel();
     _watchdogTimer = Timer.periodic(const Duration(seconds: 10), (_) async {
-      if (_watchdogBusy) {
+      if (_watchdogBusy || !_shouldRun) {
         return;
       }
 
       _watchdogBusy = true;
       try {
+        if (!_shouldRun) return; // 비동기 대기 중 stop()이 호출된 경우
         final running = await _service.isRunning();
-        if (!running) {
+        if (!running && _shouldRun) {
           await _service.startService();
         }
-        _service.invoke('tick-now');
+        if (_shouldRun) {
+          _service.invoke('tick-now');
+        }
       } catch (e) {
         debugPrint('워치독 복구 실패: $e');
       } finally {

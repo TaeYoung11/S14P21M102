@@ -56,6 +56,12 @@ public class AutoNavController : MonoBehaviour
     private bool _vpsReady = false;
     private double _cameraAltitudeAtStart = 0; // VPS 시작 시 카메라 WGS84 고도
 
+    /// <summary>
+    /// VPS(Visual Positioning System)가 준비되었는지 여부.
+    /// FlutterBridge에서 좌표 수신 시 VPS 대기 로직에 사용됩니다.
+    /// </summary>
+    public bool IsVpsReady => _vpsReady;
+
     void Start()
     {
         if (earthManager == null)

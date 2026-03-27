@@ -108,6 +108,7 @@ class _IndoorArScreenState extends State<IndoorArScreen>
     final segment = _routeSegment;
     if (segment == null) return;
     if (_isRealtimeLoading) return;
+    if (!mounted) return;
 
     setState(() => _isRealtimeLoading = true);
     try {

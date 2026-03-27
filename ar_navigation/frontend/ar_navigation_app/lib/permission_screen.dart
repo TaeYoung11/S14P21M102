@@ -5,6 +5,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'css_style.dart';
 import 'main_holder.dart'; // 메인 화면 임포트
+import 'services/overlay_navigation_service.dart';
 
 class PermissionScreen extends StatefulWidget {
   const PermissionScreen({super.key});
@@ -17,6 +18,8 @@ class _PermissionScreenState extends State<PermissionScreen>
     with WidgetsBindingObserver {
   static const String _permissionApprovedKey = 'permission_approved_once';
   bool _isHandlingPermission = false;
+  // 오버레이 설정 화면에서 돌아온 후 메인으로 진행해야 하는지 여부
+  bool _pendingGoMain = false;
 
   @override
   void initState() {
@@ -34,6 +37,13 @@ class _PermissionScreenState extends State<PermissionScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      // 오버레이 설정 화면에서 돌아온 경우 메인으로 이동
+      if (_pendingGoMain) {
+        _pendingGoMain = false;
+        _isHandlingPermission = false;
+        _markApprovedAndGoMain();
+        return;
+      }
       _syncPermissionState();
     }
   }
@@ -50,7 +60,7 @@ class _PermissionScreenState extends State<PermissionScreen>
     final geoPermission = await Geolocator.checkPermission();
     final locationGranted = geoPermission == LocationPermission.always ||
         geoPermission == LocationPermission.whileInUse;
-    // 알림 권한과 백그라운드 위치 권한은 권장 사항이지만, 
+    // 알림 권한과 백그라운드 위치 권한은 권장 사항이지만,
     // 최소한 카메라와 일반 위치 권한이 있어야 메인으로 진입하게 한다.
     return cameraGranted && locationGranted;
   }
@@ -67,7 +77,7 @@ class _PermissionScreenState extends State<PermissionScreen>
   }
 
   // 권한 요청 및 화면 전환 로직
-  Future<void> _handlePermissions(BuildContext context) async {
+  Future<void> _handlePermissions() async {
     if (_isHandlingPermission) {
       return;
     }
@@ -97,16 +107,74 @@ class _PermissionScreenState extends State<PermissionScreen>
     final isLocationGranted = geoPermission == LocationPermission.always ||
         geoPermission == LocationPermission.whileInUse;
 
-    if (isCameraGranted && isLocationGranted) {
-      await _markApprovedAndGoMain();
-    } else {
-      // 4. 거부 시 안내 팝업 (설정창 유도 가능)
-      if (context.mounted) {
+    if (!isCameraGranted || !isLocationGranted) {
+      _isHandlingPermission = false;
+      if (mounted) {
         _showPermissionDeniedDialog(context);
+      }
+      return;
+    }
+
+    // 필수 권한 통과 → 오버레이 권한 확인 후 처리
+    final overlayGranted = await OverlayNavigationService.isPermissionGranted();
+    if (!overlayGranted) {
+      if (!mounted) return;
+      // 오버레이 권한 안내 다이얼로그 표시
+      final userWants = await _showOverlayPermissionDialog(context);
+      if (userWants && mounted) {
+        // 시스템 설정으로 이동 → 돌아오면 메인으로 진행
+        _pendingGoMain = true;
+        await OverlayNavigationService.requestPermission();
+        // requestPermission이 즉시 리턴하는 기기도 있으므로 대비
+        if (_pendingGoMain && mounted) {
+          // 아직 resumed 콜백이 안 왔으면 여기서 대기 (resumed에서 처리)
+          return;
+        }
       }
     }
 
+    // 오버레이 권한은 선택사항이므로 메인으로 진행
     _isHandlingPermission = false;
+    await _markApprovedAndGoMain();
+  }
+
+  /// 오버레이 권한 안내 다이얼로그 — 허용/건너뛰기 선택
+  Future<bool> _showOverlayPermissionDialog(BuildContext context) async {
+    return await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (context) => AlertDialog(
+            title: const Row(
+              children: [
+                Icon(Icons.picture_in_picture_alt,
+                    color: AppColors.primaryBlue, size: 24),
+                SizedBox(width: 8),
+                Text("다른 앱 위에 표시", style: TextStyle(fontSize: 17)),
+              ],
+            ),
+            content: const Text(
+              "백그라운드에서 미니 네비게이션을 표시하려면\n"
+              "'다른 앱 위에 표시' 권한이 필요합니다.\n\n"
+              "설정 화면에서 '나어디가' 앱을 허용해 주세요.",
+              style: TextStyle(fontSize: 14, height: 1.5),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text("나중에"),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.pop(context, true),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primaryBlue,
+                  foregroundColor: Colors.white,
+                ),
+                child: const Text("설정으로 이동"),
+              ),
+            ],
+          ),
+        ) ??
+        false;
   }
 
   void _showPermissionDeniedDialog(BuildContext context) {
@@ -182,12 +250,18 @@ class _PermissionScreenState extends State<PermissionScreen>
                         "백그라운드",
                         "화면이 꺼져도 위치 추적 유지",
                       ),
+                      const SizedBox(height: 12),
+                      _buildIconTile(
+                        Icons.picture_in_picture_alt_outlined,
+                        "다른 앱 위에 표시",
+                        "백그라운드에서 미니 네비게이션 표시",
+                      ),
                       const SizedBox(height: 32),
                       SizedBox(
                         width: double.infinity,
                         height: 56,
                         child: ElevatedButton(
-                          onPressed: () => _handlePermissions(context),
+                          onPressed: () => _handlePermissions(),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.primaryBlue,
                             foregroundColor: Colors.white,
