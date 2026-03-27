@@ -59,8 +59,9 @@ Future<void> main() async {
   final prefs = await SharedPreferences.getInstance();
   final isPermissionApproved = prefs.getBool(kPermissionApprovedKey) ?? false;
 
-  // overlay_navigation_entry.dart의 overlayMain 진입점을 컴파일에 포함시키기 위한 참조
-  assert(() { overlay_entry.overlayMain.hashCode; return true; }());
+  // overlay_navigation_entry.dart의 overlayMain 진입점을 release 빌드에서도 tree-shake 방지
+  // (assert는 release에서 제거되므로, 실제 참조를 유지)
+  _keepOverlayEntryPoint();
 
   runApp(MyApp(isPermissionApproved: isPermissionApproved));
 }
@@ -151,5 +152,11 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           : const PermissionScreen(),
     );
   }
-  
+}
+
+/// Release 빌드에서 overlay_navigation_entry.dart가 tree-shake되지 않도록
+/// overlayMain 진입점을 참조합니다 (@pragma만으로 불충분한 경우 대비).
+@pragma('vm:prefer-inline')
+void _keepOverlayEntryPoint() {
+  overlay_entry.overlayMain.hashCode;
 }
