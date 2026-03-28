@@ -966,9 +966,10 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
       appBar: AppBar(
         title: const Text('경로 선택', style: AppTextStyles.title16Bold),
         backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Colors.black),
+          icon: const Icon(Icons.arrow_back_rounded, color: Color(0xFF0F172A)),
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -983,19 +984,42 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
                   const SizedBox(height: 10),
                   SizedBox(
                     width: double.infinity,
-                    child: ElevatedButton(
-                      onPressed: _isLoadingRoutes ? null : _onSearchPressed,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primary,
-                        foregroundColor: Colors.white,
-                        minimumSize: const Size.fromHeight(44),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
+                    height: 48,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: _isLoadingRoutes
+                            ? null
+                            : const LinearGradient(
+                                colors: [Color(0xFF3B82F6), Color(0xFF1D4ED8)],
+                              ),
+                        color: _isLoadingRoutes ? AppColors.mutedLight : null,
+                        borderRadius: BorderRadius.circular(14),
+                        boxShadow: _isLoadingRoutes
+                            ? []
+                            : [
+                                BoxShadow(
+                                  color: AppColors.primary.withValues(alpha: 0.3),
+                                  blurRadius: 12,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
                       ),
-                      child: Text(
-                        _isLoadingRoutes ? '경로 불러오는 중...' : '경로 찾기',
-                        style: AppTextStyles.body15Bold,
+                      child: ElevatedButton(
+                        onPressed: _isLoadingRoutes ? null : _onSearchPressed,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.transparent,
+                          disabledBackgroundColor: Colors.transparent,
+                          shadowColor: Colors.transparent,
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size.fromHeight(48),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        child: Text(
+                          _isLoadingRoutes ? '경로 불러오는 중...' : '경로 찾기',
+                          style: AppTextStyles.body15Bold.copyWith(color: Colors.white),
+                        ),
                       ),
                     ),
                   ),
@@ -1066,18 +1090,50 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
     if (!_showRouteList) {
       return Center(
         key: const ValueKey('route-empty'),
-        child: Text(
-          '출발지와 목적지를 입력하고 경로를 찾아보세요.',
-          style: AppTextStyles.muted13,
-          textAlign: TextAlign.center,
+        child: Container(
+          padding: const EdgeInsets.all(32),
+          decoration: AppDecorations.card(),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: AppColors.primarySurface,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(Icons.route_rounded, size: 32, color: AppColors.primary),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                '출발지와 목적지를 입력하고\n경로를 찾아보세요.',
+                style: AppTextStyles.muted13,
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
         ),
       );
     }
 
     if (_isLoadingRoutes) {
-      return const Center(
-        key: ValueKey('route-loading'),
-        child: CircularProgressIndicator(),
+      return Center(
+        key: const ValueKey('route-loading'),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 32,
+              height: 32,
+              child: CircularProgressIndicator(
+                strokeWidth: 3,
+                color: AppColors.primary,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text('경로를 검색하고 있습니다...', style: AppTextStyles.muted13),
+          ],
+        ),
       );
     }
 
@@ -1087,10 +1143,10 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const SizedBox(
+            SizedBox(
               width: 24,
               height: 24,
-              child: CircularProgressIndicator(strokeWidth: 2.5),
+              child: CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.primary),
             ),
             const SizedBox(height: 10),
             Text('정렬 적용 중...', style: AppTextStyles.muted13),
@@ -1102,12 +1158,28 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
     if (_routeErrorMessage != null) {
       return Center(
         key: const ValueKey('route-error'),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Text(
-            _routeErrorMessage!,
-            style: AppTextStyles.muted13,
-            textAlign: TextAlign.center,
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 24),
+          padding: const EdgeInsets.all(24),
+          decoration: AppDecorations.card(),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.danger.withValues(alpha: 0.1),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(Icons.error_outline_rounded, size: 28, color: AppColors.danger),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                _routeErrorMessage!,
+                style: AppTextStyles.muted13,
+                textAlign: TextAlign.center,
+              ),
+            ],
           ),
         ),
       );
@@ -1116,10 +1188,21 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
     if (_routes.isEmpty) {
       return Center(
         key: const ValueKey('route-none'),
-        child: Text(
-          '추천 가능한 경로가 없습니다.',
-          style: AppTextStyles.muted13,
-          textAlign: TextAlign.center,
+        child: Container(
+          padding: const EdgeInsets.all(32),
+          decoration: AppDecorations.card(),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.search_off_rounded, size: 40, color: AppColors.mutedLight),
+              const SizedBox(height: 12),
+              Text(
+                '추천 가능한 경로가 없습니다.',
+                style: AppTextStyles.muted13,
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
         ),
       );
     }
@@ -1153,21 +1236,11 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
     final hasDest = _destinationController.text.trim().isNotEmpty;
 
     return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withAlpha(20),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
+      decoration: AppDecorations.card(radius: 16),
       child: Material(
         color: Colors.transparent,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Row(
             children: [
               // 출발지 영역
@@ -1180,11 +1253,21 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
                     child: Row(
                       children: [
                         Container(
-                          width: 8,
-                          height: 8,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFF34A853),
+                          width: 10,
+                          height: 10,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF34A853),
                             shape: BoxShape.circle,
+                            border: Border.all(
+                              color: const Color(0xFF34A853).withValues(alpha: 0.3),
+                              width: 2,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: const Color(0xFF34A853).withValues(alpha: 0.25),
+                                blurRadius: 6,
+                              ),
+                            ],
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -1195,10 +1278,10 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 13,
-                              fontWeight: FontWeight.w600,
+                              fontWeight: hasStart ? FontWeight.w600 : FontWeight.w500,
                               color: hasStart
-                                  ? Colors.black87
-                                  : const Color(0xFF9E9E9E),
+                                  ? const Color(0xFF1E293B)
+                                  : AppColors.mutedLight,
                             ),
                           ),
                         ),
@@ -1217,12 +1300,18 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
                     borderRadius: BorderRadius.circular(20),
                     child: Container(
                       padding: const EdgeInsets.all(8),
+                      decoration: (hasStart && hasDest)
+                          ? BoxDecoration(
+                              color: AppColors.primarySurface,
+                              shape: BoxShape.circle,
+                            )
+                          : null,
                       child: Icon(
                         Icons.swap_horiz_rounded,
                         size: 22,
                         color: (hasStart && hasDest)
                             ? AppColors.primary
-                            : Colors.black26,
+                            : AppColors.mutedLight,
                       ),
                     ),
                   ),
@@ -1238,11 +1327,21 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
                     child: Row(
                       children: [
                         Container(
-                          width: 8,
-                          height: 8,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFFEA4335),
+                          width: 10,
+                          height: 10,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEA4335),
                             shape: BoxShape.circle,
+                            border: Border.all(
+                              color: const Color(0xFFEA4335).withValues(alpha: 0.3),
+                              width: 2,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: const Color(0xFFEA4335).withValues(alpha: 0.25),
+                                blurRadius: 6,
+                              ),
+                            ],
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -1253,10 +1352,10 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 13,
-                              fontWeight: FontWeight.w600,
+                              fontWeight: hasDest ? FontWeight.w600 : FontWeight.w500,
                               color: hasDest
-                                  ? Colors.black87
-                                  : const Color(0xFF9E9E9E),
+                                  ? const Color(0xFF1E293B)
+                                  : AppColors.mutedLight,
                             ),
                           ),
                         ),
@@ -1280,8 +1379,8 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
                       _routeErrorMessage = null;
                     });
                   },
-                  icon: const Icon(Icons.close_rounded, size: 20),
-                  color: Colors.black38,
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  color: AppColors.mutedLight,
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(),
                   splashRadius: 20,
@@ -1327,9 +1426,13 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
           ),
         ),
         if (_isApplyingSort)
-          const Padding(
-            padding: EdgeInsets.only(top: 8),
-            child: LinearProgressIndicator(minHeight: 2.5),
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: LinearProgressIndicator(
+              minHeight: 2.5,
+              color: AppColors.primary,
+              backgroundColor: AppColors.primarySurface,
+            ),
           ),
       ],
     );
@@ -1364,19 +1467,19 @@ class _SortChip extends StatelessWidget {
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 180),
             curve: Curves.easeOut,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             decoration: BoxDecoration(
               color: selected ? AppColors.primaryBlue : Colors.white,
               borderRadius: BorderRadius.circular(22),
               border: Border.all(
                 color: selected
                     ? AppColors.primaryBlue
-                    : const Color(0xFFD0D0D0),
+                    : AppColors.inputBorder,
               ),
               boxShadow: selected
                   ? [
                       BoxShadow(
-                        color: AppColors.primaryBlue.withAlpha(40),
+                        color: AppColors.primary.withValues(alpha: 0.2),
                         blurRadius: 8,
                         offset: const Offset(0, 3),
                       ),
@@ -1760,17 +1863,7 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
         );
       },
       child: Container(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withAlpha((0.04 * 255).round()),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
+        decoration: AppDecorations.card(radius: 20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1783,27 +1876,33 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        widget.label,
-                        style: AppTextStyles.body13Bold.copyWith(
-                          color: AppColors.primaryBlue,
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: AppColors.primarySurface,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          widget.label,
+                          style: AppTextStyles.body13Bold.copyWith(
+                            color: AppColors.primaryBlue,
+                          ),
                         ),
                       ),
                       Row(
                         children: [
                           Text(
                             _formatTimeRange(totalTime),
-                            style: AppTextStyles.body15Bold.copyWith(
-                              color: Colors.black,
-                              fontSize: 18,
+                            style: AppTextStyles.muted13.copyWith(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                           const SizedBox(width: 8),
                           Text(
                             _fareText(totalFare),
-                            style: AppTextStyles.body15Bold.copyWith(
-                              color: Colors.black54,
-                              fontSize: 18,
+                            style: AppTextStyles.muted13.copyWith(
+                              fontSize: 13,
                             ),
                           ),
                         ],
@@ -1830,7 +1929,7 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
               ),
             ),
 
-            const Divider(height: 1, thickness: 1, color: Color(0xFFF0F0F0)),
+            Divider(height: 1, thickness: 1, color: AppColors.divider),
 
             // Vertical Segments
             if (_isLoadingDetail)
@@ -1864,82 +1963,103 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
             // Start AR Navigation Button
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-              child: OutlinedButton.icon(
-                onPressed: _isStartingGuidance
-                    ? null
-                    : () async {
-                        setState(() => _isStartingGuidance = true);
-                        try {
-                          final routeManager = RouteManager.instance;
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: _isStartingGuidance
+                      ? null
+                      : const LinearGradient(
+                          colors: [Color(0xFF3B82F6), Color(0xFF1D4ED8)],
+                        ),
+                  color: _isStartingGuidance ? AppColors.mutedLight : null,
+                  borderRadius: BorderRadius.circular(14),
+                  boxShadow: _isStartingGuidance
+                      ? []
+                      : [
+                          BoxShadow(
+                            color: AppColors.primary.withValues(alpha: 0.25),
+                            blurRadius: 10,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                ),
+                child: ElevatedButton.icon(
+                  onPressed: _isStartingGuidance
+                      ? null
+                      : () async {
+                          setState(() => _isStartingGuidance = true);
+                          try {
+                            final routeManager = RouteManager.instance;
 
-                          // 상세 정보가 없거나 pathPoints가 비어있으면 재로딩 (AR 안내 시작과 동일)
-                          var routeDetail = _routeDetail;
-                          if (routeDetail == null || routeDetail.segments.any(
-                            (s) => s.pathPoints == null || s.pathPoints!.isEmpty,
-                          )) {
-                            await _loadRouteDetail();
-                            if (!mounted) return;
-                            routeDetail = _routeDetail;
+                            // 상세 정보가 없거나 pathPoints가 비어있으면 재로딩 (AR 안내 시작과 동일)
+                            var routeDetail = _routeDetail;
+                            if (routeDetail == null || routeDetail.segments.any(
+                              (s) => s.pathPoints == null || s.pathPoints!.isEmpty,
+                            )) {
+                              await _loadRouteDetail();
+                              if (!mounted) return;
+                              routeDetail = _routeDetail;
 
-                            // 고정밀 좌표 로딩 (route_detail_screen의 _loadRouteMappingPaths와 동일)
-                            if (routeDetail != null) {
-                              final loader = RouteMappingLoader(api: _routeApiService);
-                              try {
-                                final updatedSegments = await loader.loadDetailedSegments(
-                                  routeDetail,
-                                  start: widget.startLocation,
-                                  destination: widget.destinationLocation,
-                                );
-                                if (mounted) {
-                                  routeDetail = routeDetail.copyWith(segments: updatedSegments);
-                                  setState(() { _routeDetail = routeDetail; });
+                              // 고정밀 좌표 로딩 (route_detail_screen의 _loadRouteMappingPaths와 동일)
+                              if (routeDetail != null) {
+                                final loader = RouteMappingLoader(api: _routeApiService);
+                                try {
+                                  final updatedSegments = await loader.loadDetailedSegments(
+                                    routeDetail,
+                                    start: widget.startLocation,
+                                    destination: widget.destinationLocation,
+                                  );
+                                  if (mounted) {
+                                    routeDetail = routeDetail.copyWith(segments: updatedSegments);
+                                    setState(() { _routeDetail = routeDetail; });
+                                  }
+                                } catch (e) {
+                                  debugPrint('[RouteSelection] loadDetailedSegments 에러: $e');
                                 }
-                              } catch (e) {
-                                debugPrint('[RouteSelection] loadDetailedSegments 에러: $e');
                               }
                             }
-                          }
 
-                          if (routeDetail != null && routeDetail.segments.isNotEmpty) {
-                            final steps = RouteMappingAdapter.buildRouteSteps(
-                              routeDetail.segments,
-                              destinationName: widget.destinationLocation.name,
-                            );
-                            routeManager.startJourney(steps, routeDetail.segments, replace: false);
-                          } else {
-                            // 상세 정보가 없는 경우 fallback
-                            final dest = widget.destinationLocation;
-                            if (dest.lat != null && dest.lng != null) {
-                              routeManager.startRoute([
-                                RouteStep(
-                                  type: TransportType.walk,
-                                  stepType: StepType.arOutdoor,
-                                  title: dest.name,
-                                  position: LatLng(dest.lat!, dest.lng!),
-                                ),
-                                RouteStep(
-                                  type: TransportType.walk,
-                                  stepType: StepType.destination,
-                                  title: dest.name,
-                                  position: LatLng(dest.lat!, dest.lng!),
-                                ),
-                              ], replace: false);
+                            if (routeDetail != null && routeDetail.segments.isNotEmpty) {
+                              final steps = RouteMappingAdapter.buildRouteSteps(
+                                routeDetail.segments,
+                                destinationName: widget.destinationLocation.name,
+                              );
+                              routeManager.startJourney(steps, routeDetail.segments, replace: false);
+                            } else {
+                              // 상세 정보가 없는 경우 fallback
+                              final dest = widget.destinationLocation;
+                              if (dest.lat != null && dest.lng != null) {
+                                routeManager.startRoute([
+                                  RouteStep(
+                                    type: TransportType.walk,
+                                    stepType: StepType.arOutdoor,
+                                    title: dest.name,
+                                    position: LatLng(dest.lat!, dest.lng!),
+                                  ),
+                                  RouteStep(
+                                    type: TransportType.walk,
+                                    stepType: StepType.destination,
+                                    title: dest.name,
+                                    position: LatLng(dest.lat!, dest.lng!),
+                                  ),
+                                ], replace: false);
+                              }
                             }
+                          } finally {
+                            if (mounted) setState(() => _isStartingGuidance = false);
                           }
-                        } finally {
-                          if (mounted) setState(() => _isStartingGuidance = false);
-                        }
-                      },
-                icon: const Icon(Icons.directions_bus, size: 20),
-                label: const Text('바로 안내시작'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.primaryBlue,
-                  side: const BorderSide(color: Color(0xFFE0E0E0)),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
+                        },
+                  icon: const Icon(Icons.directions_bus, size: 20, color: Colors.white),
+                  label: const Text('바로 안내시작', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.transparent,
+                    disabledBackgroundColor: Colors.transparent,
+                    shadowColor: Colors.transparent,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                   ),
-                  textStyle: AppTextStyles.body15Bold,
                 ),
               ),
             ),
@@ -1965,7 +2085,13 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
               Positioned(
                 left: 12,
                 right: 12,
-                child: Container(height: 4, color: const Color(0xFFEAEAEA)),
+                child: Container(
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.divider,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
               ),
 
               // Segments (Lines and circles)
@@ -1992,16 +2118,25 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
                         Container(
                           height: 4,
                           width: double.infinity,
-                          color: color,
+                          decoration: BoxDecoration(
+                            color: color.withValues(alpha: 0.8),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
                         ),
-                        // The circle node
+                        // The circle node with gradient border effect
                         Container(
                           width: 28,
                           height: 28,
                           decoration: BoxDecoration(
                             color: Colors.white,
                             shape: BoxShape.circle,
-                            border: Border.all(color: color, width: 3),
+                            border: Border.all(color: color, width: 2.5),
+                            boxShadow: [
+                              BoxShadow(
+                                color: color.withValues(alpha: 0.2),
+                                blurRadius: 6,
+                              ),
+                            ],
                           ),
                           child: Center(
                             child: Icon(

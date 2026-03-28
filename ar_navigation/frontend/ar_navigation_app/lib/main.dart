@@ -112,36 +112,36 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
               ).copyWith(textScaler: const TextScaler.linear(0.9)),
               child: child!,
             ),
-            // [테스트용] 단계별 이동 수동 버튼
-            ListenableBuilder(
-              listenable: RouteManager.instance,
-              builder: (context, _) {
-                if (!kDebugMode || !RouteManager.instance.isActive) return const SizedBox.shrink();
-                return Positioned(
-                  right: 16,
-                  bottom: 350, // 다른 UI들과 겹치지 않도록 더 위로 고정
-                  child: Material(
-                    color: Colors.transparent,
-                    child: Opacity(
-                      opacity: 0.85,
-                      child: FloatingActionButton.extended(
-                        heroTag: 'debug_next_step',
-                        onPressed: RouteManager.instance.isNavigating ? null : () async {
-                          if (kDebugMode) debugPrint('🚨 [DEBUG] Next Step button clicked manually at ${DateTime.now()}');
-                          await RouteManager.instance.nextStep();
-                        },
-                        backgroundColor: RouteManager.instance.isNavigating ? Colors.grey : Colors.redAccent,
-                        icon: const Icon(Icons.skip_next, color: Colors.white),
-                        label: Text(
-                          RouteManager.instance.isNavigating ? "전환 중..." : "테스트: 다음단계",
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
+            // [테스트용] 단계별 이동 수동 버튼 — 주석처리 (테스트 완료 후 복원)
+            // ListenableBuilder(
+            //   listenable: RouteManager.instance,
+            //   builder: (context, _) {
+            //     if (!kDebugMode || !RouteManager.instance.isActive) return const SizedBox.shrink();
+            //     return Positioned(
+            //       right: 16,
+            //       bottom: 350,
+            //       child: Material(
+            //         color: Colors.transparent,
+            //         child: Opacity(
+            //           opacity: 0.85,
+            //           child: FloatingActionButton.extended(
+            //             heroTag: 'debug_next_step',
+            //             onPressed: RouteManager.instance.isNavigating ? null : () async {
+            //               if (kDebugMode) debugPrint('🚨 [DEBUG] Next Step button clicked manually at ${DateTime.now()}');
+            //               await RouteManager.instance.nextStep();
+            //             },
+            //             backgroundColor: RouteManager.instance.isNavigating ? Colors.grey : Colors.redAccent,
+            //             icon: const Icon(Icons.skip_next, color: Colors.white),
+            //             label: Text(
+            //               RouteManager.instance.isNavigating ? "전환 중..." : "테스트: 다음단계",
+            //               style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+            //             ),
+            //           ),
+            //         ),
+            //       ),
+            //     );
+            //   },
+            // ),
           ],
         );
       },

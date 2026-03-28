@@ -76,6 +76,7 @@ Future<PlaceSelectionResult?> showPlaceSelectionSheet({
     isScrollControlled: true,
     isDismissible: false,
     enableDrag: true,
+    backgroundColor: Colors.transparent,
     builder: (sheetContext) {
       return _PlaceSelectionSheetBody(
         title: title,
@@ -150,203 +151,285 @@ class _PlaceSelectionSheetBodyState extends State<_PlaceSelectionSheetBody> {
         maxChildSize: 0.9,
         expand: false,
         builder: (context, scrollController) {
-          return DecoratedBox(
-            decoration: const BoxDecoration(
+          return Container(
+            decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF64748B).withValues(alpha: 0.10),
+                  blurRadius: 24,
+                  offset: const Offset(0, -4),
+                ),
+              ],
             ),
             child: Column(
               children: [
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
+                // Drag handle
                 Container(
-                  width: 42,
+                  width: 48,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: Colors.black12,
+                    color: AppColors.mutedLight,
                     borderRadius: BorderRadius.circular(99),
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+                  padding: const EdgeInsets.fromLTRB(20, 14, 12, 10),
                   child: Row(
                     children: [
                       Text(widget.title, style: AppTextStyles.title16Bold),
                       const Spacer(),
-                      InkWell(
-                        onTap: () {
-                          showDialog<void>(
-                            context: context,
-                            builder: (dialogContext) {
-                              var tempSort = _sort;
-                              return AlertDialog(
-                                title: const Text('정렬 기준'),
-                                content: StatefulBuilder(
-                                  builder: (context, setLocalState) {
-                                    return Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        RadioListTile<PlaceCandidateSort>(
-                                          value: PlaceCandidateSort.relevance,
-                                          groupValue: tempSort,
-                                          onChanged: (value) {
-                                            if (value == null) return;
-                                            setLocalState(
-                                              () => tempSort = value,
-                                            );
-                                          },
-                                          title: const Text('관련도순'),
-                                        ),
-                                        RadioListTile<PlaceCandidateSort>(
-                                          value: PlaceCandidateSort.distance,
-                                          groupValue: tempSort,
-                                          onChanged: (value) {
-                                            if (value == null) return;
-                                            setLocalState(
-                                              () => tempSort = value,
-                                            );
-                                          },
-                                          title: const Text('거리순(내 위치 기준)'),
-                                        ),
-                                      ],
-                                    );
-                                  },
-                                ),
-                                actions: [
-                                  TextButton(
-                                    onPressed: () =>
-                                        Navigator.of(dialogContext).pop(),
-                                    child: const Text('취소'),
-                                  ),
-                                  FilledButton(
-                                    onPressed: () {
-                                      setState(() {
-                                        _sort = tempSort;
-                                        _sorted = _buildSorted(
-                                          widget.candidates,
-                                          _sort,
-                                        );
-                                      });
-                                      Navigator.of(dialogContext).pop();
+                      // Sort button (pill-shaped)
+                      Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          onTap: () {
+                            showDialog<void>(
+                              context: context,
+                              builder: (dialogContext) {
+                                var tempSort = _sort;
+                                return AlertDialog(
+                                  title: const Text('정렬 기준'),
+                                  content: StatefulBuilder(
+                                    builder: (context, setLocalState) {
+                                      return Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          RadioListTile<PlaceCandidateSort>(
+                                            value: PlaceCandidateSort.relevance,
+                                            groupValue: tempSort,
+                                            onChanged: (value) {
+                                              if (value == null) return;
+                                              setLocalState(
+                                                () => tempSort = value,
+                                              );
+                                            },
+                                            title: const Text('관련도순'),
+                                          ),
+                                          RadioListTile<PlaceCandidateSort>(
+                                            value: PlaceCandidateSort.distance,
+                                            groupValue: tempSort,
+                                            onChanged: (value) {
+                                              if (value == null) return;
+                                              setLocalState(
+                                                () => tempSort = value,
+                                              );
+                                            },
+                                            title: const Text('거리순(내 위치 기준)'),
+                                          ),
+                                        ],
+                                      );
                                     },
-                                    child: const Text('확인'),
                                   ),
-                                ],
-                              );
-                            },
-                          );
-                        },
-                        borderRadius: BorderRadius.circular(10),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 6,
-                          ),
-                          child: Row(
-                            children: [
-                              Text(
-                                _sort == PlaceCandidateSort.relevance
-                                    ? '관련도순'
-                                    : '거리순',
-                                style: AppTextStyles.body13Bold,
-                              ),
-                              const Icon(
-                                Icons.keyboard_arrow_down_rounded,
-                                size: 18,
-                              ),
-                            ],
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () =>
+                                          Navigator.of(dialogContext).pop(),
+                                      child: const Text('취소'),
+                                    ),
+                                    FilledButton(
+                                      onPressed: () {
+                                        setState(() {
+                                          _sort = tempSort;
+                                          _sorted = _buildSorted(
+                                            widget.candidates,
+                                            _sort,
+                                          );
+                                        });
+                                        Navigator.of(dialogContext).pop();
+                                      },
+                                      child: const Text('확인'),
+                                    ),
+                                  ],
+                                );
+                              },
+                            );
+                          },
+                          borderRadius: BorderRadius.circular(20),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.primarySurface,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.sort_rounded,
+                                  size: 14,
+                                  color: AppColors.primary,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  _sort == PlaceCandidateSort.relevance
+                                      ? '관련도순'
+                                      : '거리순',
+                                  style: AppTextStyles.body13Bold.copyWith(
+                                    color: AppColors.primary,
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.keyboard_arrow_down_rounded,
+                                  size: 16,
+                                  color: AppColors.primary,
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                      IconButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        icon: const Icon(Icons.close_rounded),
-                        tooltip: '닫기',
+                      const SizedBox(width: 4),
+                      // Close button
+                      Container(
+                        decoration: BoxDecoration(
+                          color: AppColors.inputBg,
+                          shape: BoxShape.circle,
+                        ),
+                        child: IconButton(
+                          onPressed: () => Navigator.of(context).pop(),
+                          icon: const Icon(Icons.close_rounded, size: 20),
+                          color: AppColors.muted,
+                          tooltip: '닫기',
+                          padding: const EdgeInsets.all(8),
+                          constraints: const BoxConstraints(),
+                        ),
                       ),
                     ],
                   ),
                 ),
-                const Divider(height: 1),
+                Divider(height: 1, color: AppColors.divider),
                 Expanded(
-                  child: ListView.separated(
+                  child: ListView.builder(
                     controller: scrollController,
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                     itemCount: _sorted.length,
-                    separatorBuilder: (context, index) =>
-                        const Divider(height: 1),
                     itemBuilder: (context, index) {
                       final item = _sorted[index];
                       final name = item.raw['name'] ?? '';
                       final detail = item.raw['detail']?.trim() ?? '';
 
-                      return Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTextStyles.title16Bold.copyWith(
-                                color: AppColors.primaryBlue,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Row(
-                              children: [
-                                Text(
-                                  _formatKm(item.distanceMeters),
-                                  style: AppTextStyles.body15Bold,
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        decoration: AppDecorations.card(radius: 16),
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTextStyles.body15Bold.copyWith(
+                                  color: AppColors.primaryBlue,
                                 ),
-                                if (detail.isNotEmpty) ...[
-                                  const SizedBox(width: 8),
-                                  Expanded(
+                              ),
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  // Distance badge
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.primarySurface,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
                                     child: Text(
-                                      detail,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppTextStyles.muted13,
+                                      _formatKm(item.distanceMeters),
+                                      style: AppTextStyles.body13Bold.copyWith(
+                                        color: AppColors.primary,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
+                                  if (detail.isNotEmpty) ...[
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        detail,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTextStyles.muted13,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              Row(
+                                children: [
+                                  // "선택" outlined button
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      onPressed: () {
+                                        Navigator.of(context).pop(
+                                          PlaceSelectionResult(
+                                            candidate: item.raw,
+                                            action: PlaceSelectionAction.select,
+                                          ),
+                                        );
+                                      },
+                                      icon: const Icon(
+                                        Icons.check_circle_outline,
+                                        size: 16,
+                                      ),
+                                      label: const Text('선택'),
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: AppColors.primary,
+                                        side: BorderSide(color: AppColors.primary.withValues(alpha: 0.3)),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(12),
+                                        ),
+                                        padding: const EdgeInsets.symmetric(vertical: 10),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  // "길찾기" gradient button
+                                  Expanded(
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        gradient: const LinearGradient(
+                                          colors: [Color(0xFF3B82F6), Color(0xFF1D4ED8)],
+                                        ),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: ElevatedButton.icon(
+                                        onPressed: () {
+                                          Navigator.of(context).pop(
+                                            PlaceSelectionResult(
+                                              candidate: item.raw,
+                                              action: PlaceSelectionAction.route,
+                                            ),
+                                          );
+                                        },
+                                        icon: const Icon(
+                                          Icons.turn_right_rounded,
+                                          size: 16,
+                                          color: Colors.white,
+                                        ),
+                                        label: const Text('길찾기', style: TextStyle(color: Colors.white)),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: Colors.transparent,
+                                          shadowColor: Colors.transparent,
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(12),
+                                          ),
+                                          padding: const EdgeInsets.symmetric(vertical: 10),
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ],
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-                            Row(
-                              children: [
-                                OutlinedButton.icon(
-                                  onPressed: () {
-                                    Navigator.of(context).pop(
-                                      PlaceSelectionResult(
-                                        candidate: item.raw,
-                                        action: PlaceSelectionAction.select,
-                                      ),
-                                    );
-                                  },
-                                  icon: const Icon(
-                                    Icons.check_circle_outline,
-                                    size: 16,
-                                  ),
-                                  label: const Text('선택'),
-                                ),
-                                const SizedBox(width: 8),
-                                OutlinedButton.icon(
-                                  onPressed: () {
-                                    Navigator.of(context).pop(
-                                      PlaceSelectionResult(
-                                        candidate: item.raw,
-                                        action: PlaceSelectionAction.route,
-                                      ),
-                                    );
-                                  },
-                                  icon: const Icon(
-                                    Icons.turn_right_rounded,
-                                    size: 16,
-                                  ),
-                                  label: const Text('길찾기'),
-                                ),
-                              ],
-                            ),
-                          ],
+                              ),
+                            ],
+                          ),
                         ),
                       );
                     },

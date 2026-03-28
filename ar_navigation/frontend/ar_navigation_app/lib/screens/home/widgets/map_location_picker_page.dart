@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
@@ -7,6 +8,7 @@ import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
+import '../../../css_style.dart';
 import '../map/kakao_map_html.dart';
 import '../utils/address_formatter.dart';
 
@@ -60,12 +62,12 @@ class _MapLocationPickerPageState extends State<MapLocationPickerPage> {
   void initState() {
     super.initState();
     _kakaoApiKey = dotenv.env['KAKAO_JS_KEY'] ?? '';
-    
+
     _currentLat = widget.initialLat ?? 37.5665;
     _currentLng = widget.initialLng ?? 126.9780;
-    
+
     _startLocationTracking();
-    
+
     if (widget.initialLat == null) {
       _initInitialLocation();
     } else {
@@ -107,7 +109,7 @@ class _MapLocationPickerPageState extends State<MapLocationPickerPage> {
       ),
     ).listen((Position position) {
       if (!mounted) return;
-      
+
       setState(() {
         _userPosition = position;
       });
@@ -125,7 +127,7 @@ class _MapLocationPickerPageState extends State<MapLocationPickerPage> {
         desiredAccuracy: LocationAccuracy.high,
       );
       if (!mounted) return;
-      
+
       setState(() {
         _userPosition = position;
         _currentLat = position.latitude;
@@ -149,7 +151,7 @@ class _MapLocationPickerPageState extends State<MapLocationPickerPage> {
     final controller = WebViewController();
     controller.setJavaScriptMode(JavaScriptMode.unrestricted);
     controller.setBackgroundColor(const Color(0x00000000));
-    
+
     if (controller.platform is AndroidWebViewController) {
       final androidController = controller.platform as AndroidWebViewController;
       androidController.setMixedContentMode(MixedContentMode.alwaysAllow);
@@ -232,7 +234,7 @@ class _MapLocationPickerPageState extends State<MapLocationPickerPage> {
         final building = AddressFormatter.pickBuildingName(place);
         final road = AddressFormatter.composeRoadAddress(place);
         final full = building ?? road ?? "알 수 없는 장소";
-        
+
         setState(() {
           _address = full;
           _isResolving = false; // 해결됨
@@ -273,42 +275,108 @@ class _MapLocationPickerPageState extends State<MapLocationPickerPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('지도에서 위치 선택'),
+        title: const Text('지도에서 위치 선택', style: AppTextStyles.title16Bold),
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_rounded, color: Color(0xFF0F172A)),
+          onPressed: () => Navigator.pop(context),
+        ),
       ),
       body: Stack(
         children: [
           _webViewController == null
-              ? const Center(child: CircularProgressIndicator())
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CircularProgressIndicator(color: AppColors.primary),
+                      const SizedBox(height: 12),
+                      Text('지도를 불러오는 중...', style: AppTextStyles.muted13),
+                    ],
+                  ),
+                )
               : WebViewWidget(controller: _webViewController!),
-          
-          // 중앙 마커 (고정)
+
+          // 중앙 마커 (custom styled pin with shadow)
           Center(
             child: Container(
-              margin: const EdgeInsets.only(bottom: 35),
-              child: const Icon(
-                Icons.location_on_rounded,
-                size: 44,
-                color: Colors.redAccent,
+              margin: const EdgeInsets.only(bottom: 40),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF3B82F6), Color(0xFF1D4ED8)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.primary.withValues(alpha: 0.4),
+                          blurRadius: 16,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: const Icon(
+                      Icons.location_on_rounded,
+                      size: 28,
+                      color: Colors.white,
+                    ),
+                  ),
+                  // Pin stem
+                  Container(
+                    width: 3,
+                    height: 12,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [AppColors.primary, AppColors.primary.withValues(alpha: 0.0)],
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
-          
-          // 상단 안내
+
+          // 상단 안내 (glassmorphism)
           Positioned(
-            top: 20,
+            top: 16,
             left: 20,
             right: 20,
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.7),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: const Text(
-                '지도를 움직여 마커를 위치에 맞춰주세요',
-                style: TextStyle(color: Colors.white, fontSize: 13),
-                textAlign: TextAlign.center,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1E293B).withValues(alpha: 0.70),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.15),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.touch_app_rounded, size: 16, color: Colors.white.withValues(alpha: 0.9)),
+                      const SizedBox(width: 8),
+                      const Text(
+                        '지도를 움직여 마커를 위치에 맞춰주세요',
+                        style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w500),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -322,78 +390,119 @@ class _MapLocationPickerPageState extends State<MapLocationPickerPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                // 내 위치 버튼
+                // 내 위치 FAB with gradient
                 Padding(
                   padding: const EdgeInsets.only(bottom: 16),
-                  child: FloatingActionButton.small(
-                    onPressed: _jumpToCurrentLocation,
-                    backgroundColor: Colors.white,
-                    foregroundColor: Colors.blueAccent,
-                    elevation: 4,
-                    child: const Icon(Icons.my_location_rounded),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF3B82F6), Color(0xFF1D4ED8)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.primary.withValues(alpha: 0.35),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: FloatingActionButton.small(
+                      onPressed: _jumpToCurrentLocation,
+                      backgroundColor: Colors.transparent,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      child: const Icon(Icons.my_location_rounded),
+                    ),
                   ),
                 ),
-                
+
+                // Bottom panel
                 Container(
                   padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.12),
-                        blurRadius: 15,
-                        offset: const Offset(0, 5),
-                      ),
-                    ],
-                  ),
+                  decoration: AppDecorations.cardElevated(),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Row(
                         children: [
-                          const Icon(Icons.place_rounded, color: Colors.blueAccent, size: 20),
-                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: AppColors.primarySurface,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(Icons.place_rounded, color: AppColors.primary, size: 20),
+                          ),
+                          const SizedBox(width: 12),
                           Expanded(
                             child: Text(
                               _address,
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                              ),
+                              style: AppTextStyles.body15Bold,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
                           if (_isResolving)
-                            const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
+                            SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColors.primary,
+                              ),
                             ),
                         ],
                       ),
                       const SizedBox(height: 16),
+                      // "이 위치를 선택" button with gradient
                       SizedBox(
                         width: double.infinity,
-                        height: 50,
-                        child: FilledButton(
-                          onPressed: !_isMapReady ? null : () {
-                            Navigator.pop(
-                              context,
-                              MapLocationPickerResult(
-                                address: _address,
-                                latitude: _currentLat,
-                                longitude: _currentLng,
+                        height: 52,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: !_isMapReady
+                                ? null
+                                : const LinearGradient(
+                                    colors: [Color(0xFF3B82F6), Color(0xFF1D4ED8)],
+                                  ),
+                            color: !_isMapReady ? AppColors.mutedLight : null,
+                            borderRadius: BorderRadius.circular(14),
+                            boxShadow: _isMapReady
+                                ? [
+                                    BoxShadow(
+                                      color: AppColors.primary.withValues(alpha: 0.3),
+                                      blurRadius: 12,
+                                      offset: const Offset(0, 4),
+                                    ),
+                                  ]
+                                : [],
+                          ),
+                          child: FilledButton(
+                            onPressed: !_isMapReady ? null : () {
+                              Navigator.pop(
+                                context,
+                                MapLocationPickerResult(
+                                  address: _address,
+                                  latitude: _currentLat,
+                                  longitude: _currentLng,
+                                ),
+                              );
+                            },
+                            style: FilledButton.styleFrom(
+                              backgroundColor: Colors.transparent,
+                              disabledBackgroundColor: Colors.transparent,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
                               ),
-                            );
-                          },
-                          style: FilledButton.styleFrom(
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Text(
+                              '이 위치를 선택',
+                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
                             ),
                           ),
-                          child: const Text('이 위치를 선택', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                         ),
                       ),
                     ],

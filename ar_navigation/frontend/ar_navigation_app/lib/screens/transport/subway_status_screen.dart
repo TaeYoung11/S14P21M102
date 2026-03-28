@@ -117,26 +117,27 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
               side: BorderSide(color: AppColors.primary.withValues(alpha: 0.3)),
             ),
           ),
-          const SizedBox(height: 12),
-          ElevatedButton.icon(
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const AlightingNotificationScreen(destination: "잠실역")),
-              );
-            },
-            icon: const Icon(Icons.notifications_active_outlined, size: 18),
-            label: const Text("하차 알림 테스트"),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.white,
-              foregroundColor: Colors.redAccent,
-              minimumSize: const Size(double.infinity, 54),
-              elevation: 2,
-              shadowColor: Colors.black12,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              side: BorderSide(color: Colors.redAccent.withValues(alpha: 0.3)),
-            ),
-          ),
+          // [테스트용] 하차 알림 테스트 버튼 — 주석처리 (테스트 완료 후 복원)
+          // const SizedBox(height: 12),
+          // ElevatedButton.icon(
+          //   onPressed: () {
+          //     Navigator.push(
+          //       context,
+          //       MaterialPageRoute(builder: (_) => const AlightingNotificationScreen(destination: "잠실역")),
+          //     );
+          //   },
+          //   icon: const Icon(Icons.notifications_active_outlined, size: 18),
+          //   label: const Text("하차 알림 테스트"),
+          //   style: ElevatedButton.styleFrom(
+          //     backgroundColor: Colors.white,
+          //     foregroundColor: Colors.redAccent,
+          //     minimumSize: const Size(double.infinity, 54),
+          //     elevation: 2,
+          //     shadowColor: Colors.black12,
+          //     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          //     side: BorderSide(color: Colors.redAccent.withValues(alpha: 0.3)),
+          //   ),
+          // ),
         ],
       ),
     );
