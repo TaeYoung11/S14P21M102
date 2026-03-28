@@ -82,8 +82,8 @@ class _OverlayNavigationWidgetState extends State<OverlayNavigationWidget> {
       color: Colors.transparent,
       child: GestureDetector(
         onTap: () async {
-          // 탭하면 앱으로 복귀
-          await FlutterOverlayWindow.getOverlayPosition();
+          // 탭하면 오버레이를 닫고 앱으로 복귀
+          await FlutterOverlayWindow.closeOverlay();
         },
         child: Container(
           decoration: BoxDecoration(

@@ -313,11 +313,14 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
   Timer? _overlayDataTimer;
   // 앱이 백그라운드(paused) 상태인지 추적
   bool _isInBackground = false;
+  // inactive에서 시작한 오버레이 표시 Future (paused에서 대기용)
+  Future<void>? _overlayShowFuture;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _isInBackground = false;
+      _overlayShowFuture = null;
       // 포그라운드 복귀: 오버레이 닫고 주기 전송 중단
       _overlayDataTimer?.cancel();
       _overlayDataTimer = null;
@@ -340,12 +343,15 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
         _devicePixelRatio = MediaQuery.of(context).devicePixelRatio;
       }
       _stopCamera();
-      _showNavigationOverlay();
+      _overlayShowFuture = _showNavigationOverlay();
     } else if (state == AppLifecycleState.paused) {
       _isInBackground = true;
-      // 백그라운드 완전 진입 후 데이터 전송 + 주기적 전송 시작
-      _sendOverlayData();
-      _startOverlayDataTimer();
+      // 오버레이가 준비될 때까지 대기 후 데이터 전송 + 주기적 전송 시작
+      (_overlayShowFuture ?? Future<void>.value()).then((_) {
+        if (!_isInBackground) return;
+        _sendOverlayData();
+        _startOverlayDataTimer();
+      });
     }
   }
 
