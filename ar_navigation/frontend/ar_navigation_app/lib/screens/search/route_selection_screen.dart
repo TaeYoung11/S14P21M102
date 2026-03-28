@@ -1880,43 +1880,31 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                         decoration: BoxDecoration(
                           gradient: route.pathType == 1
                               ? AppGradients.violet
                               : route.pathType == 2
                                   ? AppGradients.emerald
                                   : AppGradients.primary,
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(10),
                         ),
                         child: Text(
                           widget.label,
-                          style: AppTextStyles.body13Bold.copyWith(
-                            color: Colors.white,
-                          ),
+                          style: AppTextStyles.body13Bold.copyWith(color: Colors.white, fontSize: 12),
                         ),
                       ),
-                      Row(
-                        children: [
-                          Text(
-                            _formatTimeRange(totalTime),
-                            style: AppTextStyles.muted14.copyWith(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.muted,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            _fareText(totalFare),
-                            style: AppTextStyles.muted14.copyWith(
-                              fontSize: 16,
-                            ),
-                          ),
-                        ],
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${_formatTimeRange(totalTime)}  ${_fareText(totalFare)}',
+                          style: AppTextStyles.muted13,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.right,
+                        ),
                       ),
                     ],
                   ),

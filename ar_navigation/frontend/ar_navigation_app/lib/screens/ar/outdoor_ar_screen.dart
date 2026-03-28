@@ -1306,18 +1306,19 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
                           ],
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      // 목적지 이름 (큰 글자)
-                      Expanded(
+                      const SizedBox(width: 10),
+                      // 목적지 이름
+                      Flexible(
                         child: AutoScrollText(
                           _targetEntrance.isNotEmpty ? _targetEntrance : stopLabel,
                           style: const TextStyle(
                             color: Colors.white,
-                            fontSize: 17,
+                            fontSize: 15,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       // 모드 배지
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
