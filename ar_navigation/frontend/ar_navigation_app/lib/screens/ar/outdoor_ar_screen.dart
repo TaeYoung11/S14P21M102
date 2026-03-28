@@ -543,14 +543,14 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     final hasVibrator = await Vibration.hasVibrator();
     if (hasVibrator) {
       if (isArrival) {
-        Vibration.vibrate(pattern: [0, 500, 200, 500]);
+        Vibration.vibrate(pattern: [0, 1000, 200, 1000, 200, 1000]);
         if (mounted) {
           ScaffoldMessenger.of(
             context,
           ).showSnackBar(const SnackBar(content: Text('목적지에 도착했습니다!')));
         }
       } else {
-        Vibration.vibrate(pattern: [0, 200, 100, 200, 100, 200]);
+        Vibration.vibrate(pattern: [0, 800, 150, 800, 150, 800, 150, 800]);
         if (mounted) {
           ScaffoldMessenger.of(
             context,
