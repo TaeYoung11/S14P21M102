@@ -35,15 +35,15 @@ class RealtimeArrivalCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFFE8EAF0)),
+          border: Border.all(color: AppColors.divider),
         ),
         child: Row(
           children: [
-            Icon(Icons.info_outline, size: 16, color: Colors.grey.shade400),
+            Icon(Icons.info_outline, size: 16, color: AppColors.mutedLight),
             const SizedBox(width: 8),
             Text(
               '노선 정보 없음',
-              style: TextStyle(fontSize: 13, color: Colors.grey.shade500),
+              style: AppTextStyles.muted13,
             ),
           ],
         ),
@@ -59,18 +59,49 @@ class RealtimeArrivalCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE8EAF0)),
+        border: Border.all(color: AppColors.divider),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
+            color: AppColors.primary.withValues(alpha: 0.05),
+            blurRadius: 12,
+            offset: const Offset(0, 3),
           ),
         ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // 실시간 LIVE 헤더
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Row(
+              children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: AppColors.danger,
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.danger.withValues(alpha: 0.4),
+                        blurRadius: 4,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '실시간',
+                  style: AppTextStyles.muted13.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.muted,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+          ),
           if (isBus && hasDetails) ...[
             // 버스 상세 목록
             ...(isExpanded ? realtime.details : realtime.details.take(2)).map((rawDetail) {
@@ -85,10 +116,22 @@ class RealtimeArrivalCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                       decoration: BoxDecoration(
-                        color: segmentColor,
-                        borderRadius: BorderRadius.circular(6),
+                        gradient: LinearGradient(
+                          colors: [
+                            segmentColor,
+                            Color.lerp(segmentColor, Colors.black, 0.15)!,
+                          ],
+                        ),
+                        borderRadius: BorderRadius.circular(8),
+                        boxShadow: [
+                          BoxShadow(
+                            color: segmentColor.withValues(alpha: 0.3),
+                            blurRadius: 4,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -98,11 +141,11 @@ class RealtimeArrivalCard extends StatelessWidget {
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 13,
-                              fontWeight: FontWeight.bold,
+                              fontWeight: FontWeight.w800,
                             ),
                           ),
                           const SizedBox(width: 3),
-                          const Icon(Icons.chevron_right, size: 14, color: Colors.white),
+                          const Icon(Icons.chevron_right, size: 14, color: Colors.white70),
                         ],
                       ),
                     ),
@@ -110,10 +153,9 @@ class RealtimeArrivalCard extends StatelessWidget {
                     Expanded(
                       child: Text(
                         statusText,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF1A1A2E),
+                        style: AppTextStyles.body14.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF0F1629),
                         ),
                       ),
                     ),
@@ -122,28 +164,37 @@ class RealtimeArrivalCard extends StatelessWidget {
                 ),
               );
             }),
-            const Divider(height: 1, color: Color(0xFFF0F2F5)),
+            Divider(height: 1, color: AppColors.divider),
             const SizedBox(height: 10),
             InkWell(
               onTap: segmentIndex >= 0 ? () => onToggleExpand?.call(segmentIndex) : null,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    isExpanded ? '닫기' : label,
-                    style: const TextStyle(
-                      color: Color(0xFF4A90D9),
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      isExpanded ? '닫기' : label,
+                      style: TextStyle(
+                        color: AppColors.primary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 2),
-                  Icon(
-                    isExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_right,
-                    size: 16,
-                    color: const Color(0xFF4A90D9),
-                  ),
-                ],
+                    const SizedBox(width: 2),
+                    AnimatedRotation(
+                      turns: isExpanded ? 0.25 : 0.0,
+                      duration: const Duration(milliseconds: 250),
+                      curve: Curves.easeInOut,
+                      child: Icon(
+                        Icons.keyboard_arrow_right,
+                        size: 16,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ] else ...[
@@ -168,23 +219,23 @@ class RealtimeArrivalCard extends StatelessWidget {
     final isHigh = congestion.contains('혼잡');
 
     final bgColor = isLow
-        ? const Color(0xFFE6F4EA)
-        : (isMid ? const Color(0xFFE8F0FE) : (isHigh ? const Color(0xFFFCE8E6) : const Color(0xFFF0F2F5)));
+        ? AppColors.success.withValues(alpha: 0.1)
+        : (isMid ? AppColors.primary.withValues(alpha: 0.08) : (isHigh ? AppColors.danger.withValues(alpha: 0.1) : AppColors.inputBg));
     final textColor = isLow
-        ? const Color(0xFF1E8E3E)
-        : (isMid ? const Color(0xFF1A73E8) : (isHigh ? const Color(0xFFD93025) : const Color(0xFF6B7280)));
+        ? AppColors.success
+        : (isMid ? AppColors.primary : (isHigh ? AppColors.danger : AppColors.muted));
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
         color: bgColor,
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(6),
       ),
       child: Text(
         congestion,
         style: TextStyle(
           fontSize: 11,
-          fontWeight: FontWeight.bold,
+          fontWeight: FontWeight.w700,
           color: textColor,
         ),
       ),
@@ -202,24 +253,27 @@ class _RealtimeHeadline extends StatelessWidget {
     if (realtime.minutes != null || realtime.stops != null) {
       return RichText(
         text: TextSpan(
-          style: AppTextStyles.body15Bold.copyWith(color: Colors.black87),
+          style: AppTextStyles.body15Bold.copyWith(color: const Color(0xFF0F1629)),
           children: [
             if (realtime.minutes != null)
               TextSpan(
                 text: '${realtime.minutes}분',
-                style: const TextStyle(color: Color(0xFFD64545)),
+                style: TextStyle(
+                  color: AppColors.primary,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             if (realtime.minutes != null && realtime.stops != null)
               const TextSpan(text: ' '),
             if (realtime.stops != null)
               TextSpan(
                 text: '${realtime.stops}정거장',
-                style: const TextStyle(color: Color(0xFF99A1AD), fontWeight: FontWeight.normal),
+                style: TextStyle(color: AppColors.mutedLight, fontWeight: FontWeight.normal),
               ),
             if (realtime.extraInfo != null && realtime.extraInfo!.isNotEmpty)
               TextSpan(
                 text: ' · ${realtime.extraInfo}',
-                style: const TextStyle(color: Colors.black87),
+                style: TextStyle(color: AppColors.muted),
               ),
           ],
         ),
@@ -229,16 +283,19 @@ class _RealtimeHeadline extends StatelessWidget {
     if (realtime.message != null && realtime.message!.isNotEmpty) {
       return RichText(
         text: TextSpan(
-          style: AppTextStyles.body15Bold.copyWith(color: Colors.black87),
+          style: AppTextStyles.body15Bold.copyWith(color: const Color(0xFF0F1629)),
           children: [
             TextSpan(
               text: realtime.message!,
-              style: const TextStyle(color: Color(0xFFD64545)),
+              style: TextStyle(
+                color: AppColors.primary,
+                fontWeight: FontWeight.w800,
+              ),
             ),
             if (realtime.extraInfo != null && realtime.extraInfo!.isNotEmpty)
               TextSpan(
                 text: ' · ${realtime.extraInfo}',
-                style: const TextStyle(color: Colors.black87),
+                style: TextStyle(color: AppColors.muted),
               ),
           ],
         ),
@@ -248,7 +305,8 @@ class _RealtimeHeadline extends StatelessWidget {
     return Text(
       realtime.headline,
       style: AppTextStyles.body15Bold.copyWith(
-        color: const Color(0xFFD64545),
+        color: AppColors.primary,
+        fontWeight: FontWeight.w800,
       ),
     );
   }

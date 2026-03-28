@@ -38,7 +38,8 @@ class MapLocationPickerPage extends StatefulWidget {
   State<MapLocationPickerPage> createState() => _MapLocationPickerPageState();
 }
 
-class _MapLocationPickerPageState extends State<MapLocationPickerPage> {
+class _MapLocationPickerPageState extends State<MapLocationPickerPage>
+    with SingleTickerProviderStateMixin {
   WebViewController? _webViewController;
   bool _isMapReady = false;
   String _address = '위치 확인 중...';
@@ -50,17 +51,22 @@ class _MapLocationPickerPageState extends State<MapLocationPickerPage> {
   Position? _userPosition;
 
   late final String _kakaoApiKey;
+  late final AnimationController _markerBounce;
+  late final Animation<double> _markerOffset;
 
   @override
   void dispose() {
     _geocodingTimer?.cancel();
     _positionSubscription?.cancel();
+    _markerBounce.dispose();
     super.dispose();
   }
 
   @override
   void initState() {
     super.initState();
+    _markerBounce = AnimationController(vsync: this, duration: const Duration(milliseconds: 800))..repeat(reverse: true);
+    _markerOffset = Tween<double>(begin: 0, end: -6).animate(CurvedAnimation(parent: _markerBounce, curve: Curves.easeInOut));
     _kakaoApiKey = dotenv.env['KAKAO_JS_KEY'] ?? '';
 
     _currentLat = widget.initialLat ?? 37.5665;
@@ -275,13 +281,31 @@ class _MapLocationPickerPageState extends State<MapLocationPickerPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('지도에서 위치 선택', style: AppTextStyles.title16Bold),
+        title: const Text(
+          '지도에서 위치 선택',
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.3,
+            color: Color(0xFF0F172A),
+          ),
+        ),
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: Color(0xFF0F172A)),
-          onPressed: () => Navigator.pop(context),
+        leading: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Container(
+            decoration: BoxDecoration(
+              color: AppColors.primarySurface,
+              shape: BoxShape.circle,
+            ),
+            child: IconButton(
+              icon: const Icon(Icons.arrow_back_rounded, color: Color(0xFF0F172A), size: 24),
+              onPressed: () => Navigator.pop(context),
+              padding: EdgeInsets.zero,
+            ),
+          ),
         ),
       ),
       body: Stack(
@@ -293,53 +317,62 @@ class _MapLocationPickerPageState extends State<MapLocationPickerPage> {
                     children: [
                       CircularProgressIndicator(color: AppColors.primary),
                       const SizedBox(height: 12),
-                      Text('지도를 불러오는 중...', style: AppTextStyles.muted13),
+                      Text('지도를 불러오는 중...', style: AppTextStyles.muted14),
                     ],
                   ),
                 )
               : WebViewWidget(controller: _webViewController!),
 
-          // 중앙 마커 (custom styled pin with shadow)
+          // 중앙 마커 (바운스 애니메이션)
           Center(
-            child: Container(
-              margin: const EdgeInsets.only(bottom: 40),
+            child: AnimatedBuilder(
+              animation: _markerOffset,
+              builder: (context, child) => Transform.translate(
+                offset: Offset(0, _markerOffset.value - 22),
+                child: child,
+              ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  // 그림자 (바닥)
                   Container(
-                    padding: const EdgeInsets.all(8),
+                    width: 20,
+                    height: 6,
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF3B82F6), Color(0xFF1D4ED8)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppColors.primary.withValues(alpha: 0.4),
-                          blurRadius: 16,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: const Icon(
-                      Icons.location_on_rounded,
-                      size: 28,
-                      color: Colors.white,
+                      color: Colors.black.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(10),
                     ),
                   ),
-                  // Pin stem
+                  const SizedBox(height: 2),
+                  // 핀 줄기
                   Container(
                     width: 3,
                     height: 12,
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
-                        colors: [AppColors.primary, AppColors.primary.withValues(alpha: 0.0)],
+                        colors: [AppColors.primary.withValues(alpha: 0.0), AppColors.primary],
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
                       ),
                     ),
+                  ),
+                  // 핀 헤드
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      gradient: AppGradients.primary,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 3),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.primary.withValues(alpha: 0.35),
+                          blurRadius: 16,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: const Icon(Icons.location_on_rounded, size: 24, color: Colors.white),
                   ),
                 ],
               ),
@@ -352,14 +385,14 @@ class _MapLocationPickerPageState extends State<MapLocationPickerPage> {
             left: 20,
             right: 20,
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(18),
               child: BackdropFilter(
                 filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
+                  padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 18),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF1E293B).withValues(alpha: 0.70),
-                    borderRadius: BorderRadius.circular(16),
+                    color: const Color(0xFF1E293B).withValues(alpha: 0.75),
+                    borderRadius: BorderRadius.circular(18),
                     border: Border.all(
                       color: Colors.white.withValues(alpha: 0.15),
                     ),
@@ -367,11 +400,15 @@ class _MapLocationPickerPageState extends State<MapLocationPickerPage> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.touch_app_rounded, size: 16, color: Colors.white.withValues(alpha: 0.9)),
-                      const SizedBox(width: 8),
+                      Icon(Icons.touch_app_rounded, size: 18, color: Colors.white.withValues(alpha: 0.9)),
+                      const SizedBox(width: 10),
                       const Text(
                         '지도를 움직여 마커를 위치에 맞춰주세요',
-                        style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w500),
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
                         textAlign: TextAlign.center,
                       ),
                     ],
@@ -394,27 +431,29 @@ class _MapLocationPickerPageState extends State<MapLocationPickerPage> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 16),
                   child: Container(
+                    width: 52,
+                    height: 52,
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF3B82F6), Color(0xFF1D4ED8)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
+                      gradient: AppGradients.primary,
                       shape: BoxShape.circle,
                       boxShadow: [
                         BoxShadow(
-                          color: AppColors.primary.withValues(alpha: 0.35),
-                          blurRadius: 12,
-                          offset: const Offset(0, 4),
+                          color: AppColors.primary.withValues(alpha: 0.4),
+                          blurRadius: 16,
+                          offset: const Offset(0, 6),
                         ),
                       ],
                     ),
-                    child: FloatingActionButton.small(
-                      onPressed: _jumpToCurrentLocation,
-                      backgroundColor: Colors.transparent,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      child: const Icon(Icons.my_location_rounded),
+                    child: Material(
+                      color: Colors.transparent,
+                      shape: const CircleBorder(),
+                      clipBehavior: Clip.hardEdge,
+                      child: InkWell(
+                        onTap: _jumpToCurrentLocation,
+                        child: const Center(
+                          child: Icon(Icons.my_location_rounded, size: 26, color: Colors.white),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -422,42 +461,54 @@ class _MapLocationPickerPageState extends State<MapLocationPickerPage> {
                 // Bottom panel
                 Container(
                   padding: const EdgeInsets.all(20),
-                  decoration: AppDecorations.cardElevated(),
+                  decoration: AppDecorations.cardElevated(radius: 22),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Row(
                         children: [
                           Container(
-                            padding: const EdgeInsets.all(8),
+                            width: 44,
+                            height: 44,
                             decoration: BoxDecoration(
-                              color: AppColors.primarySurface,
-                              borderRadius: BorderRadius.circular(10),
+                              gradient: AppGradients.primary,
+                              borderRadius: BorderRadius.circular(14),
+                              boxShadow: [
+                                BoxShadow(color: AppColors.primary.withValues(alpha: 0.2), blurRadius: 8, offset: const Offset(0, 3)),
+                              ],
                             ),
-                            child: const Icon(Icons.place_rounded, color: AppColors.primary, size: 20),
+                            child: const Icon(Icons.place_rounded, color: Colors.white, size: 22),
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 14),
                           Expanded(
-                            child: Text(
-                              _address,
-                              style: AppTextStyles.body15Bold,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '선택된 위치',
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.primary),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  _address,
+                                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Color(0xFF0F1629)),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
                             ),
                           ),
                           if (_isResolving)
-                            SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: AppColors.primary,
+                            Padding(
+                              padding: const EdgeInsets.only(left: 8),
+                              child: SizedBox(
+                                width: 18, height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primary),
                               ),
                             ),
                         ],
                       ),
                       const SizedBox(height: 16),
-                      // "이 위치를 선택" button with gradient
                       SizedBox(
                         width: double.infinity,
                         height: 52,
@@ -465,17 +516,15 @@ class _MapLocationPickerPageState extends State<MapLocationPickerPage> {
                           decoration: BoxDecoration(
                             gradient: !_isMapReady
                                 ? null
-                                : const LinearGradient(
-                                    colors: [Color(0xFF3B82F6), Color(0xFF1D4ED8)],
-                                  ),
+                                : AppGradients.primary,
                             color: !_isMapReady ? AppColors.mutedLight : null,
-                            borderRadius: BorderRadius.circular(14),
+                            borderRadius: BorderRadius.circular(16),
                             boxShadow: _isMapReady
                                 ? [
                                     BoxShadow(
-                                      color: AppColors.primary.withValues(alpha: 0.3),
-                                      blurRadius: 12,
-                                      offset: const Offset(0, 4),
+                                      color: AppColors.primary.withValues(alpha: 0.35),
+                                      blurRadius: 16,
+                                      offset: const Offset(0, 6),
                                     ),
                                   ]
                                 : [],
@@ -495,12 +544,19 @@ class _MapLocationPickerPageState extends State<MapLocationPickerPage> {
                               backgroundColor: Colors.transparent,
                               disabledBackgroundColor: Colors.transparent,
                               shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
+                                borderRadius: BorderRadius.circular(16),
                               ),
                             ),
-                            child: const Text(
-                              '이 위치를 선택',
-                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
+                            child: const Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(Icons.check_circle_rounded, size: 20, color: Colors.white),
+                                SizedBox(width: 8),
+                                Text(
+                                  '이 위치를 선택',
+                                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white),
+                                ),
+                              ],
                             ),
                           ),
                         ),

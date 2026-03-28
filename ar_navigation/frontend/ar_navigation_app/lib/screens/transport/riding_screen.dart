@@ -599,161 +599,218 @@ class _RidingScreenState extends State<RidingScreen>
       child: Scaffold(
         backgroundColor: AppColors.scaffoldBg,
         appBar: AppBar(
-          title: Text(_label, style: AppTextStyles.title16Bold),
+          title: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                widget.transportType == TransportType.bus ? Icons.directions_bus_rounded : Icons.subway_rounded,
+                size: 18, color: AppColors.primary,
+              ),
+              const SizedBox(width: 6),
+              Text(_label, style: AppTextStyles.title16Bold),
+            ],
+          ),
           backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
           elevation: 0,
           centerTitle: true,
-          leading: IconButton(
-            onPressed: () {
-              if (rm.isActive) {
-                rm.previousStep();
-              } else {
-                Navigator.pop(context);
-              }
-            },
-            icon: const Icon(Icons.arrow_back_rounded),
+          leading: Center(
+            child: GestureDetector(
+              onTap: () {
+                if (rm.isActive) { rm.previousStep(); } else { Navigator.pop(context); }
+              },
+              child: Container(
+                width: 38, height: 38,
+                decoration: BoxDecoration(color: AppColors.inputBg, borderRadius: BorderRadius.circular(12)),
+                child: const Icon(Icons.arrow_back_rounded, size: 20),
+              ),
+            ),
           ),
           actions: [
             if (_routeSegment != null)
-              TextButton.icon(
-                onPressed: () => showTransitRouteSheet(
-                  context,
-                  segment: _routeSegment!,
-                  realtimePanel: _realtimePanel,
-                  isOriginRelative: _realtimeOrigin != null,
-                  currentIdx: _currentIdx,
-                  liveDataProvider: () => (
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: GestureDetector(
+                  onTap: () => showTransitRouteSheet(
+                    context,
+                    segment: _routeSegment!,
                     realtimePanel: _realtimePanel,
                     isOriginRelative: _realtimeOrigin != null,
                     currentIdx: _currentIdx,
+                    liveDataProvider: () => (
+                      realtimePanel: _realtimePanel,
+                      isOriginRelative: _realtimeOrigin != null,
+                      currentIdx: _currentIdx,
+                    ),
                   ),
-                ),
-                icon: const Icon(Icons.format_list_bulleted_rounded, size: 16),
-                label: const Text('전체 경로'),
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.primary,
-                  textStyle: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: AppColors.primarySurface,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.route_rounded, size: 14, color: AppColors.primary),
+                        const SizedBox(width: 4),
+                        Text('경로', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.primary)),
+                      ],
+                    ),
                   ),
                 ),
               ),
           ],
         ),
-        body: SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-            child: Column(
-              children: [
-                // ── 현재/다음 역 카드 ──
-                _buildStationCard(),
-                const SizedBox(height: 16),
+        body: Column(
+          children: [
+            // ━━ 상단: 이동 경로 카드 (스크롤 영역) ━━
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+                child: Column(
+                  children: [
+                    // ── 현재/다음 역 카드 (가장 중요!) ──
+                    _buildStationCard(),
+                    const SizedBox(height: 14),
 
-                // ── 전체 노선 확인 버튼 (추가) ──
-                if (_routeSegment != null) ...[
-                  ElevatedButton.icon(
-                    onPressed: () => showTransitRouteSheet(
-                      context,
-                      segment: _routeSegment!,
-                      realtimePanel: _realtimePanel,
-                      isOriginRelative: _realtimeOrigin != null,
-                      currentIdx: _currentIdx,
-                      liveDataProvider: () => (
-                        realtimePanel: _realtimePanel,
-                        isOriginRelative: _realtimeOrigin != null,
-                        currentIdx: _currentIdx,
-                      ),
-                    ),
-                    icon: const Icon(
-                      Icons.format_list_bulleted_rounded,
-                      size: 18,
-                    ),
-                    label: Text(
-                      "${widget.transportType == TransportType.bus ? '버스' : '지하철'} 전체 경로 확인",
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: AppColors.primary,
-                      minimumSize: const Size(double.infinity, 54),
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        side: BorderSide(
-                          color: AppColors.primary.withValues(alpha: 0.2),
-                          width: 1.5,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                ],
-
-                // ── 여정 전체 단계 탐색 ──
-                if (rm.isActive) ...[
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(18),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.04),
-                          blurRadius: 12,
-                          offset: const Offset(0, 4),
-                        ),
+                    // ── 전체 경로 + 여정 단계 (가로 배치) ──
+                    Row(
+                      children: [
+                        if (_routeSegment != null)
+                          Expanded(
+                            child: _buildActionChip(
+                              icon: Icons.route_rounded,
+                              label: '전체 경로',
+                              gradient: AppGradients.primary,
+                              onTap: () => showTransitRouteSheet(
+                                context,
+                                segment: _routeSegment!,
+                                realtimePanel: _realtimePanel,
+                                isOriginRelative: _realtimeOrigin != null,
+                                currentIdx: _currentIdx,
+                                liveDataProvider: () => (
+                                  realtimePanel: _realtimePanel,
+                                  isOriginRelative: _realtimeOrigin != null,
+                                  currentIdx: _currentIdx,
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (_routeSegment != null && rm.isActive)
+                          const SizedBox(width: 10),
+                        if (rm.isActive)
+                          Expanded(
+                            child: _buildActionChip(
+                              icon: Icons.alt_route_rounded,
+                              label: '여정 단계',
+                              gradient: AppGradients.violet,
+                              onTap: () => _showJourneyStepSheet(context),
+                            ),
+                          ),
                       ],
                     ),
-                    child: const JourneyStepNavigator(),
-                  ),
-                  const SizedBox(height: 14),
-                ],
 
-                // ── 팁 배너 ──
-                _buildTipBanner(),
+                    const SizedBox(height: 14),
 
-                const SizedBox(height: 16),
-
-                // ── 다음 단계 버튼 ──
-                if (rm.isActive)
-                  ElevatedButton.icon(
-                    onPressed: rm.nextStep,
-                    icon: const Icon(Icons.check_circle_outline_rounded),
-                    label: Text(
-                      "${_routeSegment?.endName ?? '목적지'} 도착 및 하차",
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: Colors.white,
-                      minimumSize: const Size(double.infinity, 56),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      elevation: 2,
-                      shadowColor: AppColors.primary.withValues(alpha: 0.3),
-                    ),
-                  ),
-                const SizedBox(height: 10),
-
-                // ── 경로 이탈/재탐색 버튼 ──
-                OutlinedButton.icon(
-                  onPressed: () => _showErrorReportDialog(context),
-                  icon: const Icon(Icons.report_problem_outlined, size: 18),
-                  label: const Text("잘못 타셨나요? 경로 재탐색"),
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(double.infinity, 44),
-                    foregroundColor: Colors.redAccent,
-                    side: const BorderSide(color: Colors.redAccent, width: 1.2),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
+                    // ── 팁 배너 ──
+                    _buildTipBanner(),
+                  ],
                 ),
-              ],
+              ),
             ),
-          ),
+
+            // ━━ 하단: 고정 액션 버튼 영역 ━━
+            Container(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                boxShadow: [
+                  BoxShadow(
+                    color: AppColors.primary.withValues(alpha: 0.06),
+                    blurRadius: 16,
+                    offset: const Offset(0, -4),
+                  ),
+                ],
+              ),
+              child: SafeArea(
+                top: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // ── 하차 버튼 (메인) ──
+                    if (rm.isActive)
+                      Container(
+                        width: double.infinity,
+                        height: 54,
+                        decoration: BoxDecoration(
+                          gradient: AppGradients.primary,
+                          borderRadius: BorderRadius.circular(16),
+                          boxShadow: [
+                            BoxShadow(
+                              color: AppColors.primary.withValues(alpha: 0.3),
+                              blurRadius: 12,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(16),
+                            onTap: () => _confirmAlighting(context),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 16),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 32, height: 32,
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(alpha: 0.2),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: const Icon(Icons.exit_to_app_rounded, color: Colors.white, size: 18),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      "${_routeSegment?.endName ?? '목적지'} 하차",
+                                      style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  const Icon(Icons.arrow_forward_rounded, color: Colors.white70, size: 20),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (rm.isActive)
+                      const SizedBox(height: 10),
+                    // ── 경로 이탈 (길게 눌러서 활성화) ──
+                    GestureDetector(
+                      onLongPress: () => _showErrorReportDialog(context),
+                      child: Container(
+                        width: double.infinity,
+                        height: 36,
+                        alignment: Alignment.center,
+                        child: Text(
+                          '잘못 탑승했나요? (길게 누르기)',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.mutedLight,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -841,49 +898,230 @@ class _RidingScreenState extends State<RidingScreen>
     );
   }
 
-  // ─── 팁 배너 ───────────────────────────────────────────────────────────────
+  // ─── 액션 칩 버튼 ─────────────────────────────────────────────────────────
 
-  Widget _buildTipBanner() {
+  Widget _buildActionChip({
+    required IconData icon,
+    required String label,
+    required LinearGradient gradient,
+    required VoidCallback onTap,
+  }) {
     return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
+      height: 50,
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        gradient: gradient,
+        borderRadius: BorderRadius.circular(14),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 10,
+            color: AppColors.primary.withValues(alpha: 0.2),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
           ),
         ],
       ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: AppColors.primary.withValues(alpha: 0.08),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.lightbulb_outline_rounded,
-              size: 16,
-              color: AppColors.primary,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 500),
-              child: Text(
-                _tips[_tipIndex],
-                key: ValueKey<int>(_tipIndex),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: onTap,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 18, color: Colors.white),
+              const SizedBox(width: 6),
+              Text(
+                label,
                 style: const TextStyle(
-                  fontSize: 13,
-                  color: Colors.black87,
-                  height: 1.4,
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ─── 하차 확인 다이얼로그 ────────────────────────────────────────────────────
+
+  void _confirmAlighting(BuildContext context) {
+    final destination = _routeSegment?.endName ?? '목적지';
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+        icon: Container(
+          width: 52, height: 52,
+          decoration: BoxDecoration(gradient: AppGradients.primary, shape: BoxShape.circle),
+          child: const Icon(Icons.exit_to_app_rounded, color: Colors.white, size: 26),
+        ),
+        title: Text('$destination에서\n하차하시겠습니까?', style: AppTextStyles.title16Bold, textAlign: TextAlign.center),
+        content: Text(
+          '아직 도착하지 않았다면 취소를 눌러주세요.',
+          style: AppTextStyles.muted14,
+          textAlign: TextAlign.center,
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        actions: [
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.muted,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    side: BorderSide(color: AppColors.inputBorder),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  child: const Text('취소', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Container(
+                  decoration: BoxDecoration(
+                    gradient: AppGradients.primary,
+                    borderRadius: BorderRadius.circular(14),
+                    boxShadow: [BoxShadow(color: AppColors.primary.withValues(alpha: 0.25), blurRadius: 8, offset: const Offset(0, 3))],
+                  ),
+                  child: ElevatedButton(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      RouteManager.instance.nextStep();
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.transparent, shadowColor: Colors.transparent,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                    child: const Text('하차', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ─── 여정 단계 바텀시트 ─────────────────────────────────────────────────────
+
+  void _showJourneyStepSheet(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 48, height: 5,
+                decoration: BoxDecoration(color: AppColors.mutedLight, borderRadius: BorderRadius.circular(99)),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Container(
+                    width: 36, height: 36,
+                    decoration: BoxDecoration(gradient: AppGradients.violet, borderRadius: BorderRadius.circular(11)),
+                    child: const Icon(Icons.alt_route_rounded, color: Colors.white, size: 20),
+                  ),
+                  const SizedBox(width: 12),
+                  const Text('전체 여정 단계', style: AppTextStyles.title20Bold),
+                ],
+              ),
+              const SizedBox(height: 16),
+              const JourneyStepNavigator(),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ─── 팁 배너 ───────────────────────────────────────────────────────────────
+
+  Widget _buildTipBanner() {
+    final total = _tips.length;
+    final current = _tipIndex + 1;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: AppColors.primarySurface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.primary.withValues(alpha: 0.12)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 헤더: TIP 라벨 + 카운터
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  gradient: AppGradients.primary,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Text('TIP', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 0.5)),
+              ),
+              const SizedBox(width: 8),
+              // 진행 점
+              ...List.generate(total, (i) => Container(
+                width: i == _tipIndex ? 14 : 5,
+                height: 5,
+                margin: const EdgeInsets.symmetric(horizontal: 1.5),
+                decoration: BoxDecoration(
+                  color: i == _tipIndex ? AppColors.primary : AppColors.primary.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              )),
+              const Spacer(),
+              Text('$current/$total', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.primary)),
+            ],
+          ),
+          const SizedBox(height: 8),
+          // 팁 내용 (슬라이드 전환)
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 500),
+            transitionBuilder: (child, animation) => FadeTransition(
+              opacity: animation,
+              child: SlideTransition(
+                position: Tween<Offset>(begin: const Offset(0.15, 0), end: Offset.zero).animate(animation),
+                child: child,
+              ),
+            ),
+            child: Row(
+              key: ValueKey<int>(_tipIndex),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.lightbulb_rounded, size: 16, color: AppColors.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _tips[_tipIndex],
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.primary.withValues(alpha: 0.8),
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -902,27 +1140,11 @@ class _RidingScreenState extends State<RidingScreen>
     showDialog(
       context: context,
       barrierDismissible: true,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        icon: Icon(icon, color: AppColors.primary, size: 40),
-        title: const Text('하차 준비'),
-        content: Text(
-          "'$destination'까지 1$suffix 남았습니다.\n하차를 준비해 주세요!",
-          textAlign: TextAlign.center,
-        ),
-        actionsAlignment: MainAxisAlignment.center,
-        actions: [
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 12),
-            ),
-            child: const Text('확인', style: TextStyle(fontWeight: FontWeight.bold)),
-          ),
-        ],
+      builder: (ctx) => _ApproachingDialog(
+        destination: destination,
+        suffix: suffix,
+        icon: icon,
+        onConfirm: () => Navigator.pop(ctx),
       ),
     );
   }
@@ -932,33 +1154,245 @@ class _RidingScreenState extends State<RidingScreen>
   void _showErrorReportDialog(BuildContext context) {
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('경로 이탈 확인'),
-        content: const Text(
-          '다른 노선을 타셨거나 경로를 벗어나셨나요?\n'
-          '경로 검색 화면으로 이동하여 다시 검색할 수 있습니다.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('취소', style: TextStyle(color: Colors.black54)),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              RouteManager.instance.recalculateRoute();
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.redAccent,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
+      builder: (ctx) => _RouteDeviationDialog(
+        onCancel: () => Navigator.pop(ctx),
+        onReroute: () { Navigator.pop(ctx); RouteManager.instance.recalculateRoute(); },
+      ),
+    );
+  }
+}
+
+// ── 경로 이탈 다이얼로그 (흔들림 애니메이션) ──
+class _RouteDeviationDialog extends StatefulWidget {
+  const _RouteDeviationDialog({required this.onCancel, required this.onReroute});
+  final VoidCallback onCancel;
+  final VoidCallback onReroute;
+
+  @override
+  State<_RouteDeviationDialog> createState() => _RouteDeviationDialogState();
+}
+
+class _RouteDeviationDialogState extends State<_RouteDeviationDialog>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _shake;
+  late final Animation<double> _shakeAnim;
+
+  @override
+  void initState() {
+    super.initState();
+    _shake = AnimationController(vsync: this, duration: const Duration(milliseconds: 500));
+    _shakeAnim = TweenSequence<double>([
+      TweenSequenceItem(tween: Tween(begin: 0, end: -6), weight: 1),
+      TweenSequenceItem(tween: Tween(begin: -6, end: 6), weight: 2),
+      TweenSequenceItem(tween: Tween(begin: 6, end: -4), weight: 2),
+      TweenSequenceItem(tween: Tween(begin: -4, end: 0), weight: 1),
+    ]).animate(CurvedAnimation(parent: _shake, curve: Curves.easeOut));
+    Future.delayed(const Duration(milliseconds: 150), () { if (mounted) _shake.forward(); });
+  }
+
+  @override
+  void dispose() { _shake.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 28, 24, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // 흔들리는 경고 아이콘
+            AnimatedBuilder(
+              animation: _shakeAnim,
+              builder: (context, child) => Transform.translate(
+                offset: Offset(_shakeAnim.value, 0),
+                child: child,
+              ),
+              child: Container(
+                width: 60, height: 60,
+                decoration: BoxDecoration(
+                  gradient: AppGradients.rose,
+                  shape: BoxShape.circle,
+                  boxShadow: [BoxShadow(color: AppColors.rose.withValues(alpha: 0.3), blurRadius: 14, offset: const Offset(0, 5))],
+                ),
+                child: const Icon(Icons.wrong_location_rounded, color: Colors.white, size: 30),
               ),
             ),
-            child: const Text('경로 재탐색'),
-          ),
-        ],
+            const SizedBox(height: 16),
+            const Text('경로를 벗어나셨나요?', style: AppTextStyles.title20Bold, textAlign: TextAlign.center),
+            const SizedBox(height: 10),
+            RichText(
+              textAlign: TextAlign.center,
+              text: TextSpan(
+                style: AppTextStyles.muted14.copyWith(height: 1.5),
+                children: [
+                  const TextSpan(text: '다른 노선을 타셨거나 경로를 벗어나셨다면\n'),
+                  TextSpan(
+                    text: '경로를 다시 검색',
+                    style: TextStyle(color: AppColors.rose, fontWeight: FontWeight.w700),
+                  ),
+                  const TextSpan(text: '할 수 있습니다.'),
+                ],
+              ),
+            ),
+            const SizedBox(height: 22),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: widget.onCancel,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.muted,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      side: BorderSide(color: AppColors.inputBorder),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                    child: const Text('아니요', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      gradient: AppGradients.rose,
+                      borderRadius: BorderRadius.circular(14),
+                      boxShadow: [BoxShadow(color: AppColors.rose.withValues(alpha: 0.25), blurRadius: 8, offset: const Offset(0, 3))],
+                    ),
+                    child: ElevatedButton(
+                      onPressed: widget.onReroute,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.transparent, shadowColor: Colors.transparent,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                      child: const Text('재탐색', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── 한 정거장 전 하차 준비 다이얼로그 (바운스 애니메이션) ──
+class _ApproachingDialog extends StatefulWidget {
+  const _ApproachingDialog({
+    required this.destination,
+    required this.suffix,
+    required this.icon,
+    required this.onConfirm,
+  });
+  final String destination;
+  final String suffix;
+  final IconData icon;
+  final VoidCallback onConfirm;
+
+  @override
+  State<_ApproachingDialog> createState() => _ApproachingDialogState();
+}
+
+class _ApproachingDialogState extends State<_ApproachingDialog>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _bounce;
+  late final Animation<double> _scale;
+
+  @override
+  void initState() {
+    super.initState();
+    _bounce = AnimationController(vsync: this, duration: const Duration(milliseconds: 600));
+    _scale = TweenSequence<double>([
+      TweenSequenceItem(tween: Tween(begin: 0.0, end: 1.15), weight: 50),
+      TweenSequenceItem(tween: Tween(begin: 1.15, end: 0.95), weight: 20),
+      TweenSequenceItem(tween: Tween(begin: 0.95, end: 1.0), weight: 30),
+    ]).animate(CurvedAnimation(parent: _bounce, curve: Curves.easeOut));
+    Future.delayed(const Duration(milliseconds: 100), () { if (mounted) _bounce.forward(); });
+  }
+
+  @override
+  void dispose() { _bounce.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 28, 24, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // 바운스 아이콘
+            ScaleTransition(
+              scale: _scale,
+              child: Container(
+                width: 64, height: 64,
+                decoration: BoxDecoration(
+                  gradient: AppGradients.primary,
+                  shape: BoxShape.circle,
+                  boxShadow: [BoxShadow(color: AppColors.primary.withValues(alpha: 0.3), blurRadius: 16, offset: const Offset(0, 6))],
+                ),
+                child: Icon(widget.icon, color: Colors.white, size: 32),
+              ),
+            ),
+            const SizedBox(height: 16),
+            // "1 정거장 전" 큰 숫자
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Text('1', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w900, color: AppColors.primary)),
+                Text(' ${widget.suffix} 전', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.primary)),
+              ],
+            ),
+            const SizedBox(height: 8),
+            // 목적지 이름
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppColors.primarySurface,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                widget.destination,
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.primary),
+                textAlign: TextAlign.center,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              '하차를 준비해 주세요!',
+              style: AppTextStyles.muted14.copyWith(fontWeight: FontWeight.w600),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 20),
+            // 확인 버튼
+            SizedBox(
+              width: double.infinity,
+              child: Container(
+                decoration: BoxDecoration(
+                  gradient: AppGradients.primary,
+                  borderRadius: BorderRadius.circular(14),
+                  boxShadow: [BoxShadow(color: AppColors.primary.withValues(alpha: 0.25), blurRadius: 8, offset: const Offset(0, 3))],
+                ),
+                child: ElevatedButton(
+                  onPressed: widget.onConfirm,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.transparent, shadowColor: Colors.transparent,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                  child: const Text('확인', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -4,7 +4,7 @@ import 'transit_labels.dart';
 
 class RouteColors {
   // 기본 색상
-  static const Color walkColor = Color(0xFFAAAAAA);
+  static const Color walkColor = Color(0xFF2196F3);
   static const Color defaultTrainColor = Color(0xFF8652A1);
   static const Color defaultBusColor = Color(0xFF4B89DC);
   static const Color defaultSubwayColor = Color(0xFF2B9E5A);

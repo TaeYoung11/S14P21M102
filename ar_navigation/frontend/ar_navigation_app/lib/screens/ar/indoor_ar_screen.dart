@@ -7,6 +7,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../../css_style.dart';
 import '../../route_flow/route_manager.dart';
+import '../../utils/auto_scroll_text.dart';
 import '../search/models/route_api_models.dart';
 import '../search/models/route_ui_models.dart';
 import '../search/services/route_realtime_loader.dart';
@@ -412,20 +413,14 @@ class _IndoorArScreenState extends State<IndoorArScreen>
         body: Stack(
           children: [
             _buildCameraView(),
+            _buildArArrow(),
             _buildMiniMap(),
             SafeArea(
-              child: Stack(
-                clipBehavior: Clip.none,
+              child: Column(
                 children: [
                   _buildTopOverlay(),
-                  _buildArArrow(),
-                  _buildActionButtons(),
-                  Positioned(
-                    bottom: 0,
-                    left: 0,
-                    right: 0,
-                    child: _buildInfoPanel(),
-                  ),
+                  const Spacer(),
+                  _buildInfoPanel(),
                 ],
               ),
             ),
@@ -439,22 +434,53 @@ class _IndoorArScreenState extends State<IndoorArScreen>
   Widget _buildMiniMap() {
     return Positioned(
       left: 16,
-      bottom: 240,
-      child: Container(
-        width: 120,
-        height: 120,
-        decoration: BoxDecoration(
-          color: Colors.white10,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.white24, width: 1.5),
-          boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 8)],
-        ),
-        child: const ClipRRect(
-          borderRadius: BorderRadius.all(Radius.circular(14)),
-          child: Center(
-            child: Icon(Icons.map_outlined, color: Colors.white38, size: 30),
+      bottom: 220,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: AppColors.primary.withValues(alpha: 0.8),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(10)),
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.layers_rounded, size: 10, color: Colors.white),
+                SizedBox(width: 3),
+                Text('실내', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800)),
+              ],
+            ),
           ),
-        ),
+          Container(
+            width: 130,
+            height: 130,
+            decoration: BoxDecoration(
+              color: Colors.white10,
+              borderRadius: const BorderRadius.only(
+                topRight: Radius.circular(16),
+                bottomLeft: Radius.circular(16),
+                bottomRight: Radius.circular(16),
+              ),
+              border: Border.all(color: AppColors.primaryLight.withValues(alpha: 0.3), width: 2),
+              boxShadow: [
+                BoxShadow(color: Colors.black.withValues(alpha: 0.4), blurRadius: 16, spreadRadius: 1),
+                BoxShadow(color: AppColors.primary.withValues(alpha: 0.1), blurRadius: 24),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: const BorderRadius.only(
+                topRight: Radius.circular(14),
+                bottomLeft: Radius.circular(14),
+                bottomRight: Radius.circular(14),
+              ),
+              child: const Center(
+                child: Icon(Icons.map_outlined, color: Colors.white30, size: 36),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -485,68 +511,81 @@ class _IndoorArScreenState extends State<IndoorArScreen>
         ? routeManager.steps.last.title
         : 'Destination';
 
-    return Positioned(
-      top: 10,
-      left: 20,
-      right: 20,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
       child: Row(
         children: [
-          IconButton(
-            icon: const CircleAvatar(
-              backgroundColor: Colors.white24,
-              child: Icon(Icons.arrow_back, color: Colors.white),
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.15),
+              borderRadius: BorderRadius.circular(14),
             ),
-            onPressed: _goBack,
+            child: IconButton(
+              padding: EdgeInsets.zero,
+              icon: const Icon(Icons.arrow_back, color: Colors.white, size: 22),
+              onPressed: _goBack,
+            ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           Expanded(
             child: Container(
               padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-              decoration: AppDecorations.notice.copyWith(
-                color: Colors.black.withValues(alpha: 0.7),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0C1425).withValues(alpha: 0.85),
+                borderRadius: BorderRadius.circular(18),
                 border: Border.all(
-                    color: AppColors.primary.withValues(alpha: 0.5), width: 1.5),
+                    color: AppColors.primaryLight.withValues(alpha: 0.25), width: 1.5),
               ),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: AppColors.primary.withValues(alpha: 0.2),
-                      shape: BoxShape.circle,
+                  Text(
+                    _currentSubStep.title,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
                     ),
-                    child: Icon(_currentSubStep.icon,
-                        color: AppColors.primary, size: 24),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _currentSubStep.title,
-                          style: AppTextStyles.white16Bold,
-                        ),
-                        Text(
-                          '최종 목적지: $finalDestination',
-                          style: AppTextStyles.white12SemiBold.copyWith(
-                            color: Colors.white70,
-                            fontSize: 10,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          _currentSubStep.instruction,
-                          style: AppTextStyles.white12SemiBold.copyWith(
-                            color: Colors.white.withValues(alpha: 0.9),
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
+                  const SizedBox(height: 3),
+                  Text(
+                    '최종 목적지: $finalDestination',
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
                     ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    _currentSubStep.instruction,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.9),
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.15),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: IconButton(
+              padding: EdgeInsets.zero,
+              icon: const Icon(Icons.refresh_rounded, color: Colors.white, size: 20),
+              onPressed: _refreshCamera,
             ),
           ),
         ],
@@ -554,42 +593,95 @@ class _IndoorArScreenState extends State<IndoorArScreen>
     );
   }
 
-  /// 화면 중앙 AR 방향 지시 화살표
+  /// 화면 중앙 AR 방향 지시 화살표 (펄스 글로우)
   Widget _buildArArrow() => Center(
-    child: Icon(
-      Icons.navigation_rounded,
-      size: 120,
-      color: AppColors.primary.withValues(alpha: 0.9),
-      shadows: const [Shadow(color: Colors.black45, blurRadius: 15)],
+    child: TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.0, end: 1.0),
+      duration: const Duration(milliseconds: 1500),
+      builder: (context, value, child) {
+        // 간단한 펄스 (sin wave)
+        return child!;
+      },
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          // 외곽 펄스 링
+          Container(
+            width: 150,
+            height: 150,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: AppColors.primaryLight.withValues(alpha: 0.08),
+                width: 1.5,
+              ),
+            ),
+          ),
+          // 메인 원
+          Container(
+            width: 120,
+            height: 120,
+            decoration: BoxDecoration(
+              color: AppColors.primary.withValues(alpha: 0.1),
+              shape: BoxShape.circle,
+              border: Border.all(color: AppColors.primaryLight.withValues(alpha: 0.2), width: 2),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.primary.withValues(alpha: 0.15),
+                  blurRadius: 24,
+                  spreadRadius: 4,
+                ),
+              ],
+            ),
+          ),
+          // 화살표 아이콘
+          Icon(
+            Icons.navigation_rounded,
+            size: 80,
+            color: AppColors.primary.withValues(alpha: 0.9),
+            shadows: [
+              Shadow(color: AppColors.primary.withValues(alpha: 0.3), blurRadius: 16),
+              const Shadow(color: Colors.black38, blurRadius: 12),
+            ],
+          ),
+        ],
+      ),
     ),
   );
 
   /// 우측 상단 유틸리티 버튼 (카메라 재설정 등)
+  /// Retained for potential future use; refresh button is now in _buildTopOverlay.
+  // ignore: unused_element
   Widget _buildActionButtons() => Positioned(
     top: 80,
-    right: 20, // Adjusted from 130 to 80 for SafeArea
+    right: 20,
     child: Column(
       children: [
-        FloatingActionButton.small(
-          heroTag: "refresh_cam_indoor",
-          onPressed: _refreshCamera,
-          backgroundColor: Colors.black.withValues(alpha: 0.5),
-          child: const Icon(
-            Icons.refresh_rounded,
-            color: Colors.white,
-            size: 20,
+        SizedBox(
+          width: 44,
+          height: 44,
+          child: FloatingActionButton(
+            heroTag: "refresh_cam_indoor",
+            onPressed: _refreshCamera,
+            backgroundColor: Colors.black.withValues(alpha: 0.5),
+            elevation: 4,
+            child: const Icon(
+              Icons.refresh_rounded,
+              color: Colors.white,
+              size: 24,
+            ),
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           decoration: BoxDecoration(
-            color: Colors.black38,
-            borderRadius: BorderRadius.circular(4),
+            color: Colors.black.withValues(alpha: 0.4),
+            borderRadius: BorderRadius.circular(8),
           ),
           child: const Text(
             "카메라 재설정",
-            style: TextStyle(color: Colors.white, fontSize: 9),
+            style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
           ),
         ),
       ],
@@ -634,8 +726,17 @@ class _IndoorArScreenState extends State<IndoorArScreen>
 
   /// 하단 목적지 정보 및 제어 패널
   Widget _buildInfoPanel() => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-        decoration: AppDecorations.infoPanel,
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: const BorderRadius.only(
+            topLeft: Radius.circular(24),
+            topRight: Radius.circular(24),
+          ),
+          boxShadow: [
+            BoxShadow(color: Colors.black.withValues(alpha: 0.15), blurRadius: 20, offset: const Offset(0, -4)),
+          ],
+        ),
         child: SafeArea(
           top: false,
           child: Column(
@@ -643,7 +744,7 @@ class _IndoorArScreenState extends State<IndoorArScreen>
             children: [
               // 현재 진행률 인디케이터
               _buildProgressIndicator(),
-              const SizedBox(height: 16),
+              const SizedBox(height: 18),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -656,41 +757,54 @@ class _IndoorArScreenState extends State<IndoorArScreen>
                             padding: const EdgeInsets.only(bottom: 4),
                             child: Text(
                               '총 남은 거리: ${RouteManager.instance.remainingTotalDistance}m',
-                              style: AppTextStyles.muted13.copyWith(fontSize: 10),
+                              style: AppTextStyles.muted14,
                             ),
                           ),
                         Text(
                           widget.mode == 'exit_transfer' ? '역내 이동 중' : '역 진입 중',
-                          style: AppTextStyles.body12Muted,
+                          style: const TextStyle(fontSize: 15, color: AppColors.muted, fontWeight: FontWeight.w500),
                         ),
-                        Text(
+                        const SizedBox(height: 2),
+                        AutoScrollText(
                           _confirmedTarget ?? widget.entranceName ?? '지하철역 안내',
-                          style: AppTextStyles.title20Bold,
-                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.title20Bold.copyWith(fontSize: 18),
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(width: 12),
-                  ElevatedButton(
-                    onPressed: _onMainActionPressed,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _currentSubStep.isActionRequired
-                          ? const Color(0xFFD64545)
-                          : AppColors.primary,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 20, vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      elevation: 2,
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: _currentSubStep.isActionRequired
+                          ? const LinearGradient(colors: [Color(0xFFE05555), Color(0xFFD64545)])
+                          : const LinearGradient(colors: [Color(0xFF5A7FE6), Color(0xFF2650C8)]),
+                      borderRadius: BorderRadius.circular(16),
+                      boxShadow: [
+                        BoxShadow(
+                          color: (_currentSubStep.isActionRequired
+                              ? const Color(0xFFD64545)
+                              : AppColors.primary).withValues(alpha: 0.3),
+                          blurRadius: 8,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
                     ),
-                    child: Text(
-                      _currentSubStepIndex < _subSteps.length - 1
-                          ? (_currentSubStep.isActionRequired ? '확인 완료' : '다음 단계')
-                          : (widget.mode == 'exit_transfer' ? '안내 종료' : '탑승 확인'),
-                      style: const TextStyle(
-                          color: Colors.white, fontWeight: FontWeight.bold),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: _onMainActionPressed,
+                        borderRadius: BorderRadius.circular(16),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+                          child: Text(
+                            _currentSubStepIndex < _subSteps.length - 1
+                                ? (_currentSubStep.isActionRequired ? '확인 완료' : '다음 단계')
+                                : (widget.mode == 'exit_transfer' ? '안내 종료' : '탑승 확인'),
+                            style: const TextStyle(
+                                color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -874,7 +988,7 @@ class _IndoorArScreenState extends State<IndoorArScreen>
 
         return Expanded(
           child: Container(
-            height: 4,
+            height: 6,
             margin: const EdgeInsets.symmetric(horizontal: 2),
             decoration: BoxDecoration(
               color: isDone

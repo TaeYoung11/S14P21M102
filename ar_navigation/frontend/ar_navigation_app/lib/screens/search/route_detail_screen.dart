@@ -857,26 +857,29 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       backgroundColor: const Color(0xFFF5F7FB),
       extendBodyBehindAppBar: true,
       appBar: AppBar(
-        title: const Text('경로 상세', style: AppTextStyles.title16Bold),
-        backgroundColor: Colors.white.withValues(alpha: 0.95),
+        title: const Text('경로 상세', style: AppTextStyles.title20Bold),
+        backgroundColor: Colors.white.withValues(alpha: 0.9),
         surfaceTintColor: Colors.transparent,
         elevation: 0,
-        leading: Container(
-          margin: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            shape: BoxShape.circle,
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFF64748B).withValues(alpha: 0.12),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          child: IconButton(
-            icon: const Icon(Icons.arrow_back_rounded, color: Color(0xFF0F172A), size: 20),
-            onPressed: () => Navigator.pop(context),
+        leading: Center(
+          child: Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF64748B).withValues(alpha: 0.12),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: IconButton(
+              icon: const Icon(Icons.arrow_back_rounded, color: Color(0xFF0F172A), size: 22),
+              onPressed: () => Navigator.pop(context),
+            ),
           ),
         ),
       ),
@@ -897,10 +900,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
               return Container(
                 decoration: BoxDecoration(
                   color: AppColors.scaffoldBg,
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFF64748B).withValues(alpha: 0.12),
+                      color: const Color(0xFF64748B).withValues(alpha: 0.10),
                       blurRadius: 20,
                       offset: const Offset(0, -4),
                     ),
@@ -913,12 +916,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                     SliverToBoxAdapter(
                       child: Center(
                         child: Container(
-                          margin: const EdgeInsets.only(top: 12, bottom: 12),
-                          width: 48,
-                          height: 4,
+                          margin: const EdgeInsets.only(top: 14, bottom: 14),
+                          width: 52,
+                          height: 5,
                           decoration: BoxDecoration(
                             color: AppColors.mutedLight,
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(99),
                           ),
                         ),
                       ),
@@ -937,13 +940,15 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    const CircularProgressIndicator(),
+                                    const CircularProgressIndicator(
+                                      color: AppColors.primary,
+                                    ),
                                     const SizedBox(height: 12),
                                     Text(
                                       _isLoading
                                           ? '경로를 불러오는 중입니다.'
                                           : '실시간 정보를 불러오는 중입니다.',
-                                      style: AppTextStyles.muted13,
+                                      style: AppTextStyles.muted14.copyWith(fontSize: 15),
                                     ),
                                   ],
                                 ),
@@ -955,7 +960,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                               child: Center(
                                 child: Text(
                                   _errorMessage!,
-                                  style: AppTextStyles.muted13,
+                                  style: AppTextStyles.muted14.copyWith(fontSize: 15),
                                 ),
                               ),
                             )
@@ -977,30 +982,28 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           color: Colors.white,
           boxShadow: [
             BoxShadow(
-              color: const Color(0xFF64748B).withValues(alpha: 0.10),
-              blurRadius: 16,
+              color: const Color(0xFF64748B).withValues(alpha: 0.08),
+              blurRadius: 20,
               offset: const Offset(0, -4),
             ),
           ],
         ),
         child: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(18),
             child: DecoratedBox(
               decoration: BoxDecoration(
                 gradient: (args == null || _isStartingGuidance)
                     ? null
-                    : const LinearGradient(
-                        colors: [Color(0xFF3B82F6), Color(0xFF1D4ED8)],
-                      ),
+                    : AppGradients.primary,
                 color: (args == null || _isStartingGuidance) ? AppColors.mutedLight : null,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(20),
                 boxShadow: (args == null || _isStartingGuidance)
                     ? []
                     : [
                         BoxShadow(
                           color: AppColors.primary.withValues(alpha: 0.3),
-                          blurRadius: 16,
+                          blurRadius: 14,
                           offset: const Offset(0, 6),
                         ),
                       ],
@@ -1051,16 +1054,16 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                   backgroundColor: Colors.transparent,
                   disabledBackgroundColor: Colors.transparent,
                   shadowColor: Colors.transparent,
-                  minimumSize: const Size(double.infinity, 56),
+                  minimumSize: const Size(double.infinity, 60),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(20),
                   ),
                   elevation: 0,
                 ),
                 child: _isStartingGuidance
                     ? const SizedBox(
-                        height: 24,
-                        width: 24,
+                        height: 26,
+                        width: 26,
                         child: CircularProgressIndicator(
                           color: Colors.white,
                           strokeWidth: 2,
@@ -1069,13 +1072,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                     : const Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.view_in_ar, color: Colors.white),
+                          Icon(Icons.view_in_ar, color: Colors.white, size: 26),
                           SizedBox(width: 8),
                           Text(
                             'AR 안내 시작',
                             style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
                               color: Colors.white,
                             ),
                           ),
@@ -1117,23 +1120,21 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(20),
-      decoration: AppDecorations.cardElevated(),
+      padding: const EdgeInsets.all(22),
+      decoration: AppDecorations.cardElevated(radius: 22),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFF3B82F6), Color(0xFF1D4ED8)],
-              ),
-              borderRadius: BorderRadius.circular(20),
+              gradient: AppGradients.primary,
+              borderRadius: BorderRadius.circular(10),
             ),
             child: const Text(
               '최적 경로',
               style: TextStyle(
-                fontSize: 12,
+                fontSize: 13,
                 fontWeight: FontWeight.w700,
                 color: Colors.white,
               ),
@@ -1142,17 +1143,17 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           const SizedBox(height: 12),
           Text(
             '시간 $totalTime분',
-            style: AppTextStyles.title20Bold.copyWith(fontSize: 34),
+            style: AppTextStyles.title24Bold,
           ),
           const SizedBox(height: 8),
           Text(
             '$departPeriod $departHour:$departMinute 출발 · ${_buildArrivalText(totalTime)}',
-            style: AppTextStyles.body15Bold,
+            style: AppTextStyles.body15Bold.copyWith(fontSize: 16),
           ),
           const SizedBox(height: 6),
           Text(
             '요금 ${_formatFare(totalFare)} · 도보 ${detail?.totalWalk ?? route.totalWalk}m',
-            style: AppTextStyles.muted13,
+            style: AppTextStyles.muted14,
           ),
         ],
       ),

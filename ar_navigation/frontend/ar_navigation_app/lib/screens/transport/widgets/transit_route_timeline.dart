@@ -94,11 +94,11 @@ class TransitRouteTimeline extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 24),
       child: Column(
         children: [
-          Icon(Icons.route_outlined, color: Colors.grey[400], size: 40),
+          Icon(Icons.route_outlined, color: AppColors.mutedLight, size: 40),
           const SizedBox(height: 8),
           Text(
             '경유 정거장 정보가 없습니다.',
-            style: TextStyle(color: Colors.grey[500], fontSize: 13),
+            style: AppTextStyles.muted13,
           ),
         ],
       ),
@@ -127,14 +127,7 @@ class _TimelineNode extends StatelessWidget {
 
   Color get _lineColor {
     if (isPassed || isCurrent) return AppColors.primary.withValues(alpha: 0.3);
-    return Colors.grey.shade200;
-  }
-
-  Color get _dotColor {
-    if (isCurrent) return AppColors.primary;
-    if (isPassed) return AppColors.primary.withValues(alpha: 0.4);
-    if (isStart || isLast) return Colors.black87;
-    return Colors.grey.shade300;
+    return AppColors.divider;
   }
 
   @override
@@ -145,44 +138,14 @@ class _TimelineNode extends StatelessWidget {
         children: [
           // ── 타임라인 선 + 점 ──
           SizedBox(
-            width: 40,
+            width: 44,
             child: Column(
               children: [
                 // 위쪽 연결선 (첫 노드 제외)
                 if (!isStart)
                   Container(width: 2, height: 12, color: _lineColor),
                 // 점
-                Container(
-                  width: isCurrent ? 22 : 16,
-                  height: isCurrent ? 22 : 16,
-                  decoration: BoxDecoration(
-                    color: _dotColor,
-                    shape: BoxShape.circle,
-                    border: isCurrent
-                        ? Border.all(color: AppColors.seed, width: 3)
-                        : (isStart || isLast)
-                            ? Border.all(color: Colors.black26, width: 1.5)
-                            : null,
-                    boxShadow: isCurrent
-                        ? [
-                            BoxShadow(
-                              color: AppColors.primary.withValues(alpha: 0.3),
-                              blurRadius: 8,
-                              spreadRadius: 2,
-                            ),
-                          ]
-                        : null,
-                  ),
-                  child: isCurrent
-                      ? Icon(
-                          transportType == TransportType.subway
-                              ? Icons.train_rounded
-                              : Icons.directions_bus_rounded,
-                          size: 12,
-                          color: Colors.white,
-                        )
-                      : null,
-                ),
+                _buildDot(),
                 // 아래쪽 연결선 (마지막 노드 제외)
                 if (!isLast)
                   Expanded(
@@ -192,7 +155,7 @@ class _TimelineNode extends StatelessWidget {
             ),
           ),
 
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
 
           // ── 역/정류장 이름 ──
           Expanded(
@@ -201,21 +164,49 @@ class _TimelineNode extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    name,
-                    style: TextStyle(
-                      fontSize: isCurrent ? 17 : 14,
-                      fontWeight: isCurrent
-                          ? FontWeight.bold
-                          : (isStart || isLast)
-                              ? FontWeight.w600
-                              : FontWeight.normal,
-                      color: isCurrent
-                          ? AppColors.primary
-                          : isPassed
-                              ? Colors.black45
-                              : Colors.black87,
-                    ),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          name,
+                          style: TextStyle(
+                            fontSize: isCurrent ? 15 : 14,
+                            fontWeight: isCurrent
+                                ? FontWeight.w700
+                                : (isStart || isLast)
+                                    ? FontWeight.w600
+                                    : FontWeight.normal,
+                            color: isCurrent
+                                ? AppColors.primary
+                                : isPassed
+                                    ? AppColors.mutedLight
+                                    : const Color(0xFF1C2540),
+                          ),
+                        ),
+                      ),
+                      if (isCurrent) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: AppColors.primary.withValues(alpha: 0.2),
+                            ),
+                          ),
+                          child: Text(
+                            '현재',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                   if (isCurrent) ...[
                     const SizedBox(height: 4),
@@ -235,7 +226,7 @@ class _TimelineNode extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 11,
                             color: AppColors.primary.withValues(alpha: 0.8),
-                            fontWeight: FontWeight.w500,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ],
@@ -245,7 +236,7 @@ class _TimelineNode extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       '탑승 정류장',
-                      style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+                      style: TextStyle(fontSize: 11, color: AppColors.muted),
                     ),
                   ],
                   if (snapshots != null && snapshots!.isNotEmpty) ...[
@@ -254,11 +245,47 @@ class _TimelineNode extends StatelessWidget {
                       padding: const EdgeInsets.only(bottom: 4),
                       child: Row(
                         children: [
-                          Icon(Icons.history_rounded, size: 12, color: Colors.blue.withValues(alpha: 0.6)),
-                          const SizedBox(width: 4),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: AppColors.danger.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              '실시간',
+                              style: TextStyle(
+                                fontSize: 8,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.danger,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                          if (s.plateNo != null) ...[
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: AppColors.primary,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                s.plateNo!,
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 5),
+                          ],
                           Text(
-                            '${s.plateNo != null ? "${s.plateNo} · " : ""}다음 ${s.remainMinutes > 0 ? "${s.remainMinutes}분" : "곧 도착"}',
-                            style: const TextStyle(fontSize: 11, color: Colors.blue, fontWeight: FontWeight.bold),
+                            s.remainMinutes > 0 ? '${s.remainMinutes}분 후 도착' : '곧 도착',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppColors.danger,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ],
                       ),
@@ -270,7 +297,7 @@ class _TimelineNode extends StatelessWidget {
                       '하차 정류장',
                       style: TextStyle(
                         fontSize: 11,
-                        color: Colors.grey[600],
+                        color: AppColors.muted,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
@@ -280,6 +307,60 @@ class _TimelineNode extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildDot() {
+    if (isCurrent) {
+      return Container(
+        width: 34,
+        height: 34,
+        decoration: BoxDecoration(
+          color: AppColors.primary,
+          shape: BoxShape.circle,
+          border: Border.all(color: AppColors.primaryLight, width: 3),
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.primary.withValues(alpha: 0.3),
+              blurRadius: 10,
+              spreadRadius: 2,
+            ),
+          ],
+        ),
+        child: Icon(
+          transportType == TransportType.subway
+              ? Icons.train_rounded
+              : Icons.directions_bus_rounded,
+          size: 14,
+          color: Colors.white,
+        ),
+      );
+    }
+
+    if (isPassed) {
+      return Container(
+        width: 16,
+        height: 16,
+        decoration: BoxDecoration(
+          color: AppColors.mutedLight,
+          shape: BoxShape.circle,
+        ),
+        child: const Icon(Icons.check_rounded, size: 10, color: Colors.white),
+      );
+    }
+
+    // Future / start / last stations
+    return Container(
+      width: (isStart || isLast) ? 18 : 14,
+      height: (isStart || isLast) ? 18 : 14,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: (isStart || isLast) ? AppColors.inputBorder : AppColors.divider,
+          width: (isStart || isLast) ? 2 : 1.5,
+        ),
       ),
     );
   }
@@ -340,12 +421,23 @@ class _TransitRouteSheet extends StatefulWidget {
   State<_TransitRouteSheet> createState() => _TransitRouteSheetState();
 }
 
-class _TransitRouteSheetState extends State<_TransitRouteSheet> {
+class _TransitRouteSheetState extends State<_TransitRouteSheet>
+    with SingleTickerProviderStateMixin {
   Timer? _refreshTimer;
+  late final AnimationController _dotAnimController;
+  late final Animation<double> _dotAnim;
 
   @override
   void initState() {
     super.initState();
+    _dotAnimController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1200),
+    )..repeat(reverse: true);
+    _dotAnim = CurvedAnimation(
+      parent: _dotAnimController,
+      curve: Curves.easeInOut,
+    );
     // liveDataProvider가 있으면 5초마다 갱신
     if (widget.liveDataProvider != null) {
       _refreshTimer = Timer.periodic(const Duration(seconds: 5), (_) {
@@ -357,6 +449,7 @@ class _TransitRouteSheetState extends State<_TransitRouteSheet> {
   @override
   void dispose() {
     _refreshTimer?.cancel();
+    _dotAnimController.dispose();
     super.dispose();
   }
 
@@ -390,66 +483,152 @@ class _TransitRouteSheetState extends State<_TransitRouteSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final isSubway = segment.trafficType == 1;
+
     return Container(
       height: MediaQuery.of(context).size.height * 0.78,
       decoration: const BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       child: Column(
         children: [
-          // 핸들
-          const SizedBox(height: 12),
+          // 그라데이션 헤더 스트립
           Container(
-            width: 44,
-            height: 4,
+            height: 3,
             decoration: BoxDecoration(
-              color: Colors.grey[300],
-              borderRadius: BorderRadius.circular(2),
+              gradient: AppGradients.primary,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(24)),
             ),
           ),
-          const SizedBox(height: 16),
+
+          // 핸들
+          const SizedBox(height: 14),
+          Container(
+            width: 48,
+            height: 5,
+            decoration: BoxDecoration(
+              color: AppColors.mutedLight,
+              borderRadius: BorderRadius.circular(99),
+            ),
+          ),
+          const SizedBox(height: 20),
 
           // 헤더
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24),
             child: Row(
               children: [
+                // Route icon in gradient container
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    gradient: AppGradients.primary,
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: Icon(
+                    isSubway ? Icons.train_rounded : Icons.directions_bus_rounded,
+                    size: 18,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         _headerTitle,
-                        style: AppTextStyles.title16Bold,
+                        style: AppTextStyles.title20Bold,
                       ),
                       if (_stationCount.isNotEmpty) ...[
                         const SizedBox(height: 2),
                         Text(
                           _stationCount,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Colors.black45,
-                          ),
+                          style: AppTextStyles.muted13,
                         ),
                       ],
                     ],
                   ),
                 ),
-                IconButton(
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close_rounded, color: Colors.black45),
+                // Close button
+                GestureDetector(
+                  onTap: () => Navigator.pop(context),
+                  child: Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: AppColors.inputBg,
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child: const Icon(
+                      Icons.close_rounded,
+                      size: 18,
+                      color: AppColors.muted,
+                    ),
+                  ),
                 ),
               ],
             ),
           ),
 
-          const Divider(height: 20),
+          // 요약 행
+          const SizedBox(height: 12),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Row(
+              children: [
+                Text(
+                  '총 ${segment.stations.length}개 정류장',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: AppColors.muted,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Text(
+                    '\u00b7',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: AppColors.mutedLight,
+                    ),
+                  ),
+                ),
+                FadeTransition(
+                  opacity: _dotAnim,
+                  child: Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: AppColors.success,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  '실시간 업데이트 중',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: AppColors.muted,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 12),
+          const Divider(height: 1, color: AppColors.divider),
 
           // 타임라인
           Expanded(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+              padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
               child: TransitRouteTimeline(
                 segment: segment,
                 realtimePanel: _realtimePanel,
@@ -525,28 +704,35 @@ class _JourneyStepNavigatorState extends State<JourneyStepNavigator> {
         // 헤더
         Row(
           children: [
-            const Icon(Icons.route_outlined, size: 16, color: Colors.black45),
+            Icon(Icons.timeline_rounded, size: 16, color: AppColors.muted),
             const SizedBox(width: 6),
             Text(
-              '전체 여정 단계',
+              '전체 여정',
               style: TextStyle(
-                fontSize: 12,
-                color: Colors.grey[600],
-                fontWeight: FontWeight.w500,
+                fontSize: 13,
+                color: AppColors.muted,
+                fontWeight: FontWeight.w600,
               ),
             ),
             const Spacer(),
-            Text(
-              '${_previewIndex + 1} / ${steps.length}',
-              style: TextStyle(
-                fontSize: 12,
-                color: AppColors.primary.withValues(alpha: 0.7),
-                fontWeight: FontWeight.bold,
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: AppColors.primarySurface,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                '${_previewIndex + 1} / ${steps.length}',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppColors.primary,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
 
         // 카드 + 화살표
         Row(
@@ -562,7 +748,7 @@ class _JourneyStepNavigatorState extends State<JourneyStepNavigator> {
             // 단계 카드 (PageView)
             Expanded(
               child: SizedBox(
-                height: 72,
+                height: 82,
                 child: PageView.builder(
                   controller: _pageController,
                   onPageChanged: (i) => setState(() => _previewIndex = i),
@@ -592,7 +778,7 @@ class _JourneyStepNavigatorState extends State<JourneyStepNavigator> {
         ),
 
         // 점 인디케이터
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         Center(
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -602,14 +788,14 @@ class _JourneyStepNavigatorState extends State<JourneyStepNavigator> {
               return AnimatedContainer(
                 duration: const Duration(milliseconds: 200),
                 margin: const EdgeInsets.symmetric(horizontal: 3),
-                width: isSelected ? 16 : 6,
+                width: isSelected ? 18 : 6,
                 height: 6,
                 decoration: BoxDecoration(
                   color: isCurrent
                       ? AppColors.primary
                       : isSelected
-                          ? AppColors.primary.withValues(alpha: 0.5)
-                          : Colors.grey.shade300,
+                          ? AppColors.primaryLight
+                          : AppColors.divider,
                   borderRadius: BorderRadius.circular(3),
                 ),
               );
@@ -638,23 +824,23 @@ class _ArrowButton extends StatelessWidget {
       onTap: enabled ? onTap : null,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
-        width: 32,
-        height: 32,
+        width: 34,
+        height: 34,
         decoration: BoxDecoration(
           color: enabled
-              ? AppColors.primary.withValues(alpha: 0.1)
-              : Colors.grey.shade100,
+              ? AppColors.primary
+              : AppColors.inputBg,
           shape: BoxShape.circle,
           border: Border.all(
             color: enabled
-                ? AppColors.primary.withValues(alpha: 0.3)
-                : Colors.grey.shade300,
+                ? AppColors.primary
+                : AppColors.divider,
           ),
         ),
         child: Icon(
           icon,
           size: 20,
-          color: enabled ? AppColors.primary : Colors.grey.shade400,
+          color: enabled ? Colors.white : AppColors.mutedLight,
         ),
       ),
     );
@@ -696,10 +882,10 @@ class _StepCard extends StatelessWidget {
   }
 
   Color get _color {
-    if (step.stepType == StepType.destination) return Colors.green;
+    if (step.stepType == StepType.destination) return AppColors.success;
     return switch (step.type) {
-      TransportType.bus => const Color(0xFFE04F5F),
-      TransportType.subway => const Color(0xFF18A44A),
+      TransportType.bus => AppColors.danger,
+      TransportType.subway => AppColors.success,
       TransportType.walk => AppColors.primary,
     };
   }
@@ -711,24 +897,28 @@ class _StepCard extends StatelessWidget {
       margin: const EdgeInsets.symmetric(horizontal: 2),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: isCurrentStep ? _color.withValues(alpha: 0.08) : Colors.white,
-        borderRadius: BorderRadius.circular(14),
+        color: isCurrentStep ? AppColors.primarySurface : Colors.white,
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: isCurrentStep
-              ? _color.withValues(alpha: 0.6)
-              : Colors.grey.shade200,
+              ? AppColors.primary.withValues(alpha: 0.4)
+              : AppColors.divider,
           width: isCurrentStep ? 1.5 : 1,
         ),
       ),
       child: Row(
         children: [
           Container(
-            padding: const EdgeInsets.all(6),
+            padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: _color.withValues(alpha: 0.12),
+              color: _color.withValues(alpha: 0.1),
               shape: BoxShape.circle,
+              border: Border.all(
+                color: _color.withValues(alpha: 0.2),
+                width: 1,
+              ),
             ),
-            child: Icon(_icon, size: 16, color: _color),
+            child: Icon(_icon, size: 18, color: _color),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -739,20 +929,23 @@ class _StepCard extends StatelessWidget {
                 Text(
                   _typeLabel,
                   style: TextStyle(
-                    fontSize: 10,
+                    fontSize: 11,
                     color: _color,
-                    fontWeight: FontWeight.bold,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.2,
                   ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 3),
                 Text(
                   step.title,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 14,
                     fontWeight: isCurrentStep
-                        ? FontWeight.bold
+                        ? FontWeight.w700
                         : FontWeight.w500,
-                    color: isCurrentStep ? Colors.black87 : Colors.black54,
+                    color: isCurrentStep
+                        ? const Color(0xFF0F1629)
+                        : AppColors.muted,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -762,17 +955,18 @@ class _StepCard extends StatelessWidget {
           ),
           if (isCurrentStep)
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                color: _color,
+                gradient: AppGradients.primary,
                 borderRadius: BorderRadius.circular(8),
               ),
               child: const Text(
-                'NOW',
+                '현재',
                 style: TextStyle(
-                  fontSize: 9,
+                  fontSize: 10,
                   color: Colors.white,
-                  fontWeight: FontWeight.bold,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.5,
                 ),
               ),
             ),

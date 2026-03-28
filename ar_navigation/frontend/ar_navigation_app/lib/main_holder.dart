@@ -51,29 +51,9 @@ class _MainHolderState extends State<MainHolder> {
 
   Future<void> _toggleVibration() async {
     if (_isVibrationEnabled) {
-      // 진동을 끌 때만 경고 다이얼로그를 보여줍니다.
       final confirmed = await showDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('진동 알림 끄기'),
-          content: const Text(
-            '진동이 꺼질 시 하차 진동 알림이 울리지 않습니다.\n(팝업 알림은 나옵니다)',
-            style: TextStyle(height: 1.5),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('취소'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text(
-                '알림 끄기',
-                style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold),
-              ),
-            ),
-          ],
-        ),
+        builder: (context) => const _VibrationOffDialog(),
       );
 
       if (confirmed != true) return;
@@ -89,12 +69,9 @@ class _MainHolderState extends State<MainHolder> {
         if (hasVibrator == true) {
           await Vibration.vibrate(duration: 100);
         }
-      } catch (_) {
-        // 미지원 기기: 무시
-      }
+      } catch (_) {}
     }
   }
-
 
   Future<void> _loadRouteBookmarks() async {
     final recentRoutes = await AppSettingsStorage.getRecentRoutes();
@@ -106,21 +83,15 @@ class _MainHolderState extends State<MainHolder> {
     });
   }
 
-
   Future<bool> _addFavoriteRoute(RouteBookmark route) async {
     final exists = _favoriteRoutes.any(route.isSameRoute);
-    if (exists) {
-      return false;
-    }
+    if (exists) return false;
 
     final next = <RouteBookmark>[route, ..._favoriteRoutes]
         .take(kMaxFavoriteRoutes)
         .toList(growable: false);
     await AppSettingsStorage.setFavoriteRoutes(next);
-
-    if (!mounted) {
-      return true;
-    }
+    if (!mounted) return true;
     setState(() => _favoriteRoutes = next);
     return true;
   }
@@ -193,9 +164,8 @@ class _MainHolderState extends State<MainHolder> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      resizeToAvoidBottomInset: false, // 키보드 등장 시 지도가 밀리는 현상 방지
+      resizeToAvoidBottomInset: false,
       body: IndexedStack(
-        // 탭 전환 시 각 화면 상태 유지(WebView 재생성 방지).
         index: _selectedIndex,
         children: [
           const SettingsPage(),
@@ -218,16 +188,14 @@ class _MainHolderState extends State<MainHolder> {
         ],
       ),
       bottomNavigationBar: _showBottomNav
-          ? _FloatingBottomNav(
+          ? _AnimatedBottomNav(
               selectedIndex: _selectedIndex,
               isVibrationEnabled: _isVibrationEnabled,
               onTap: (index) {
                 if (index == 3) {
                   _toggleVibration();
                 } else {
-                  if (index == 2) {
-                    _loadRouteBookmarks();
-                  }
+                  if (index == 2) _loadRouteBookmarks();
                   setState(() => _selectedIndex = index);
                 }
               },
@@ -237,8 +205,8 @@ class _MainHolderState extends State<MainHolder> {
   }
 }
 
-class _FloatingBottomNav extends StatelessWidget {
-  const _FloatingBottomNav({
+class _AnimatedBottomNav extends StatelessWidget {
+  const _AnimatedBottomNav({
     required this.selectedIndex,
     required this.isVibrationEnabled,
     required this.onTap,
@@ -253,49 +221,57 @@ class _FloatingBottomNav extends StatelessWidget {
     final bottomPadding = MediaQuery.of(context).padding.bottom;
 
     return Container(
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: const Color(0xFFF8FAFF),
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: AppColors.primary.withValues(alpha: 0.10), width: 1),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF64748B).withValues(alpha: 0.08),
-            blurRadius: 20,
-            offset: const Offset(0, -4),
+            color: AppColors.primary.withValues(alpha: 0.12),
+            blurRadius: 24,
+            offset: const Offset(0, 4),
+          ),
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.08),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: EdgeInsets.only(
-            top: 6,
-            bottom: bottomPadding > 0 ? 0 : 8,
+          padding: EdgeInsets.symmetric(
+            horizontal: 6,
+            vertical: bottomPadding > 0 ? 6 : 10,
           ),
           child: Row(
             children: [
               _NavItem(
-                icon: Icons.settings_rounded,
+                icon: Icons.tune_rounded,
                 label: '설정',
                 isSelected: selectedIndex == 0,
                 onTap: () => onTap(0),
               ),
               _NavItem(
-                icon: Icons.explore_rounded,
+                icon: Icons.near_me_rounded,
                 label: '홈',
                 isSelected: selectedIndex == 1,
                 onTap: () => onTap(1),
                 isCenter: true,
               ),
               _NavItem(
-                icon: Icons.bookmark_rounded,
+                icon: Icons.star_rounded,
                 label: '즐겨찾기',
                 isSelected: selectedIndex == 2,
                 onTap: () => onTap(2),
               ),
               _NavItem(
                 icon: isVibrationEnabled
-                    ? Icons.vibration_rounded
-                    : Icons.phone_disabled_rounded,
-                label: isVibrationEnabled ? '진동 ON' : '진동 OFF',
+                    ? Icons.notifications_active_rounded
+                    : Icons.notifications_off_rounded,
+                label: isVibrationEnabled ? '진동' : '무음',
                 isSelected: false,
                 onTap: () => onTap(3),
                 activeColor: isVibrationEnabled
@@ -329,42 +305,181 @@ class _NavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = isSelected
-        ? (activeColor ?? AppColors.primary)
-        : (activeColor ?? AppColors.mutedLight);
+    final selectedColor = activeColor ?? AppColors.primary;
 
     return Expanded(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          margin: const EdgeInsets.symmetric(horizontal: 2),
+          decoration: isSelected
+              ? BoxDecoration(
+                  color: selectedColor.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(20),
+                )
+              : null,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedScale(
+                scale: isSelected ? 1.15 : 1.0,
+                duration: const Duration(milliseconds: 250),
+                curve: Curves.easeOutBack,
+                child: Icon(
+                  icon,
+                  size: isCenter ? 26 : 24,
+                  color: isSelected ? selectedColor : AppColors.mutedLight,
+                ),
+              ),
+              const SizedBox(height: 3),
+              AnimatedDefaultTextStyle(
+                duration: const Duration(milliseconds: 200),
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: isSelected ? FontWeight.w800 : FontWeight.w500,
+                  color: isSelected ? selectedColor : AppColors.mutedLight,
+                ),
+                child: Text(label),
+              ),
+              // 선택 인디케이터 점
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 250),
+                margin: const EdgeInsets.only(top: 3),
+                width: isSelected ? 5 : 0,
+                height: isSelected ? 5 : 0,
+                decoration: BoxDecoration(
+                  color: selectedColor,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── 진동 알림 끄기 다이얼로그 (흔들림 애니메이션 포함) ──
+class _VibrationOffDialog extends StatefulWidget {
+  const _VibrationOffDialog();
+
+  @override
+  State<_VibrationOffDialog> createState() => _VibrationOffDialogState();
+}
+
+class _VibrationOffDialogState extends State<_VibrationOffDialog>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _shakeController;
+  late final Animation<double> _shakeAnim;
+
+  @override
+  void initState() {
+    super.initState();
+    _shakeController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 600),
+    );
+    _shakeAnim = TweenSequence<double>([
+      TweenSequenceItem(tween: Tween(begin: 0, end: -8), weight: 1),
+      TweenSequenceItem(tween: Tween(begin: -8, end: 8), weight: 2),
+      TweenSequenceItem(tween: Tween(begin: 8, end: -6), weight: 2),
+      TweenSequenceItem(tween: Tween(begin: -6, end: 4), weight: 2),
+      TweenSequenceItem(tween: Tween(begin: 4, end: 0), weight: 1),
+    ]).animate(CurvedAnimation(parent: _shakeController, curve: Curves.easeOut));
+    Future.delayed(const Duration(milliseconds: 200), () {
+      if (mounted) _shakeController.forward();
+    });
+  }
+
+  @override
+  void dispose() {
+    _shakeController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 28, 24, 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              curve: Curves.easeOut,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              decoration: isSelected
-                  ? BoxDecoration(
-                      color: AppColors.primary.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(20),
-                    )
-                  : null,
-              child: Icon(
-                icon,
-                size: isCenter ? 26 : 24,
-                color: color,
+            // 흔들리는 아이콘
+            AnimatedBuilder(
+              animation: _shakeAnim,
+              builder: (context, child) => Transform.translate(
+                offset: Offset(_shakeAnim.value, 0),
+                child: child,
+              ),
+              child: Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  gradient: AppGradients.orange,
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(color: AppColors.orange.withValues(alpha: 0.3), blurRadius: 16, offset: const Offset(0, 6)),
+                  ],
+                ),
+                child: const Icon(Icons.vibration_rounded, color: Colors.white, size: 32),
               ),
             ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                color: color,
-                letterSpacing: -0.2,
+            const SizedBox(height: 18),
+            const Text('진동 알림을 끌까요?', style: AppTextStyles.title20Bold, textAlign: TextAlign.center),
+            const SizedBox(height: 10),
+            RichText(
+              textAlign: TextAlign.center,
+              text: TextSpan(
+                style: AppTextStyles.muted13.copyWith(height: 1.5),
+                children: [
+                  const TextSpan(text: '진동이 꺼지면 '),
+                  TextSpan(text: '하차 알림이 울리지 않습니다', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.w700)),
+                  const TextSpan(text: '\n(팝업 알림은 정상 작동합니다)'),
+                ],
               ),
+            ),
+            const SizedBox(height: 22),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.muted,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      side: BorderSide(color: AppColors.inputBorder),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                    child: const Text('취소', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      gradient: AppGradients.rose,
+                      borderRadius: BorderRadius.circular(14),
+                      boxShadow: [BoxShadow(color: AppColors.rose.withValues(alpha: 0.25), blurRadius: 8, offset: const Offset(0, 3))],
+                    ),
+                    child: ElevatedButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.transparent, shadowColor: Colors.transparent,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                      child: const Text('끄기', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),

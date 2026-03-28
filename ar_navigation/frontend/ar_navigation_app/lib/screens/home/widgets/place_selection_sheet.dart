@@ -165,21 +165,24 @@ class _PlaceSelectionSheetBodyState extends State<_PlaceSelectionSheetBody> {
             ),
             child: Column(
               children: [
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 // Drag handle
                 Container(
-                  width: 48,
-                  height: 4,
+                  width: 52,
+                  height: 5,
                   decoration: BoxDecoration(
                     color: AppColors.mutedLight,
                     borderRadius: BorderRadius.circular(99),
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 14, 12, 10),
+                  padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
                   child: Row(
                     children: [
-                      Text(widget.title, style: AppTextStyles.title16Bold),
+                      Text(
+                        widget.title,
+                        style: AppTextStyles.title20Bold,
+                      ),
                       const Spacer(),
                       // Sort button (pill-shaped)
                       Material(
@@ -250,8 +253,8 @@ class _PlaceSelectionSheetBodyState extends State<_PlaceSelectionSheetBody> {
                           borderRadius: BorderRadius.circular(20),
                           child: Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
+                              horizontal: 14,
+                              vertical: 8,
                             ),
                             decoration: BoxDecoration(
                               color: AppColors.primarySurface,
@@ -262,21 +265,23 @@ class _PlaceSelectionSheetBodyState extends State<_PlaceSelectionSheetBody> {
                               children: [
                                 Icon(
                                   Icons.sort_rounded,
-                                  size: 14,
+                                  size: 16,
                                   color: AppColors.primary,
                                 ),
-                                const SizedBox(width: 4),
+                                const SizedBox(width: 5),
                                 Text(
                                   _sort == PlaceCandidateSort.relevance
                                       ? '관련도순'
                                       : '거리순',
-                                  style: AppTextStyles.body13Bold.copyWith(
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
                                     color: AppColors.primary,
                                   ),
                                 ),
                                 Icon(
                                   Icons.keyboard_arrow_down_rounded,
-                                  size: 16,
+                                  size: 18,
                                   color: AppColors.primary,
                                 ),
                               ],
@@ -284,9 +289,11 @@ class _PlaceSelectionSheetBodyState extends State<_PlaceSelectionSheetBody> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 4),
+                      const SizedBox(width: 6),
                       // Close button
                       Container(
+                        width: 38,
+                        height: 38,
                         decoration: BoxDecoration(
                           color: AppColors.inputBg,
                           shape: BoxShape.circle,
@@ -296,7 +303,7 @@ class _PlaceSelectionSheetBodyState extends State<_PlaceSelectionSheetBody> {
                           icon: const Icon(Icons.close_rounded, size: 20),
                           color: AppColors.muted,
                           tooltip: '닫기',
-                          padding: const EdgeInsets.all(8),
+                          padding: EdgeInsets.zero,
                           constraints: const BoxConstraints(),
                         ),
                       ),
@@ -307,7 +314,7 @@ class _PlaceSelectionSheetBodyState extends State<_PlaceSelectionSheetBody> {
                 Expanded(
                   child: ListView.builder(
                     controller: scrollController,
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                     itemCount: _sorted.length,
                     itemBuilder: (context, index) {
                       final item = _sorted[index];
@@ -315,10 +322,10 @@ class _PlaceSelectionSheetBodyState extends State<_PlaceSelectionSheetBody> {
                       final detail = item.raw['detail']?.trim() ?? '';
 
                       return Container(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        decoration: AppDecorations.card(radius: 16),
+                        margin: const EdgeInsets.only(bottom: 12),
+                        decoration: AppDecorations.card(radius: 18),
                         child: Padding(
-                          padding: const EdgeInsets.all(16),
+                          padding: const EdgeInsets.all(18),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -326,102 +333,126 @@ class _PlaceSelectionSheetBodyState extends State<_PlaceSelectionSheetBody> {
                                 name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: AppTextStyles.body15Bold.copyWith(
-                                  color: AppColors.primaryBlue,
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF1E293B),
                                 ),
                               ),
-                              const SizedBox(height: 6),
+                              const SizedBox(height: 8),
                               Row(
                                 children: [
                                   // Distance badge
                                   Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                                     decoration: BoxDecoration(
                                       color: AppColors.primarySurface,
-                                      borderRadius: BorderRadius.circular(8),
+                                      borderRadius: BorderRadius.circular(10),
                                     ),
                                     child: Text(
                                       _formatKm(item.distanceMeters),
-                                      style: AppTextStyles.body13Bold.copyWith(
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
                                         color: AppColors.primary,
-                                        fontSize: 12,
                                       ),
                                     ),
                                   ),
                                   if (detail.isNotEmpty) ...[
-                                    const SizedBox(width: 8),
+                                    const SizedBox(width: 10),
                                     Expanded(
                                       child: Text(
                                         detail,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: AppTextStyles.muted13,
+                                        style: AppTextStyles.muted14,
                                       ),
                                     ),
                                   ],
                                 ],
                               ),
-                              const SizedBox(height: 12),
+                              const SizedBox(height: 14),
                               Row(
                                 children: [
                                   // "선택" outlined button
                                   Expanded(
-                                    child: OutlinedButton.icon(
-                                      onPressed: () {
-                                        Navigator.of(context).pop(
-                                          PlaceSelectionResult(
-                                            candidate: item.raw,
-                                            action: PlaceSelectionAction.select,
-                                          ),
-                                        );
-                                      },
-                                      icon: const Icon(
-                                        Icons.check_circle_outline,
-                                        size: 16,
-                                      ),
-                                      label: const Text('선택'),
-                                      style: OutlinedButton.styleFrom(
-                                        foregroundColor: AppColors.primary,
-                                        side: BorderSide(color: AppColors.primary.withValues(alpha: 0.3)),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(12),
+                                    child: SizedBox(
+                                      height: 44,
+                                      child: OutlinedButton.icon(
+                                        onPressed: () {
+                                          Navigator.of(context).pop(
+                                            PlaceSelectionResult(
+                                              candidate: item.raw,
+                                              action: PlaceSelectionAction.select,
+                                            ),
+                                          );
+                                        },
+                                        icon: const Icon(
+                                          Icons.check_circle_outline,
+                                          size: 18,
                                         ),
-                                        padding: const EdgeInsets.symmetric(vertical: 10),
+                                        label: const Text(
+                                          '선택',
+                                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                                        ),
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor: AppColors.primary,
+                                          side: BorderSide(color: AppColors.primary),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(14),
+                                          ),
+                                          padding: const EdgeInsets.symmetric(vertical: 10),
+                                        ),
                                       ),
                                     ),
                                   ),
                                   const SizedBox(width: 10),
                                   // "길찾기" gradient button
                                   Expanded(
-                                    child: DecoratedBox(
-                                      decoration: BoxDecoration(
-                                        gradient: const LinearGradient(
-                                          colors: [Color(0xFF3B82F6), Color(0xFF1D4ED8)],
-                                        ),
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                      child: ElevatedButton.icon(
-                                        onPressed: () {
-                                          Navigator.of(context).pop(
-                                            PlaceSelectionResult(
-                                              candidate: item.raw,
-                                              action: PlaceSelectionAction.route,
+                                    child: SizedBox(
+                                      height: 44,
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          gradient: AppGradients.primary,
+                                          borderRadius: BorderRadius.circular(14),
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: AppColors.primary.withValues(alpha: 0.3),
+                                              blurRadius: 10,
+                                              offset: const Offset(0, 3),
                                             ),
-                                          );
-                                        },
-                                        icon: const Icon(
-                                          Icons.turn_right_rounded,
-                                          size: 16,
-                                          color: Colors.white,
+                                          ],
                                         ),
-                                        label: const Text('길찾기', style: TextStyle(color: Colors.white)),
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: Colors.transparent,
-                                          shadowColor: Colors.transparent,
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(12),
+                                        child: ElevatedButton.icon(
+                                          onPressed: () {
+                                            Navigator.of(context).pop(
+                                              PlaceSelectionResult(
+                                                candidate: item.raw,
+                                                action: PlaceSelectionAction.route,
+                                              ),
+                                            );
+                                          },
+                                          icon: const Icon(
+                                            Icons.turn_right_rounded,
+                                            size: 18,
+                                            color: Colors.white,
                                           ),
-                                          padding: const EdgeInsets.symmetric(vertical: 10),
+                                          label: const Text(
+                                            '길찾기',
+                                            style: TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: Colors.transparent,
+                                            shadowColor: Colors.transparent,
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius: BorderRadius.circular(14),
+                                            ),
+                                            padding: const EdgeInsets.symmetric(vertical: 10),
+                                          ),
                                         ),
                                       ),
                                     ),

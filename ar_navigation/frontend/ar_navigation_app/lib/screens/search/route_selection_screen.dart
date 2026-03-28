@@ -964,13 +964,24 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
     return Scaffold(
       resizeToAvoidBottomInset: false,
       appBar: AppBar(
-        title: const Text('경로 선택', style: AppTextStyles.title16Bold),
+        title: const Text('경로 선택', style: AppTextStyles.title20Bold),
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: Color(0xFF0F172A)),
-          onPressed: () => Navigator.pop(context),
+        leading: Padding(
+          padding: const EdgeInsets.all(8),
+          child: GestureDetector(
+            onTap: () => Navigator.pop(context),
+            child: Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: AppColors.inputBg,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.arrow_back_rounded, color: Color(0xFF0F172A), size: 20),
+            ),
+          ),
         ),
       ),
       body: Stack(
@@ -984,23 +995,21 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
                   const SizedBox(height: 10),
                   SizedBox(
                     width: double.infinity,
-                    height: 48,
+                    height: 56,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         gradient: _isLoadingRoutes
                             ? null
-                            : const LinearGradient(
-                                colors: [Color(0xFF3B82F6), Color(0xFF1D4ED8)],
-                              ),
+                            : AppGradients.primary,
                         color: _isLoadingRoutes ? AppColors.mutedLight : null,
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(18),
                         boxShadow: _isLoadingRoutes
                             ? []
                             : [
                                 BoxShadow(
-                                  color: AppColors.primary.withValues(alpha: 0.3),
-                                  blurRadius: 12,
-                                  offset: const Offset(0, 4),
+                                  color: AppColors.primary.withValues(alpha: 0.35),
+                                  blurRadius: 16,
+                                  offset: const Offset(0, 6),
                                 ),
                               ],
                       ),
@@ -1011,14 +1020,23 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
                           disabledBackgroundColor: Colors.transparent,
                           shadowColor: Colors.transparent,
                           foregroundColor: Colors.white,
-                          minimumSize: const Size.fromHeight(48),
+                          minimumSize: const Size.fromHeight(56),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
+                            borderRadius: BorderRadius.circular(18),
                           ),
                         ),
-                        child: Text(
-                          _isLoadingRoutes ? '경로 불러오는 중...' : '경로 찾기',
-                          style: AppTextStyles.body15Bold.copyWith(color: Colors.white),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            if (!_isLoadingRoutes) ...[
+                              const Icon(Icons.search_rounded, size: 20, color: Colors.white),
+                              const SizedBox(width: 8),
+                            ],
+                            Text(
+                              _isLoadingRoutes ? '경로 불러오는 중...' : '경로 찾기',
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -1027,12 +1045,11 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
                     const SizedBox(height: 12),
                     _buildSortBar(),
                   ],
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
                   Align(
                     alignment: Alignment.centerRight,
-                    child: TextButton.icon(
-                      onPressed: () {
-                        // 사용자 요청에 따라 임시 안내 종료 기능 추가
+                    child: GestureDetector(
+                      onTap: () {
                         setState(() {
                           _showRouteList = false;
                           _routes = const [];
@@ -1040,23 +1057,24 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
                         });
                         BackgroundNavigationService.stop();
                       },
-                      icon: const Icon(Icons.stop_circle_outlined, size: 16),
-                      label: const Text(
-                        '임시 안내 종료',
-                        style: TextStyle(fontSize: 12),
-                      ),
-                      style: TextButton.styleFrom(
-                        foregroundColor: Colors.redAccent,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: AppColors.danger.withValues(alpha: 0.06),
+                          borderRadius: BorderRadius.circular(8),
                         ),
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.stop_circle_outlined, size: 14, color: AppColors.danger),
+                            const SizedBox(width: 4),
+                            Text('안내 종료', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.danger)),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
                   Expanded(
                     child: AnimatedSwitcher(
                       duration: const Duration(milliseconds: 250),
@@ -1092,22 +1110,23 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
         key: const ValueKey('route-empty'),
         child: Container(
           padding: const EdgeInsets.all(32),
-          decoration: AppDecorations.card(),
+          decoration: AppDecorations.card(radius: 22),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.primarySurface,
+                width: 56,
+                height: 56,
+                decoration: const BoxDecoration(
+                  gradient: AppGradients.slate,
                   shape: BoxShape.circle,
                 ),
-                child: Icon(Icons.route_rounded, size: 32, color: AppColors.primary),
+                child: const Icon(Icons.map_outlined, size: 28, color: Colors.white),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 18),
               Text(
                 '출발지와 목적지를 입력하고\n경로를 찾아보세요.',
-                style: AppTextStyles.muted13,
+                style: AppTextStyles.muted14.copyWith(fontSize: 15),
                 textAlign: TextAlign.center,
               ),
             ],
@@ -1123,15 +1142,18 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             SizedBox(
-              width: 32,
-              height: 32,
+              width: 36,
+              height: 36,
               child: CircularProgressIndicator(
-                strokeWidth: 3,
+                strokeWidth: 3.5,
                 color: AppColors.primary,
               ),
             ),
-            const SizedBox(height: 12),
-            Text('경로를 검색하고 있습니다...', style: AppTextStyles.muted13),
+            const SizedBox(height: 14),
+            Text(
+              '경로를 검색하고 있습니다...',
+              style: AppTextStyles.muted14.copyWith(fontSize: 15),
+            ),
           ],
         ),
       );
@@ -1160,23 +1182,24 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
         key: const ValueKey('route-error'),
         child: Container(
           margin: const EdgeInsets.symmetric(horizontal: 24),
-          padding: const EdgeInsets.all(24),
-          decoration: AppDecorations.card(),
+          padding: const EdgeInsets.all(28),
+          decoration: AppDecorations.card(radius: 22),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.danger.withValues(alpha: 0.1),
+                width: 56,
+                height: 56,
+                decoration: const BoxDecoration(
+                  gradient: AppGradients.rose,
                   shape: BoxShape.circle,
                 ),
-                child: Icon(Icons.error_outline_rounded, size: 28, color: AppColors.danger),
+                child: const Icon(Icons.error_outline_rounded, size: 28, color: Colors.white),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
               Text(
                 _routeErrorMessage!,
-                style: AppTextStyles.muted13,
+                style: AppTextStyles.muted14.copyWith(fontSize: 15),
                 textAlign: TextAlign.center,
               ),
             ],
@@ -1190,15 +1213,23 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
         key: const ValueKey('route-none'),
         child: Container(
           padding: const EdgeInsets.all(32),
-          decoration: AppDecorations.card(),
+          decoration: AppDecorations.card(radius: 22),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.search_off_rounded, size: 40, color: AppColors.mutedLight),
-              const SizedBox(height: 12),
+              Container(
+                width: 56,
+                height: 56,
+                decoration: const BoxDecoration(
+                  gradient: AppGradients.violet,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.search_off_rounded, size: 28, color: Colors.white),
+              ),
+              const SizedBox(height: 16),
               Text(
                 '추천 가능한 경로가 없습니다.',
-                style: AppTextStyles.muted13,
+                style: AppTextStyles.muted14.copyWith(fontSize: 15),
                 textAlign: TextAlign.center,
               ),
             ],
@@ -1236,155 +1267,131 @@ class _RouteSelectionScreenState extends State<RouteSelectionScreen> {
     final hasDest = _destinationController.text.trim().isNotEmpty;
 
     return Container(
-      decoration: AppDecorations.card(radius: 16),
+      decoration: AppDecorations.card(radius: 20),
       child: Material(
         color: Colors.transparent,
+        borderRadius: BorderRadius.circular(20),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
           child: Row(
             children: [
-              // 출발지 영역
-              Expanded(
-                child: InkWell(
-                  onTap: () => _onSearchPlacePressed(isStart: true),
-                  borderRadius: BorderRadius.circular(12),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 10,
-                          height: 10,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF34A853),
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: const Color(0xFF34A853).withValues(alpha: 0.3),
-                              width: 2,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(0xFF34A853).withValues(alpha: 0.25),
-                                blurRadius: 6,
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            startText,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: hasStart ? FontWeight.w600 : FontWeight.w500,
-                              color: hasStart
-                                  ? const Color(0xFF1E293B)
-                                  : AppColors.mutedLight,
-                            ),
-                          ),
-                        ),
-                      ],
+              // 좌측: 타임라인 점+선
+              Column(
+                children: [
+                  Container(
+                    width: 10, height: 10,
+                    decoration: BoxDecoration(
+                      color: AppColors.success,
+                      shape: BoxShape.circle,
+                      boxShadow: [BoxShadow(color: AppColors.success.withValues(alpha: 0.3), blurRadius: 6)],
                     ),
                   ),
-                ),
+                  Container(width: 1.5, height: 20, color: AppColors.divider),
+                  Container(
+                    width: 10, height: 10,
+                    decoration: BoxDecoration(
+                      color: AppColors.rose,
+                      shape: BoxShape.circle,
+                      boxShadow: [BoxShadow(color: AppColors.rose.withValues(alpha: 0.3), blurRadius: 6)],
+                    ),
+                  ),
+                ],
               ),
-              // 전환 버튼
-              Tooltip(
-                message: '출발지/목적지 전환',
-                child: Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    onTap: _swapLocations,
-                    borderRadius: BorderRadius.circular(20),
-                    child: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: (hasStart && hasDest)
-                          ? BoxDecoration(
-                              color: AppColors.primarySurface,
-                              shape: BoxShape.circle,
-                            )
-                          : null,
-                      child: Icon(
-                        Icons.swap_horiz_rounded,
-                        size: 22,
-                        color: (hasStart && hasDest)
-                            ? AppColors.primary
-                            : AppColors.mutedLight,
+              const SizedBox(width: 12),
+              // 중앙: 출발지/도착지 세로 배치
+              Expanded(
+                child: Column(
+                  children: [
+                    InkWell(
+                      onTap: () => _onSearchPlacePressed(isStart: true),
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: hasStart ? Colors.transparent : AppColors.inputBg,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          startText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: hasStart ? FontWeight.w700 : FontWeight.w500,
+                            color: hasStart ? const Color(0xFF0F1629) : AppColors.mutedLight,
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                ),
-              ),
-              // 목적지 영역
-              Expanded(
-                child: InkWell(
-                  onTap: () => _onSearchPlacePressed(isStart: false),
-                  borderRadius: BorderRadius.circular(12),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 10,
-                          height: 10,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEA4335),
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: const Color(0xFFEA4335).withValues(alpha: 0.3),
-                              width: 2,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(0xFFEA4335).withValues(alpha: 0.25),
-                                blurRadius: 6,
-                              ),
-                            ],
+                    Divider(height: 1, color: AppColors.divider, indent: 12, endIndent: 12),
+                    InkWell(
+                      onTap: () => _onSearchPlacePressed(isStart: false),
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: hasDest ? Colors.transparent : AppColors.inputBg,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          destText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: hasDest ? FontWeight.w700 : FontWeight.w500,
+                            color: hasDest ? const Color(0xFF0F1629) : AppColors.mutedLight,
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            destText,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: hasDest ? FontWeight.w600 : FontWeight.w500,
-                              color: hasDest
-                                  ? const Color(0xFF1E293B)
-                                  : AppColors.mutedLight,
-                            ),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
+                  ],
                 ),
               ),
-              // 전체 삭제 버튼
-              if (hasStart || hasDest)
-                IconButton(
-                  onPressed: () {
-                    setState(() {
-                      _startController.clear();
-                      _destinationController.clear();
-                      _startLocation = null;
-                      _destinationLocation = null;
-                      _showRouteList = false;
-                      _routes = const [];
-                      _sortMode = _SortMode.none;
-                      _routeErrorMessage = null;
-                    });
-                  },
-                  icon: const Icon(Icons.close_rounded, size: 18),
-                  color: AppColors.mutedLight,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
-                  splashRadius: 20,
-                ),
+              // 우측: 전환 + 삭제 버튼
+              Column(
+                children: [
+                  if (hasStart && hasDest)
+                    GestureDetector(
+                      onTap: _swapLocations,
+                      child: Container(
+                        width: 36, height: 36,
+                        decoration: BoxDecoration(
+                          color: AppColors.primarySurface,
+                          borderRadius: BorderRadius.circular(11),
+                        ),
+                        child: const Icon(Icons.swap_vert_rounded, size: 20, color: AppColors.primary),
+                      ),
+                    ),
+                  if (hasStart || hasDest) ...[
+                    const SizedBox(height: 6),
+                    GestureDetector(
+                      onTap: () {
+                        setState(() {
+                          _startController.clear();
+                          _destinationController.clear();
+                          _startLocation = null;
+                          _destinationLocation = null;
+                          _showRouteList = false;
+                          _routes = const [];
+                          _sortMode = _SortMode.none;
+                          _routeErrorMessage = null;
+                        });
+                      },
+                      child: Container(
+                        width: 36, height: 36,
+                        decoration: BoxDecoration(
+                          color: AppColors.inputBg,
+                          borderRadius: BorderRadius.circular(11),
+                        ),
+                        child: const Icon(Icons.close_rounded, size: 18, color: AppColors.mutedLight),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ],
           ),
         ),
@@ -1463,25 +1470,24 @@ class _SortChip extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           onTap: loading ? null : onTap,
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(24),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 180),
             curve: Curves.easeOut,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
             decoration: BoxDecoration(
-              color: selected ? AppColors.primaryBlue : Colors.white,
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(
-                color: selected
-                    ? AppColors.primaryBlue
-                    : AppColors.inputBorder,
-              ),
+              gradient: selected ? AppGradients.primary : null,
+              color: selected ? null : Colors.white,
+              borderRadius: BorderRadius.circular(24),
+              border: selected
+                  ? null
+                  : Border.all(color: AppColors.inputBorder),
               boxShadow: selected
                   ? [
                       BoxShadow(
-                        color: AppColors.primary.withValues(alpha: 0.2),
-                        blurRadius: 8,
-                        offset: const Offset(0, 3),
+                        color: AppColors.primary.withValues(alpha: 0.25),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4),
                       ),
                     ]
                   : [],
@@ -1492,22 +1498,22 @@ class _SortChip extends StatelessWidget {
                 if (selected) ...[
                   const Icon(
                     Icons.check_rounded,
-                    size: 14,
+                    size: 16,
                     color: Colors.white,
                   ),
-                  const SizedBox(width: 3),
+                  const SizedBox(width: 4),
                 ],
                 Icon(
                   icon,
-                  size: 14,
+                  size: 16,
                   color: selected ? Colors.white : Colors.black54,
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: 5),
                 Text(
                   label,
                   style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
                     color: selected ? Colors.white : Colors.black87,
                   ),
                 ),
@@ -1863,7 +1869,7 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
         );
       },
       child: Container(
-        decoration: AppDecorations.card(radius: 20),
+        decoration: AppDecorations.cardElevated(radius: 22),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1877,15 +1883,19 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                         decoration: BoxDecoration(
-                          color: AppColors.primarySurface,
-                          borderRadius: BorderRadius.circular(20),
+                          gradient: route.pathType == 1
+                              ? AppGradients.violet
+                              : route.pathType == 2
+                                  ? AppGradients.emerald
+                                  : AppGradients.primary,
+                          borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
                           widget.label,
                           style: AppTextStyles.body13Bold.copyWith(
-                            color: AppColors.primaryBlue,
+                            color: Colors.white,
                           ),
                         ),
                       ),
@@ -1893,16 +1903,17 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
                         children: [
                           Text(
                             _formatTimeRange(totalTime),
-                            style: AppTextStyles.muted13.copyWith(
-                              fontSize: 13,
+                            style: AppTextStyles.muted14.copyWith(
+                              fontSize: 16,
                               fontWeight: FontWeight.w600,
+                              color: AppColors.muted,
                             ),
                           ),
                           const SizedBox(width: 8),
                           Text(
                             _fareText(totalFare),
-                            style: AppTextStyles.muted13.copyWith(
-                              fontSize: 13,
+                            style: AppTextStyles.muted14.copyWith(
+                              fontSize: 16,
                             ),
                           ),
                         ],
@@ -1913,10 +1924,10 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
                   Row(
                     children: [
                       Text(
-                        totalTime >= 60 
-                          ? '${totalTime ~/ 60}시간 ${totalTime % 60}분' 
+                        totalTime >= 60
+                          ? '${totalTime ~/ 60}시간 ${totalTime % 60}분'
                           : '$totalTime분',
-                        style: AppTextStyles.title20Bold.copyWith(fontSize: 32),
+                        style: AppTextStyles.title28Bold,
                       ),
                     ],
                   ),
@@ -1967,18 +1978,16 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
                 decoration: BoxDecoration(
                   gradient: _isStartingGuidance
                       ? null
-                      : const LinearGradient(
-                          colors: [Color(0xFF3B82F6), Color(0xFF1D4ED8)],
-                        ),
+                      : AppGradients.primary,
                   color: _isStartingGuidance ? AppColors.mutedLight : null,
                   borderRadius: BorderRadius.circular(14),
                   boxShadow: _isStartingGuidance
                       ? []
                       : [
                           BoxShadow(
-                            color: AppColors.primary.withValues(alpha: 0.25),
-                            blurRadius: 10,
-                            offset: const Offset(0, 4),
+                            color: AppColors.primary.withValues(alpha: 0.3),
+                            blurRadius: 14,
+                            offset: const Offset(0, 5),
                           ),
                         ],
                 ),
@@ -2048,13 +2057,14 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
                             if (mounted) setState(() => _isStartingGuidance = false);
                           }
                         },
-                  icon: const Icon(Icons.directions_bus, size: 20, color: Colors.white),
-                  label: const Text('바로 안내시작', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                  icon: const Icon(Icons.directions_bus, size: 22, color: Colors.white),
+                  label: const Text('바로 안내시작', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.transparent,
                     disabledBackgroundColor: Colors.transparent,
                     shadowColor: Colors.transparent,
                     foregroundColor: Colors.white,
+                    minimumSize: const Size.fromHeight(52),
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
@@ -2074,7 +2084,7 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
     int totalTime,
   ) {
     return SizedBox(
-      height: 36, // Increased height for circles and text
+      height: 40,
       width: double.infinity,
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -2083,13 +2093,13 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
             children: [
               // Background connection line
               Positioned(
-                left: 12,
-                right: 12,
+                left: 14,
+                right: 14,
                 child: Container(
-                  height: 4,
+                  height: 5,
                   decoration: BoxDecoration(
                     color: AppColors.divider,
-                    borderRadius: BorderRadius.circular(2),
+                    borderRadius: BorderRadius.circular(3),
                   ),
                 ),
               ),
@@ -2097,7 +2107,6 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
               // Segments (Lines and circles)
               Row(
                 children: segments.map((segment) {
-                  // Give every segment at least 15 flex so that text and icon don't overflow completely
                   final flex = ((segment.sectionTime / totalTime * 100) + 15)
                       .clamp(15, 100)
                       .toInt();
@@ -2116,32 +2125,32 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
                       children: [
                         // The colored line for this segment
                         Container(
-                          height: 4,
+                          height: 5,
                           width: double.infinity,
                           decoration: BoxDecoration(
                             color: color.withValues(alpha: 0.8),
-                            borderRadius: BorderRadius.circular(2),
+                            borderRadius: BorderRadius.circular(3),
                           ),
                         ),
-                        // The circle node with gradient border effect
+                        // The circle node
                         Container(
-                          width: 28,
-                          height: 28,
+                          width: 32,
+                          height: 32,
                           decoration: BoxDecoration(
                             color: Colors.white,
                             shape: BoxShape.circle,
                             border: Border.all(color: color, width: 2.5),
                             boxShadow: [
                               BoxShadow(
-                                color: color.withValues(alpha: 0.2),
-                                blurRadius: 6,
+                                color: color.withValues(alpha: 0.25),
+                                blurRadius: 8,
                               ),
                             ],
                           ),
                           child: Center(
                             child: Icon(
                               RouteColors.getIcon(segment.trafficType),
-                              size: 14,
+                              size: 16,
                               color: color,
                             ),
                           ),
@@ -2153,7 +2162,7 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
                             labelText,
                             style: TextStyle(
                               color: color,
-                              fontSize: 10,
+                              fontSize: 11,
                               fontWeight: FontWeight.bold,
                             ),
                             maxLines: 1,
@@ -2201,19 +2210,26 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
         children: [
           // Left: Vertical Bar Area
           SizedBox(
-            width: 50,
+            width: 54,
             child: Column(
               children: [
                 Container(
-                  width: 32,
-                  height: 32,
+                  width: 36,
+                  height: 36,
                   decoration: BoxDecoration(
                     color: color,
                     shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: color.withValues(alpha: 0.3),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
                   ),
                   child: Icon(
                     RouteColors.getIcon(segment.trafficType),
-                    size: 18,
+                    size: 20,
                     color: Colors.white,
                   ),
                 ),
@@ -2234,7 +2250,7 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
                               barText,
                               style: TextStyle(
                                 color: color,
-                                fontSize: 13,
+                                fontSize: 14,
                                 fontWeight: FontWeight.bold,
                                 height: 1.1,
                               ),
@@ -2266,13 +2282,13 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
                           children: [
                             Text(
                               '${segment.startName ?? "?"} ⇨',
-                              style: AppTextStyles.title16Bold.copyWith(fontSize: 16),
+                              style: AppTextStyles.title16Bold.copyWith(fontSize: 17, fontWeight: FontWeight.w800),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
                             Text(
                               segment.endName ?? "?",
-                              style: AppTextStyles.title16Bold.copyWith(fontSize: 16),
+                              style: AppTextStyles.title16Bold.copyWith(fontSize: 17, fontWeight: FontWeight.w800),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -2282,8 +2298,8 @@ class _DetailedRouteCardState extends State<DetailedRouteCard> {
                       const SizedBox(width: 8),
                       Text(
                         '${segment.sectionTime}분',
-                        style: AppTextStyles.muted13.copyWith(
-                          fontSize: 15,
+                        style: AppTextStyles.muted14.copyWith(
+                          fontSize: 16,
                           fontWeight: FontWeight.bold,
                         ),
                       ),

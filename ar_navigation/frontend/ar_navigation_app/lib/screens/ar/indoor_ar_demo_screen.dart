@@ -19,7 +19,7 @@ class IndoorArDemoScreen extends StatefulWidget {
 }
 
 class _IndoorArDemoScreenState extends State<IndoorArDemoScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, TickerProviderStateMixin {
   // Navigation Data
   final List<ArPathPoint> _path = List.from(IndoorArDemoData.defaultPath);
   int _targetIndex = 1; // 0번은 시작점, 1번이 첫 목표(15m 지점)
@@ -43,6 +43,13 @@ class _IndoorArDemoScreenState extends State<IndoorArDemoScreen>
   // Projection Constants
   static const double _arVisualRangeMeters = 20.0;
 
+  // Dark background color
+  static const Color _darkBg = Color(0xFF0C1425);
+
+  // Fade-in animation
+  late AnimationController _fadeController;
+  late Animation<double> _fadeAnimation;
+
   @override
   void initState() {
     super.initState();
@@ -51,13 +58,23 @@ class _IndoorArDemoScreenState extends State<IndoorArDemoScreen>
     _calculateRemainingDistance();
     _prepareCamera();
     _initCompass();
+
+    _fadeController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 600),
+    );
+    _fadeAnimation = CurvedAnimation(
+      parent: _fadeController,
+      curve: Curves.easeOut,
+    );
+    _fadeController.forward();
   }
 
   void _initCompass() {
     _compassSubscription = FlutterCompass.events?.listen((event) {
       if (!mounted) return;
       final heading = event.heading ?? 0.0;
-      
+
       setState(() {
         if (!_hasInitialHeading) {
           _initialHeading = heading;
@@ -73,6 +90,7 @@ class _IndoorArDemoScreenState extends State<IndoorArDemoScreen>
   void dispose() {
     _simulationTimer?.cancel();
     _compassSubscription?.cancel();
+    _fadeController.dispose();
     _stopCamera(immediate: true);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -206,7 +224,7 @@ class _IndoorArDemoScreenState extends State<IndoorArDemoScreen>
         _targetIndex++;
         _calculateRemainingDistance();
         // 다음 구간 시작 시에도 정면(0.0)을 유지하도록 초기화
-        _hasInitialHeading = false; 
+        _hasInitialHeading = false;
       });
       _continueNavigation();
     } else {
@@ -229,22 +247,22 @@ class _IndoorArDemoScreenState extends State<IndoorArDemoScreen>
     // 2. 현재 이동 방향(진행 방향)을 계산
     final targetIndex = _targetIndex < _path.length ? _targetIndex : _path.length - 1;
     final prevIndex = (targetIndex > 0) ? targetIndex - 1 : 0;
-    
+
     final pathDX = _path[targetIndex].coordinate.x - _path[prevIndex].coordinate.x;
     final pathDZ = _path[targetIndex].coordinate.z - _path[prevIndex].coordinate.z;
-    
+
     // 진행 방향의 각도 (라디안)
     final pathAngle = math.atan2(pathDX, pathDZ);
 
     // 2.5. 스마트폰의 실제 회전(나침반) 반영
     // 초기 방향 대비 상대적 회전량(도)을 라디안으로 변환
     final deviceRotationRad = _deviceHeading * (math.pi / 180.0);
-    
+
     // 3. 상대 벡터를 회전 보정 (카메라가 진행 방향 정면을 보고 있다고 가정)
     // 회전 변환 (2D Rotation Matrix)
     // 사용자가 오른쪽으로 돌리면(heading 증가), 물체는 왼쪽으로 이동해야 함
     final angle = pathAngle - deviceRotationRad;
-    
+
     final localX = dx * math.cos(angle) - dz * math.sin(angle);
     final localZ = dx * math.sin(angle) + dz * math.cos(angle);
 
@@ -301,10 +319,10 @@ class _IndoorArDemoScreenState extends State<IndoorArDemoScreen>
           final segmentDX = end.x - start.x;
           final segmentDZ = end.z - start.z;
           final segmentAngle = math.atan2(segmentDX, segmentDZ);
-          
-          // 현재 구간에서는 화살표가 정면(0도)을 바라보게 하고, 
+
+          // 현재 구간에서는 화살표가 정면(0도)을 바라보게 하고,
           // 다음 구간(꺾이는 구간)의 화살표만 해당 방향으로 꺾어줌
-          
+
           // 현재 진행을 위해 사용 중인 pathAngle 계산
           final targetIdx = _targetIndex < _path.length ? _targetIndex : _path.length - 1;
           final prevIdx = (targetIdx > 0) ? targetIdx - 1 : 0;
@@ -326,8 +344,9 @@ class _IndoorArDemoScreenState extends State<IndoorArDemoScreen>
                   angle: arrowRotation,
                   child: Icon(
                     Icons.arrow_upward_rounded,
-                    color: AppColors.primary.withValues(alpha: 0.8),
+                    color: const Color(0xFF2196F3),
                     size: 48 * proj.perspective,
+                    shadows: [Shadow(color: const Color(0xFF2196F3).withValues(alpha: 0.5), blurRadius: 8)],
                   ),
                 ),
               ),
@@ -342,21 +361,24 @@ class _IndoorArDemoScreenState extends State<IndoorArDemoScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.black,
-      body: GestureDetector(
-        onTap: () {
-          if (!_isStarted && _targetIndex < _path.length) {
-            _onTargetReachedAndTapped();
-          }
-        },
-        behavior: HitTestBehavior.opaque,
-        child: Stack(
-          children: [
-            _buildCameraView(),
-            _buildArTargetIndicator(),
-            _buildHudOverlay(),
-            SafeArea(child: _buildTopBar()),
-          ],
+      backgroundColor: _darkBg,
+      body: FadeTransition(
+        opacity: _fadeAnimation,
+        child: GestureDetector(
+          onTap: () {
+            if (!_isStarted && _targetIndex < _path.length) {
+              _onTargetReachedAndTapped();
+            }
+          },
+          behavior: HitTestBehavior.opaque,
+          child: Stack(
+            children: [
+              _buildCameraView(),
+              _buildArTargetIndicator(),
+              _buildHudOverlay(),
+              SafeArea(child: _buildTopBar()),
+            ],
+          ),
         ),
       ),
     );
@@ -365,7 +387,7 @@ class _IndoorArDemoScreenState extends State<IndoorArDemoScreen>
   Widget _buildCameraView() {
     if (_cameraPermissionDenied) {
       return Container(
-        color: Colors.black,
+        color: _darkBg,
         child: const Center(
           child: Text('카메라 권한 필요', style: AppTextStyles.white16),
         ),
@@ -388,7 +410,7 @@ class _IndoorArDemoScreenState extends State<IndoorArDemoScreen>
     }
 
     return Container(
-      color: Colors.black,
+      color: _darkBg,
       child: const Center(
         child: CircularProgressIndicator(color: AppColors.primary),
       ),
@@ -402,42 +424,50 @@ class _IndoorArDemoScreenState extends State<IndoorArDemoScreen>
         : '도착 완료!';
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 22),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            decoration: const BoxDecoration(
-              color: Colors.white24,
-              shape: BoxShape.circle,
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: _darkBg.withValues(alpha: 0.8),
+              borderRadius: BorderRadius.circular(14),
             ),
             child: IconButton(
-              splashRadius: 20,
-              icon: const Icon(Icons.arrow_back, color: Colors.white),
+              padding: EdgeInsets.zero,
+              icon: const Icon(Icons.arrow_back, color: Colors.white, size: 20),
               onPressed: () => Navigator.pop(context),
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '최종 목적지: $finalDestination',
-                  style: AppTextStyles.white16Bold,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  '목표: $targetName',
-                  style: AppTextStyles.white12SemiBold.copyWith(
-                    color: Colors.white70,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                color: _darkBg.withValues(alpha: 0.85),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: AppColors.primaryLight.withValues(alpha: 0.2)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '최종 목적지: $finalDestination',
+                    style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
+                  const SizedBox(height: 3),
+                  Text(
+                    '목표: $targetName',
+                    style: const TextStyle(color: Colors.white70, fontSize: 15, fontWeight: FontWeight.w600),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
             ),
           ),
         ],
@@ -474,7 +504,7 @@ class _IndoorArDemoScreenState extends State<IndoorArDemoScreen>
                     width: 200,
                     child: ArMarkerWidget(
                       // 마지막 지점인 '지하철 문'일 때만 라벨 타이틀 표시
-                      title: isLastTarget ? targetPoint.label : "", 
+                      title: isLastTarget ? targetPoint.label : "",
                       distance: _remainingDistance,
                       scale: targetProj.perspective * 1.5,
                       color: AppColors.primaryBlue,
@@ -499,89 +529,96 @@ class _IndoorArDemoScreenState extends State<IndoorArDemoScreen>
         ? _path[_targetIndex].label
         : '안내 종료 (도착)';
 
-    return Align(
-      alignment: Alignment.bottomCenter,
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.only(bottom: 24),
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 220),
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.55),
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: Colors.white24),
-              boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 10)],
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: 0,
+      child: IgnorePointer(
+        child: Container(
+          decoration: BoxDecoration(
+            color: _darkBg.withValues(alpha: 0.85),
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(20),
+              topRight: Radius.circular(20),
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.near_me_rounded,
-                      color: Colors.white,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      distanceText,
-                      style: AppTextStyles.white16Bold.copyWith(fontSize: 26),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  stopLabel,
-                  style: AppTextStyles.white12SemiBold.copyWith(
-                    color: Colors.white,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 12),
-                if (_targetIndex >= _path.length)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.green.withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Text(
-                      'ARRIVED',
-                      style: TextStyle(
-                        color: Colors.green,
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 1.1,
+            border: Border(top: BorderSide(color: Colors.white.withValues(alpha: 0.15))),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        decoration: BoxDecoration(
+                          gradient: AppGradients.primary,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.near_me_rounded, color: Colors.white, size: 18),
+                            const SizedBox(width: 6),
+                            Text(
+                              distanceText,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  )
-                else
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white12,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Text(
-                      'WALK',
-                      style: TextStyle(
-                        color: Colors.white70,
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 1.1,
-                    ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          stopLabel,
+                          style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (_targetIndex >= _path.length)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            gradient: AppGradients.emerald,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.check_circle_rounded, size: 14, color: Colors.white),
+                              SizedBox(width: 4),
+                              Text('도착', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
+                            ],
+                          ),
+                        )
+                      else
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            gradient: AppGradients.primary,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.directions_walk_rounded, size: 14, color: Colors.white),
+                              SizedBox(width: 4),
+                              Text('도보', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
+                            ],
+                          ),
+                        ),
+                    ],
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

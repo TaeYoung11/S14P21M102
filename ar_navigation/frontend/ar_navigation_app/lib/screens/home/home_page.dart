@@ -882,14 +882,27 @@ class _HomePageState extends State<HomePage>
                   onOpenRouteSelection: _openRouteSelection,
                 ),
                 const Spacer(),
-                Align(
-                  alignment: Alignment.bottomRight,
-                  child: LocationCard(
-                    onToggleMode: () => _toggleFovMode(),
-                    isFovMode: _isFovMode,
+                // 하단 퀵 액션 영역
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 100),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      // 출발지 검색 버튼
+                      _QuickAction(
+                        icon: Icons.trip_origin_rounded,
+                        label: '출발지',
+                        onTap: () => _onSearchPlacePressed(isStart: true),
+                      ),
+                      const SizedBox(width: 12),
+                      // GPS 모드 토글
+                      LocationCard(
+                        onToggleMode: () => _toggleFovMode(),
+                        isFovMode: _isFovMode,
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 120),
               ],
             ),
           ),
@@ -912,6 +925,86 @@ class _HomePageState extends State<HomePage>
             ),
           ),
       ],
+    );
+  }
+}
+
+class _QuickAction extends StatefulWidget {
+  const _QuickAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  State<_QuickAction> createState() => _QuickActionState();
+}
+
+class _QuickActionState extends State<_QuickAction>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _entry;
+
+  @override
+  void initState() {
+    super.initState();
+    _entry = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 500),
+    )..forward();
+  }
+
+  @override
+  void dispose() {
+    _entry.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: CurvedAnimation(parent: _entry, curve: Curves.easeOut),
+      child: SlideTransition(
+        position: Tween<Offset>(begin: const Offset(0.2, 0), end: Offset.zero)
+            .animate(CurvedAnimation(parent: _entry, curve: Curves.easeOutCubic)),
+        child: GestureDetector(
+          onTap: widget.onTap,
+          child: Container(
+            width: 60,
+            height: 60,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+              border: Border.all(color: AppColors.primary.withValues(alpha: 0.15)),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.primary.withValues(alpha: 0.12),
+                  blurRadius: 14,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(widget.icon, size: 22, color: AppColors.primary),
+                const SizedBox(height: 2),
+                Text(
+                  widget.label,
+                  style: TextStyle(
+                    fontSize: 9,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

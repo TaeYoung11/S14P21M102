@@ -14,6 +14,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import '../../css_style.dart';
 import '../../services/overlay_navigation_service.dart';
 import '../../route_flow/route_manager.dart';
+import '../../utils/auto_scroll_text.dart';
 import '../../router.dart';
 import '../search/models/route_api_models.dart';
 import '../search/models/route_ui_models.dart';
@@ -1094,8 +1095,8 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
           children: [
             _buildCameraView(),
             _buildArTargetIndicator(),
-            _buildMiniMap(),
             _buildHudOverlay(),
+            _buildMiniMap(),
             SafeArea(child: _buildTopBar(context)),
           ],
         ),
@@ -1161,15 +1162,53 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
 
     return Positioned(
       left: 16,
-      bottom: 120,
-      child: Container(
-        width: 140,
-        height: 140,
-        decoration: AppDecorations.miniMapBox,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(13),
-          child: WebViewWidget(controller: _webViewController!),
-        ),
+      bottom: 110,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // MAP 라벨
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: AppColors.primary.withValues(alpha: 0.8),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(10)),
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.map_rounded, size: 10, color: Colors.white),
+                SizedBox(width: 3),
+                Text('MAP', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: 0.5)),
+              ],
+            ),
+          ),
+          // 맵 컨테이너
+          Container(
+            width: 150,
+            height: 150,
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.2),
+              borderRadius: const BorderRadius.only(
+                topRight: Radius.circular(18),
+                bottomLeft: Radius.circular(18),
+                bottomRight: Radius.circular(18),
+              ),
+              border: Border.all(color: AppColors.primaryLight.withValues(alpha: 0.3), width: 2),
+              boxShadow: [
+                BoxShadow(color: Colors.black.withValues(alpha: 0.4), blurRadius: 16, spreadRadius: 1),
+                BoxShadow(color: AppColors.primary.withValues(alpha: 0.1), blurRadius: 24),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: const BorderRadius.only(
+                topRight: Radius.circular(16),
+                bottomLeft: Radius.circular(16),
+                bottomRight: Radius.circular(16),
+              ),
+              child: WebViewWidget(controller: _webViewController!),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1185,101 +1224,138 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
         : (widget.destination ?? 'Destination');
     final modeLabel = _transportModeLabel;
 
-    return Align(
-      alignment: Alignment.bottomCenter,
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 24),
-        child: IgnorePointer(
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 220),
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.55),
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: Colors.white24),
-              boxShadow: const [
-                BoxShadow(color: Colors.black26, blurRadius: 10),
-              ],
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: 0,
+      child: IgnorePointer(
+        child: Container(
+          decoration: BoxDecoration(
+            color: const Color(0xFF0C1425).withValues(alpha: 0.85),
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(20),
+              topRight: Radius.circular(20),
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (routeManager.isActive)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: Text(
-                      '전체 여정 남은 거리: ${routeManager.remainingTotalDistance}m',
-                      style: AppTextStyles.white12SemiBold.copyWith(
-                        color: Colors.white70,
-                        fontSize: 10,
-                      ),
-                    ),
-                  ),
-                if (_realtimePanel != null && _realtimePanel!.headline.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: Colors.red.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.red.withValues(alpha: 0.4)),
-                      ),
-                      child: Text(
-                        _realtimePanel!.headline,
-                        style: AppTextStyles.white12SemiBold.copyWith(
-                          color: Colors.white,
-                          fontSize: 11,
+            border: Border(
+              top: BorderSide(color: Colors.white.withValues(alpha: 0.15)),
+            ),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_realtimePanel != null && _realtimePanel!.headline.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: Colors.red.withValues(alpha: 0.25),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.red.withValues(alpha: 0.4)),
                         ),
-                        textAlign: TextAlign.center,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(Icons.sensors_rounded, size: 14, color: Colors.white),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                _realtimePanel!.headline,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
+                  // 거리 + 목적지 (큼직하게)
+                  Row(
+                    children: [
+                      // 거리 (대형)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        decoration: BoxDecoration(
+                          gradient: AppGradients.primary,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.near_me_rounded, color: Colors.white, size: 20),
+                            const SizedBox(width: 6),
+                            Text(
+                              distanceText,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      // 목적지 이름 (큰 글자)
+                      Expanded(
+                        child: AutoScrollText(
+                          _targetEntrance.isNotEmpty ? _targetEntrance : stopLabel,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      // 모드 배지
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          gradient: AppGradients.primary,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(_transportModeIcon, size: 14, color: Colors.white),
+                            const SizedBox(width: 4),
+                            Text(
+                              modeLabel,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.near_me_rounded,
-                      color: Colors.white,
-                      size: 20,
+                  if (routeManager.isActive)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        '전체 여정 남은 거리: ${routeManager.remainingTotalDistance}m',
+                        style: const TextStyle(
+                          color: Colors.white54,
+                          fontSize: 13,
+                        ),
+                      ),
                     ),
-                    const SizedBox(width: 8),
-                    Text(
-                      distanceText,
-                      style: AppTextStyles.white16Bold.copyWith(fontSize: 26),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _targetEntrance.isNotEmpty ? _targetEntrance : stopLabel,
-                  style: AppTextStyles.white12SemiBold.copyWith(
-                    color: Colors.white,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white12,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    modeLabel,
-                    style: const TextStyle(
-                      color: Colors.white70,
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 1.1,
-                    ),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -1290,11 +1366,22 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
   String get _transportModeLabel {
     switch (_transportType) {
       case TransportType.bus:
-        return 'BUS';
+        return '버스';
       case TransportType.subway:
-        return 'SUBWAY';
+        return '지하철';
       case TransportType.walk:
-        return 'WALK';
+        return '도보';
+    }
+  }
+
+  IconData get _transportModeIcon {
+    switch (_transportType) {
+      case TransportType.bus:
+        return Icons.directions_bus_rounded;
+      case TransportType.subway:
+        return Icons.subway_rounded;
+      case TransportType.walk:
+        return Icons.directions_walk_rounded;
     }
   }
 
@@ -1312,17 +1399,19 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
     final targetName = currentTarget;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 22),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Row(
         children: [
           Container(
-            decoration: const BoxDecoration(
-              color: Colors.white24,
-              shape: BoxShape.circle,
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: const Color(0xFF0C1425).withValues(alpha: 0.8),
+              borderRadius: BorderRadius.circular(14),
             ),
             child: IconButton(
-              splashRadius: 20,
-              icon: const Icon(Icons.arrow_back, color: Colors.white),
+              padding: EdgeInsets.zero,
+              icon: const Icon(Icons.arrow_back, color: Colors.white, size: 22),
               onPressed: () {
                 if (routeManager.isActive) {
                   routeManager.previousStep();
@@ -1332,29 +1421,40 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
               },
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  destinationName,
-                  style: AppTextStyles.white16Bold,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  '목표: $targetName',
-                  style: AppTextStyles.white12SemiBold.copyWith(
-                    color: Colors.white70,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0C1425).withValues(alpha: 0.85),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: AppColors.primaryLight.withValues(alpha: 0.2)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AutoScrollText(
+                    destinationName,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 2),
-                // Heading 텍스트 제거 (사용자 요청: 안내 문구 지워줘 대응)
-              ],
+                  if (targetName.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    AutoScrollText(
+                      '목표: $targetName',
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
         ],
@@ -1409,7 +1509,7 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
                       ).withValues(
                         alpha: 0.8 * distanceScale.clamp(0.5, 1.0),
                       ),
-                      baseWidth: 40.0, // 더 두꺼운 경로 너비
+                      baseWidth: 55.0, // 더 두꺼운 경로 너비
                     ),
                     child: const SizedBox.expand(),
                   ),
@@ -1620,12 +1720,22 @@ class _ArPathPainter extends CustomPainter {
       );
     }
 
+    // 글로우 효과 (경로선 뒤)
+    final glowPaint = Paint()
+      ..color = strokeColor.withValues(alpha: 0.15)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12.0)
+      ..style = PaintingStyle.fill;
+
+    for (var i = 0; i < points.length - 1; i++) {
+      _drawRoadSegment(canvas, points[i], points[i + 1], glowPaint, widthMultiplier: 1.4);
+    }
+
     // 실제 도로 리본 그리기 (그라데이션 적용)
     final roadPaint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [strokeColor.withValues(alpha: 0.2), strokeColor.withValues(alpha: 0.5)],
+        colors: [strokeColor.withValues(alpha: 0.3), strokeColor.withValues(alpha: 0.6)],
       ).createShader(Offset.zero & size)
       ..style = PaintingStyle.fill;
 
@@ -1635,9 +1745,9 @@ class _ArPathPainter extends CustomPainter {
 
     // 2. 중앙 점선/실선 그리기 (안내선 느낌)
     final linePaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.4)
+      ..color = Colors.white.withValues(alpha: 0.7)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.5
+      ..strokeWidth = 3.0
       ..strokeCap = StrokeCap.round;
 
     final path = Path()..moveTo(points.first.offset.dx, points.first.offset.dy);
@@ -1698,13 +1808,13 @@ class _ArPathPainter extends CustomPainter {
     if (distance < 40) return;
 
     final arrowPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.9)
+      ..color = Colors.white
       ..style = PaintingStyle.fill;
 
     final arrowBorderPaint = Paint()
-      ..color = strokeColor.withValues(alpha: 1.0)
+      ..color = strokeColor
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.0;
+      ..strokeWidth = 2.5;
 
     final unit = diff / distance;
     // 거리에 따라 화살표 개수 조절
