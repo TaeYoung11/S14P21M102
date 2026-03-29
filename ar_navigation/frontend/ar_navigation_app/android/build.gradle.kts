@@ -2,6 +2,10 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+        // Unity 라이브러리 AAR 파일 경로
+        flatDir {
+            dirs("${project(":unityLibrary").projectDir}/libs")
+        }
     }
 }
 

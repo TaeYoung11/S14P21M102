@@ -6,6 +6,8 @@ import '../router.dart';
 import '../screens/ar/models/route_step.dart';
 import '../screens/ar/models/step_type.dart';
 import '../screens/search/models/route_api_models.dart';
+import '../screens/ar/services/ar_camera_manager.dart';
+import '../background_navigation_service.dart';
 
 /// [통합본] RouteStep 기반 화면 전환 + 실시간 여정 상태 관리 매니저
 class RouteManager extends ChangeNotifier {
@@ -20,14 +22,38 @@ class RouteManager extends ChangeNotifier {
   // RouteDetailScreen에서 받아온 상세 경로(segments)를 저장하여 AR과 공유합니다.
   List<RouteSegmentDetail> _segments = []; 
   
+  // 현재 탑승 중인 이동수단의 고유 ID (버스 vehId 등)
+  String? _matchedVehId;
+  String? _matchedPlateNo;
+  
+  bool _isNavigating = false;
+
+  /// 하차 진동이 RidingScreen에서 이미 발생했는지 여부.
+  /// AlightingNotificationScreen에서 중복 진동을 방지하기 위한 플래그.
+  bool _arrivalVibrationFired = false;
+  bool get arrivalVibrationFired => _arrivalVibrationFired;
+  void markArrivalVibrationFired() { _arrivalVibrationFired = true; }
+  void clearArrivalVibrationFired() { _arrivalVibrationFired = false; }
+
   List<RouteStep> get steps => _steps;
   int get currentIndex => _currentIndex;
   List<RouteSegmentDetail> get segments => _segments;
   Position? get lastPosition => _lastPosition;
   bool get isActive => _steps.isNotEmpty;
+  bool get isNavigating => _isNavigating;
 
   void updateLastPosition(Position pos) {
     _lastPosition = pos;
+  }
+
+  String? get matchedVehId => _matchedVehId;
+  String? get matchedPlateNo => _matchedPlateNo;
+
+  void setMatchedVehicle({String? vehId, String? plateNo}) {
+    _matchedVehId = vehId;
+    _matchedPlateNo = plateNo;
+    debugPrint('🏁 [RouteManager] Vehicle Matched -> ID: $vehId, Plate: $plateNo');
+    notifyListeners();
   }
   
   /// 전체 경로 총 거리 (m) - 중복 세그먼트 제외
@@ -81,6 +107,8 @@ class RouteManager extends ChangeNotifier {
     _segments = segments;
     _currentIndex = 0;
     notifyListeners();
+    BackgroundNavigationService.start();
+    _updateBackgroundServiceStatus();
     _navigate(replace: replace);
   }
 
@@ -90,45 +118,123 @@ class RouteManager extends ChangeNotifier {
     _segments = [];
     _currentIndex = 0;
     notifyListeners();
+    BackgroundNavigationService.start();
+    _updateBackgroundServiceStatus();
     _navigate(replace: replace);
+  }
+
+  void _updateBackgroundServiceStatus() {
+    if (_steps.isEmpty) return;
+    final step = _steps[_currentIndex];
+    BackgroundNavigationService.updateStatus(
+      '도보/탑승 안내',
+      '현재 단계: ${step.title}',
+    );
   }
 
   void endRoute() {
     _steps = [];
     _segments = [];
     _currentIndex = 0;
+    ArCameraManager.instance.forceDispose();
+    BackgroundNavigationService.stop();
     notifyListeners();
   }
 
   void searchAgain() {
-    endRoute();
+    endRoute(); // endRoute 내에서 이미 forceDispose 호출
     navigatorKey.currentState?.popUntil((route) => route.isFirst);
   }
 
   static List<RouteStep> buildSampleRoute() => [];
 
   /// 2. 다음 단계로 이동 (체크 버튼 클릭 시 호출)
-  /// 단순히 화면만 넘기는 게 아니라, 필요시 실시간 데이터를 다시 갱신하도록 설계합니다.
-  Future<void> nextStep() async {
-    if (_currentIndex < _steps.length - 1) {
-      _currentIndex++;
+  Future<void> nextStep({String? overrideNextTitle}) async {
+    if (_isNavigating) {
+      debugPrint('⚠️ [RouteManager] nextStep ignores (already navigating)');
+      return;
+    }
+
+    try {
+      if (_currentIndex < _steps.length - 1) {
+        if (overrideNextTitle != null) {
+          _steps = List.from(_steps);
+          final old = _steps[_currentIndex + 1];
+          _steps[_currentIndex + 1] = RouteStep(
+            type: old.type,
+            stepType: old.stepType,
+            title: overrideNextTitle,
+            position: old.position,
+            segment: old.segment,
+            segmentIndex: old.segmentIndex,
+          );
+        }
+
+        final currentStep = _steps[_currentIndex];
+        final nextStep = _steps[_currentIndex + 1];
+        
+        final isNowAr = currentStep.stepType == StepType.arIndoor || currentStep.stepType == StepType.arOutdoor;
+        final isNextAr = nextStep.stepType == StepType.arIndoor || nextStep.stepType == StepType.arOutdoor;
+        
+        if (isNowAr && !isNextAr) {
+          debugPrint('🧹 [RouteManager] AR -> Non-AR transition. Awaiting camera disposal...');
+          _isNavigating = true;
+          notifyListeners();
+
+          // 카메라 정리가 완료될 때까지 대기하여 다음 화면과의 자원 충돌 방지
+          await ArCameraManager.instance.forceDispose();
+        } else {
+          _isNavigating = true;
+          notifyListeners();
+        }
+
+        final previousIndex = _currentIndex;
+        _currentIndex++;
+        debugPrint('🚀 [RouteManager] Advancing to step $_currentIndex: ${_steps[_currentIndex].title}');
+        _updateBackgroundServiceStatus();
+        try {
+          _navigate(replace: true);
+        } catch (navError) {
+          // 네비게이션 실패 시 인덱스를 원복하여 상태 불일치 방지
+          debugPrint('❌ [RouteManager] _navigate failed, reverting index: $navError');
+          _currentIndex = previousIndex;
+        }
+      } else {
+        debugPrint('🏁 [RouteManager] Reached the end of steps.');
+      }
+    } catch (e, stack) {
+      debugPrint('❌ [RouteManager] Error in nextStep: $e\n$stack');
+    } finally {
+      _isNavigating = false;
       notifyListeners();
-      _navigate();
     }
   }
 
   /// 3. 이전 단계로 이동 (뒤로가기 대응)
   Future<void> previousStep() async {
+    if (_isNavigating) return;
     if (_currentIndex > 0) {
-      _currentIndex--;
+      _isNavigating = true;
       notifyListeners();
-      _navigate(replace: true);
+      try {
+        _currentIndex--;
+        debugPrint('🔙 [RouteManager] Back to step $_currentIndex: ${_steps[_currentIndex].title}');
+        _navigate(replace: true);
+      } catch (e) {
+        debugPrint('❌ [RouteManager] previousStep navigation failed: $e');
+        _currentIndex++; // 실패 시 원복
+      } finally {
+        _isNavigating = false;
+        notifyListeners();
+      }
     } else {
       // 첫 단계에서 뒤로가기 시 경로 안내 종료 및 이전 화면으로 복귀
+      debugPrint('🚪 [RouteManager] First step reached. Ending route.');
       endRoute();
       navigatorKey.currentState?.pop();
     }
   }
+
   
   /// 4. 경로 재탐색 (경로 이탈 또는 잡못 탑승 시)
   /// 현재 진행 중인 여정을 종료하고 route_selection_screen으로 이동합니다.
@@ -143,6 +249,8 @@ class RouteManager extends ChangeNotifier {
     _segments = [];
     _currentIndex = 0;
     _isRecalculating = false;
+    ArCameraManager.instance.forceDispose();
+    BackgroundNavigationService.stop();
     notifyListeners();
 
     // route_selection_screen으로 이동 (모든 이전 화면 스택 제거)

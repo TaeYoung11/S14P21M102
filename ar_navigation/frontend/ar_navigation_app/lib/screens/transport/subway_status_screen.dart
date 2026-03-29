@@ -63,10 +63,25 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
     return Scaffold(
       backgroundColor: AppColors.scaffoldBg,
       appBar: AppBar(
-        title: const Text("실시간 열차 위치", style: AppTextStyles.title16Bold),
+        title: const Text("실시간 열차 위치", style: AppTextStyles.title20Bold),
         backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
         centerTitle: true,
+        leading: Center(
+          child: GestureDetector(
+            onTap: () => Navigator.pop(context),
+            child: Container(
+              width: 38,
+              height: 38,
+              decoration: const BoxDecoration(
+                color: AppColors.inputBg,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.arrow_back_rounded, size: 20),
+            ),
+          ),
+        ),
       ),
       body: SafeArea(
         child: Column(
@@ -103,38 +118,87 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Column(
         children: [
-          ElevatedButton.icon(
-            onPressed: _showFullRouteSheet,
-            icon: const Icon(Icons.format_list_bulleted_rounded, size: 18),
-            label: const Text("전체 노선 정보 확인"),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.white,
-              foregroundColor: AppColors.primary,
-              minimumSize: const Size(double.infinity, 54),
-              elevation: 2,
-              shadowColor: Colors.black12,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              side: BorderSide(color: AppColors.primary.withValues(alpha: 0.3)),
+          Container(
+            width: double.infinity,
+            height: 54,
+            decoration: BoxDecoration(
+              gradient: AppGradients.primary,
+              borderRadius: BorderRadius.circular(16),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.primary.withValues(alpha: 0.3),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(16),
+                onTap: _showFullRouteSheet,
+                child: const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.format_list_bulleted_rounded, size: 18, color: Colors.white),
+                    SizedBox(width: 8),
+                    Text(
+                      "전체 노선 정보 확인",
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
+          // [테스트용] 하차 알림 테스트 버튼 (테스트 완료 후 주석처리)
           const SizedBox(height: 12),
-          ElevatedButton.icon(
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const AlightingNotificationScreen(destination: "잠실역")),
-              );
-            },
-            icon: const Icon(Icons.notifications_active_outlined, size: 18),
-            label: const Text("하차 알림 테스트"),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.white,
-              foregroundColor: Colors.redAccent,
-              minimumSize: const Size(double.infinity, 54),
-              elevation: 2,
-              shadowColor: Colors.black12,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              side: BorderSide(color: Colors.redAccent.withValues(alpha: 0.3)),
+          Container(
+            width: double.infinity,
+            height: 54,
+            decoration: BoxDecoration(
+              gradient: AppGradients.rose,
+              borderRadius: BorderRadius.circular(16),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.rose.withValues(alpha: 0.3),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(16),
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const AlightingNotificationScreen(destination: "잠실역")),
+                  );
+                },
+                child: const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.notifications_active_rounded, size: 18, color: Colors.white),
+                    SizedBox(width: 8),
+                    Text(
+                      "하차 알림 테스트",
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ],
@@ -230,22 +294,28 @@ class _SubwayStatusScreenState extends State<SubwayStatusScreen> {
       width: double.infinity,
       margin: const EdgeInsets.all(20),
       padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 15, offset: const Offset(0, 5))],
-      ),
+      decoration: AppDecorations.card(radius: 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               Container(
+                width: 32,
+                height: 32,
+                decoration: const BoxDecoration(
+                  gradient: AppGradients.sky,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.lightbulb_outline_rounded, size: 16, color: Colors.white),
+              ),
+              const SizedBox(width: 10),
+              Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(color: AppColors.primary.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(8)),
+                decoration: BoxDecoration(color: AppColors.primarySurface, borderRadius: BorderRadius.circular(8)),
                 child: Text(
-                  _tips[_tipIndex]['category']!, 
-                  style: const TextStyle(color: AppColors.primary, fontSize: 11, fontWeight: FontWeight.bold),
+                  _tips[_tipIndex]['category']!,
+                  style: const TextStyle(color: AppColors.primary, fontSize: 12, fontWeight: FontWeight.bold),
                 ),
               ),
               const Spacer(),

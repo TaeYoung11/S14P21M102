@@ -122,13 +122,13 @@ class RouteMappingAdapter {
       }
     }
 
-    addPoint(segment.startY, segment.startX);
+    addPoint(segment.startExitY ?? segment.startY, segment.startExitX ?? segment.startX);
     final orderedStations = [...segment.stations]
       ..sort((a, b) => a.index.compareTo(b.index));
     for (final station in orderedStations) {
       addPoint(station.y, station.x);
     }
-    addPoint(segment.endY, segment.endX);
+    addPoint(segment.endExitY ?? segment.endY, segment.endExitX ?? segment.endX);
 
     return dedupePoints(points);
   }
@@ -141,20 +141,33 @@ class RouteMappingAdapter {
       final segment = segments[i];
       final isLastSegment = (i == segments.length - 1);
       final transportType = _mapTrafficToTransport(segment.trafficType);
-      final startPos = LatLng(segment.startY ?? 0, segment.startX ?? 0);
-      final endPos = LatLng(segment.endY ?? 0, segment.endX ?? 0);
+      final startPos = LatLng(
+        segment.startExitY ?? segment.startY ?? 0,
+        segment.startExitX ?? segment.startX ?? 0,
+      );
+      final endPos = LatLng(
+        segment.endExitY ?? segment.endY ?? 0,
+        segment.endExitX ?? segment.endX ?? 0,
+      );
 
       if (segment.trafficType == 3) {
         // 도보 구간
+        // 환승 시 같은 정류장(도보 0~30m)이면 도보 스텝을 생략하여
+        // 불필요한 AR 도보 화면이 뜨지 않도록 합니다.
+        final isTransferWalk = i > 0 && i < segments.length - 1;
+        if (isTransferWalk && segment.distance <= 30) {
+          continue;
+        }
+
         String title = segment.endName ?? '경유지';
-        
+
         if (isLastSegment && destinationName != null) {
           title = destinationName;
         } else if (i < segments.length - 1) {
           final nextSeg = segments[i + 1];
           title = nextSeg.startName ?? segment.endName ?? '경유지';
         }
-        
+
         steps.add(RouteStep(
           type: TransportType.walk,
           stepType: StepType.arOutdoor,

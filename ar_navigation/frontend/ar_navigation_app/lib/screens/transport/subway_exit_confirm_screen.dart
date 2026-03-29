@@ -6,20 +6,9 @@ import '../../route_flow/route_manager.dart';
 import '../ar/models/route_step.dart';
 
 /// 지하철 출구 도착 확인 화면.
-///
-/// 도보 AR 이동 중 [start_exit_x/y] 또는 [end_exit_x/y] 좌표에
-/// 도착했을 때 표시됩니다.
-///
-/// - 확인(맞아요): 로딩 화면으로 이동 (다음 여정 단계)
-/// - 아니에요: 출구 번호/이름을 직접 입력하여 수정
 class SubwayExitConfirmScreen extends StatefulWidget {
-  /// API에서 내려온 원본 출구 이름 또는 번호 (예: "4번 출구")
   final String exitName;
-
-  /// 역 이름 (예: "역삼역")
   final String stationName;
-
-  /// 현재 RouteStep (다음 단계 전환에 사용)
   final RouteStep? routeStep;
 
   const SubwayExitConfirmScreen({
@@ -35,11 +24,11 @@ class SubwayExitConfirmScreen extends StatefulWidget {
 }
 
 class _SubwayExitConfirmScreenState extends State<SubwayExitConfirmScreen>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late AnimationController _pulseController;
   late Animation<double> _pulseAnim;
+  late AnimationController _entryController;
 
-  // 출구 번호 수정 모드
   bool _isEditing = false;
   final _exitController = TextEditingController();
   final _focusNode = FocusNode();
@@ -53,32 +42,33 @@ class _SubwayExitConfirmScreenState extends State<SubwayExitConfirmScreen>
       vsync: this,
       duration: const Duration(milliseconds: 900),
     )..repeat(reverse: true);
-
     _pulseAnim = Tween<double>(begin: 0.95, end: 1.0).animate(
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
+
+    _entryController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 700),
+    )..forward();
   }
 
   @override
   void dispose() {
     _pulseController.dispose();
+    _entryController.dispose();
     _exitController.dispose();
     _focusNode.dispose();
     super.dispose();
   }
 
-  // ─── Actions ────────────────────────────────────────────────────────────────
-
-  /// 출구가 맞을 때 → 다음 여정 단계(로딩 화면)로 이동
-  void _confirmAndProceed() {
+  void _confirmAndProceed({String? overrideExitName}) {
     if (RouteManager.instance.isActive) {
-      RouteManager.instance.nextStep();
+      RouteManager.instance.nextStep(overrideNextTitle: overrideExitName);
     } else {
       Navigator.pop(context);
     }
   }
 
-  /// 출구가 틀렸을 때 → 편집 모드 전환
   void _enterEditMode() {
     setState(() => _isEditing = true);
     Future.delayed(const Duration(milliseconds: 100), () {
@@ -86,17 +76,26 @@ class _SubwayExitConfirmScreenState extends State<SubwayExitConfirmScreen>
     });
   }
 
-  /// 수정된 출구 번호로 확인
   void _submitEdited() {
     final newExit = _exitController.text.trim();
     if (newExit.isEmpty) return;
-
-    // 편집 완료 후 확인 진행
     setState(() => _isEditing = false);
-    _confirmAndProceed();
+    _confirmAndProceed(overrideExitName: newExit);
   }
 
-  // ─── Build ──────────────────────────────────────────────────────────────────
+  Widget _animEntry(int index, Widget child) {
+    final d = (index * 0.1).clamp(0.0, 0.6);
+    final e = (d + 0.45).clamp(0.0, 1.0);
+    return SlideTransition(
+      position: Tween<Offset>(begin: const Offset(0, 0.12), end: Offset.zero).animate(
+        CurvedAnimation(parent: _entryController, curve: Interval(d, e, curve: Curves.easeOutCubic)),
+      ),
+      child: FadeTransition(
+        opacity: CurvedAnimation(parent: _entryController, curve: Interval(d, e)),
+        child: child,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -104,20 +103,18 @@ class _SubwayExitConfirmScreenState extends State<SubwayExitConfirmScreen>
       canPop: !RouteManager.instance.isActive,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
-        // 활성 여정 중에는 뒤로가기 → 이전 단계
         if (RouteManager.instance.isActive) {
           await RouteManager.instance.previousStep();
         }
       },
       child: Scaffold(
-        backgroundColor: const Color(0xFF1A1A2E),
+        backgroundColor: const Color(0xFF0F1A2E),
         body: SafeArea(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24),
             child: Column(
               children: [
                 const SizedBox(height: 16),
-                // 뒤로가기
                 Align(
                   alignment: Alignment.centerLeft,
                   child: IconButton(
@@ -128,57 +125,63 @@ class _SubwayExitConfirmScreenState extends State<SubwayExitConfirmScreen>
                         Navigator.pop(context);
                       }
                     },
-                    icon: const CircleAvatar(
-                      backgroundColor: Colors.white24,
-                      child: Icon(Icons.arrow_back, color: Colors.white),
+                    icon: Container(
+                      width: 42, height: 42,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: const Icon(Icons.arrow_back, color: Colors.white, size: 22),
                     ),
                   ),
                 ),
 
                 const Spacer(),
 
-                // ── 도착 아이콘 (펄스 애니메이션) ──
-                ScaleTransition(
+                // 도착 아이콘 (펄스)
+                _animEntry(0, ScaleTransition(
                   scale: _pulseAnim,
                   child: Container(
-                    padding: const EdgeInsets.all(28),
+                    width: 110, height: 110,
                     decoration: BoxDecoration(
-                      color: AppColors.primary.withValues(alpha: 0.15),
+                      gradient: AppGradients.primary,
                       shape: BoxShape.circle,
-                      border: Border.all(
-                        color: AppColors.primary.withValues(alpha: 0.4),
-                        width: 2,
-                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.primary.withValues(alpha: 0.3),
+                          blurRadius: 30,
+                          offset: const Offset(0, 10),
+                        ),
+                      ],
                     ),
-                    child: const Icon(
-                      Icons.exit_to_app_rounded,
-                      color: AppColors.primary,
-                      size: 64,
-                    ),
+                    child: const Icon(Icons.exit_to_app_rounded, color: Colors.white, size: 52),
                   ),
-                ),
+                )),
 
                 const SizedBox(height: 28),
 
-                // ── 메인 카드 ──
-                Container(
+                // 메인 카드
+                _animEntry(1, Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.all(24),
+                  padding: const EdgeInsets.all(26),
                   decoration: BoxDecoration(
                     color: Colors.white,
-                    borderRadius: BorderRadius.circular(24),
+                    borderRadius: BorderRadius.circular(28),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.2),
-                        blurRadius: 20,
-                        offset: const Offset(0, 8),
+                        color: Colors.black.withValues(alpha: 0.15),
+                        blurRadius: 24,
+                        offset: const Offset(0, 10),
                       ),
                     ],
                   ),
-                  child: _isEditing
-                      ? _buildEditPanel()
-                      : _buildConfirmPanel(),
-                ),
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 300),
+                    child: _isEditing
+                        ? _buildEditPanel()
+                        : _buildConfirmPanel(),
+                  ),
+                )),
 
                 const Spacer(),
                 const SizedBox(height: 20),
@@ -190,104 +193,90 @@ class _SubwayExitConfirmScreenState extends State<SubwayExitConfirmScreen>
     );
   }
 
-  // ─── 확인 패널 ─────────────────────────────────────────────────────────────
-
   Widget _buildConfirmPanel() {
     return Column(
+      key: const ValueKey('confirm'),
       children: [
-        // 역 이름 배지
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
           decoration: BoxDecoration(
-            color: AppColors.primary.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(20),
+            color: AppColors.primarySurface,
+            borderRadius: BorderRadius.circular(12),
           ),
           child: Text(
             widget.stationName,
-            style: const TextStyle(
-              color: AppColors.primary,
-              fontSize: 14,
-              fontWeight: FontWeight.bold,
-            ),
+            style: TextStyle(color: AppColors.primary, fontSize: 15, fontWeight: FontWeight.w700),
           ),
         ),
-
-        const SizedBox(height: 16),
-
-        // 제목
+        const SizedBox(height: 18),
         const Text(
           '출구에 도착했습니다!',
-          style: TextStyle(
-            fontSize: 22,
-            fontWeight: FontWeight.bold,
-            color: Color(0xFF1A1A2E),
-          ),
+          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Color(0xFF1A2B3D)),
           textAlign: TextAlign.center,
         ),
-
-        const SizedBox(height: 10),
-
-        // 출구 번호
+        const SizedBox(height: 14),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(Icons.door_back_door_outlined,
-                color: Colors.black45, size: 20),
-            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: AppColors.primarySurface,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(Icons.door_back_door_outlined, color: AppColors.primary, size: 22),
+            ),
+            const SizedBox(width: 10),
             Text(
               widget.exitName,
-              style: const TextStyle(
-                fontSize: 19,
-                fontWeight: FontWeight.w600,
-                color: Color(0xFF334155),
-              ),
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: Color(0xFF243447)),
             ),
           ],
         ),
-
-        const SizedBox(height: 6),
-
-        const Text(
+        const SizedBox(height: 8),
+        Text(
           '위 출구가 맞나요?',
-          style: TextStyle(fontSize: 14, color: Colors.black54),
+          style: AppTextStyles.muted14.copyWith(fontSize: 15),
           textAlign: TextAlign.center,
         ),
-
-        const SizedBox(height: 24),
-
-        // ── 버튼 행 ──
+        const SizedBox(height: 26),
         Row(
           children: [
-            // 아니에요 버튼
             Expanded(
               child: OutlinedButton.icon(
                 onPressed: _enterEditMode,
-                icon: const Icon(Icons.edit_outlined, size: 18),
+                icon: const Icon(Icons.edit_outlined, size: 20),
                 label: const Text('아니에요'),
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.black54,
-                  padding: const EdgeInsets.symmetric(vertical: 15),
-                  side: const BorderSide(color: Colors.black26, width: 1.5),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
+                  foregroundColor: AppColors.muted,
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  side: BorderSide(color: AppColors.inputBorder, width: 1.5),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                 ),
               ),
             ),
             const SizedBox(width: 12),
-            // 맞아요 버튼
             Expanded(
-              child: ElevatedButton.icon(
-                onPressed: _confirmAndProceed,
-                icon: const Icon(Icons.check_circle_outline, size: 18),
-                label: const Text('맞아요!'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 15),
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+              child: Container(
+                decoration: BoxDecoration(
+                  gradient: AppGradients.primary,
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(color: AppColors.primary.withValues(alpha: 0.3), blurRadius: 10, offset: const Offset(0, 4)),
+                  ],
+                ),
+                child: ElevatedButton.icon(
+                  onPressed: () => _confirmAndProceed(),
+                  icon: const Icon(Icons.check_circle_outline, size: 20),
+                  label: const Text('맞아요!'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.transparent,
+                    shadowColor: Colors.transparent,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                   ),
                 ),
               ),
@@ -298,29 +287,25 @@ class _SubwayExitConfirmScreenState extends State<SubwayExitConfirmScreen>
     );
   }
 
-  // ─── 출구 수정 패널 ────────────────────────────────────────────────────────
-
   Widget _buildEditPanel() {
     return Column(
+      key: const ValueKey('edit'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          '출구 번호 수정',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: Color(0xFF1A1A2E),
-          ),
+        Row(
+          children: [
+            Container(
+              width: 38, height: 38,
+              decoration: BoxDecoration(gradient: AppGradients.violet, borderRadius: BorderRadius.circular(12)),
+              child: const Icon(Icons.edit_rounded, color: Colors.white, size: 20),
+            ),
+            const SizedBox(width: 12),
+            const Text('출구 번호 수정', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Color(0xFF1A2B3D))),
+          ],
         ),
-        const SizedBox(height: 6),
-        const Text(
-          '현재 계신 출구 번호 또는 이름을 입력하세요.',
-          style: TextStyle(fontSize: 13, color: Colors.black54),
-        ),
-
-        const SizedBox(height: 18),
-
-        // 텍스트 필드
+        const SizedBox(height: 8),
+        Text('현재 계신 출구 번호 또는 이름을 입력하세요.', style: AppTextStyles.muted14),
+        const SizedBox(height: 20),
         TextField(
           controller: _exitController,
           focusNode: _focusNode,
@@ -328,32 +313,26 @@ class _SubwayExitConfirmScreenState extends State<SubwayExitConfirmScreen>
           textInputAction: TextInputAction.done,
           inputFormatters: [LengthLimitingTextInputFormatter(20)],
           onSubmitted: (_) => _submitEdited(),
+          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
           decoration: InputDecoration(
             hintText: '예: 4번 출구',
+            hintStyle: TextStyle(color: AppColors.mutedLight),
             prefixIcon: const Icon(Icons.door_back_door_outlined),
             filled: true,
-            fillColor: const Color(0xFFF1F5F9),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide.none,
-            ),
+            fillColor: AppColors.inputBg,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
             focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(
-                color: AppColors.primary.withValues(alpha: 0.6),
-                width: 2,
-              ),
+              borderRadius: BorderRadius.circular(16),
+              borderSide: BorderSide(color: AppColors.primary.withValues(alpha: 0.6), width: 2),
             ),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
             suffixIcon: IconButton(
               icon: const Icon(Icons.clear),
               onPressed: () => _exitController.clear(),
             ),
           ),
         ),
-
-        const SizedBox(height: 20),
-
-        // 버튼 행
+        const SizedBox(height: 22),
         Row(
           children: [
             Expanded(
@@ -363,30 +342,37 @@ class _SubwayExitConfirmScreenState extends State<SubwayExitConfirmScreen>
                   _exitController.text = widget.exitName;
                 }),
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.black54,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  side: const BorderSide(color: Colors.black26),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
+                  foregroundColor: AppColors.muted,
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  side: BorderSide(color: AppColors.inputBorder),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                 ),
                 child: const Text('취소'),
               ),
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: ElevatedButton(
-                onPressed: _submitEdited,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
+              child: Container(
+                decoration: BoxDecoration(
+                  gradient: AppGradients.primary,
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(color: AppColors.primary.withValues(alpha: 0.3), blurRadius: 10, offset: const Offset(0, 4)),
+                  ],
                 ),
-                child: const Text('확인 후 이동'),
+                child: ElevatedButton(
+                  onPressed: _submitEdited,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.transparent,
+                    shadowColor: Colors.transparent,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
+                  child: const Text('확인 후 이동'),
+                ),
               ),
             ),
           ],

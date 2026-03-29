@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:kakao_map_plugin/kakao_map_plugin.dart';
@@ -9,6 +10,8 @@ import 'route_flow/route_manager.dart';
 import 'router.dart';
 import 'main_holder.dart';
 import 'permission_screen.dart';
+import 'services/overlay_navigation_service.dart';
+import 'overlay_navigation_entry.dart' as overlay_entry;
 
 const String kPermissionApprovedKey = 'permission_approved_once';
 
@@ -43,7 +46,7 @@ Future<void> main() async {
   try {
     await BackgroundNavigationService.configure();
 
-    final backgroundEnabled =
+    final backgroundEnabled =                                                                                                                 
         await AppSettingsStorage.getBackgroundPlaybackEnabled();
     if (backgroundEnabled) {
       await BackgroundNavigationService.start();
@@ -56,13 +59,43 @@ Future<void> main() async {
   final prefs = await SharedPreferences.getInstance();
   final isPermissionApproved = prefs.getBool(kPermissionApprovedKey) ?? false;
 
+  // overlay_navigation_entry.dart의 overlayMain 진입점을 release 빌드에서도 tree-shake 방지
+  // (assert는 release에서 제거되므로, 실제 참조를 유지)
+  _keepOverlayEntryPoint();
+
   runApp(MyApp(isPermissionApproved: isPermissionApproved));
 }
 
-class MyApp extends StatelessWidget {
+class MyApp extends StatefulWidget {
   const MyApp({super.key, required this.isPermissionApproved});
 
   final bool isPermissionApproved;
+
+  @override
+  State<MyApp> createState() => _MyAppState();
+}
+
+class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.detached) {
+      // 앱이 완전히 종료될 때 모든 백그라운드 서비스 정리
+      BackgroundNavigationService.stop();
+      OverlayNavigationService.close();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -72,20 +105,42 @@ class MyApp extends StatelessWidget {
       theme: AppTheme.light,
       navigatorKey: RouteManager.instance.navigatorKey,
       builder: (context, child) {
-        // MediaQuery를 사용하여 앱 전체의 텍스트 크기를 일괄 조절합니다.
-        // 0.85를 더 작게 하려면 0.8, 더 크게 하려면 0.9 등으로 조절하세요. (기본값 1.0)
         return MediaQuery(
           data: MediaQuery.of(
             context,
           ).copyWith(textScaler: const TextScaler.linear(0.9)),
-          child: child!,
+          child: Stack(
+            children: [
+              child!,
+              /* 테스트용 다음 단계 이동 버튼 (필요시 주석 해제)
+              Positioned(
+                right: 20,
+                bottom: 150,
+                child: FloatingActionButton(
+                  mini: true,
+                  backgroundColor: Colors.redAccent.withValues(alpha: 0.7),
+                  onPressed: () {
+                    RouteManager.instance.nextStep();
+                  },
+                  child: const Icon(Icons.skip_next, color: Colors.white),
+                ),
+              ),
+              */
+            ],
+          ),
         );
       },
       onGenerateRoute: AppRouter.generateRoute,
-      home: isPermissionApproved
+      home: widget.isPermissionApproved
           ? const MainHolder()
           : const PermissionScreen(),
     );
   }
-  
+}
+
+/// Release 빌드에서 overlay_navigation_entry.dart가 tree-shake되지 않도록
+/// overlayMain 진입점을 참조합니다 (@pragma만으로 불충분한 경우 대비).
+@pragma('vm:prefer-inline')
+void _keepOverlayEntryPoint() {
+  overlay_entry.overlayMain.hashCode;
 }

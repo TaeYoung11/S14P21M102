@@ -38,6 +38,20 @@ class RouteLocation {
       lng: double.tryParse(candidate['lng'] ?? ''),
     );
   }
+
+  RouteLocation copyWith({
+    String? name,
+    String? detail,
+    double? lat,
+    double? lng,
+  }) {
+    return RouteLocation(
+      name: name ?? this.name,
+      detail: detail ?? this.detail,
+      lat: lat ?? this.lat,
+      lng: lng ?? this.lng,
+    );
+  }
 }
 
 /// 홈 화면에서 경로 선택 화면으로 진입할 때 사용하는 인자.
@@ -81,8 +95,8 @@ class RouteSegmentSummary {
     this.startY,
     this.endX,
     this.endY,
-    this.startExitName,
-    this.endExitName,
+    this.startExitNo,
+    this.endExitNo,
   });
 
   final int trafficType;
@@ -95,8 +109,8 @@ class RouteSegmentSummary {
   final double? startY;
   final double? endX;
   final double? endY;
-  final String? startExitName;
-  final String? endExitName;
+  final String? startExitNo;
+  final String? endExitNo;
 
   factory RouteSegmentSummary.fromJson(Map<String, dynamic> json) {
     return RouteSegmentSummary(
@@ -110,8 +124,8 @@ class RouteSegmentSummary {
       startY: _tryReadDouble(json['start_y']),
       endX: _tryReadDouble(json['end_x']),
       endY: _tryReadDouble(json['end_y']),
-      startExitName: _readString(json['start_exit_name']),
-      endExitName: _readString(json['end_exit_name']),
+      startExitNo: _readString(json['start_exit_no'] ?? json['startExitNo'] ?? json['start_exit_name']),
+      endExitNo: _readString(json['end_exit_no'] ?? json['endExitNo'] ?? json['end_exit_name']),
     );
   }
 }
@@ -323,8 +337,8 @@ class RouteSegmentDetail {
     this.startY,
     this.endX,
     this.endY,
-    this.startExitName,
-    this.endExitName,
+    this.startExitNo,
+    this.endExitNo,
     this.startExitX,
     this.startExitY,
     this.endExitX,
@@ -348,8 +362,8 @@ class RouteSegmentDetail {
   final double? startY;
   final double? endX;
   final double? endY;
-  final String? startExitName;
-  final String? endExitName;
+  final String? startExitNo;
+  final String? endExitNo;
   final List<RouteStation> stations;
   final double? startExitX;
   final double? startExitY;
@@ -369,6 +383,12 @@ class RouteSegmentDetail {
     double? startY,
     double? endX,
     double? endY,
+    String? startExitNo,
+    String? endExitNo,
+    double? startExitX,
+    double? startExitY,
+    double? endExitX,
+    double? endExitY,
   }) {
     return RouteSegmentDetail(
       trafficType: trafficType,
@@ -382,10 +402,12 @@ class RouteSegmentDetail {
       startY: startY ?? this.startY,
       endX: endX ?? this.endX,
       endY: endY ?? this.endY,
-      startExitX: startExitX,
-      startExitY: startExitY,
-      endExitX: endExitX,
-      endExitY: endExitY,
+      startExitNo: startExitNo ?? this.startExitNo,
+      endExitNo: endExitNo ?? this.endExitNo,
+      startExitX: startExitX ?? this.startExitX,
+      startExitY: startExitY ?? this.startExitY,
+      endExitX: endExitX ?? this.endExitX,
+      endExitY: endExitY ?? this.endExitY,
       stationId: stationId,
       busId: busId,
       busLocalId: busLocalId,
@@ -395,6 +417,7 @@ class RouteSegmentDetail {
       pathPoints: pathPoints ?? this.pathPoints,
     );
   }
+
 
   factory RouteSegmentDetail.fromJson(Map<String, dynamic> json) {
     final stationsRaw = json['stations'];
@@ -409,8 +432,8 @@ class RouteSegmentDetail {
       startY: _tryReadDouble(json['start_y']),
       endX: _tryReadDouble(json['end_x']),
       endY: _tryReadDouble(json['end_y']),
-      startExitName: _readString(json['start_exit_name']),
-      endExitName: _readString(json['end_exit_name']),
+      startExitNo: _readString(json['start_exit_no'] ?? json['startExitNo'] ?? json['start_exit_name']),
+      endExitNo: _readString(json['end_exit_no'] ?? json['endExitNo'] ?? json['end_exit_name']),
       stations: stationsRaw is List
           ? stationsRaw
                 .whereType<Map>()

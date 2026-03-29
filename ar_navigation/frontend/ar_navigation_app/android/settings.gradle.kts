@@ -24,3 +24,8 @@ plugins {
 }
 
 include(":app")
+
+// Unity AR 내비게이션 모듈
+include(":unityLibrary")
+project(":unityLibrary").projectDir = file("../../../unity_export/unityLibrary")
+include(":unityLibrary:xrmanifest.androidlib")

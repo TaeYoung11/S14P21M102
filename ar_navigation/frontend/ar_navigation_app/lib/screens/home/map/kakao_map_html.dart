@@ -2,6 +2,7 @@ String buildKakaoMapHtml({
   required String kakaoApiKey,
   required double lat,
   required double lng,
+  bool showInitialUserMarker = true,
 }) {
   return '''
 <!DOCTYPE html>
@@ -29,11 +30,13 @@ String buildKakaoMapHtml({
       let locationHeadingLayer = null;
       let locationFovLayer = null;
       let locationArrowLayer = null;
+      let startOverlay = null;
       let destinationOverlay = null;
       let routePolyline = null;
       let routePolylines = [];
       let routeArrows = [];
       let transitMarkers = [];
+      let busMarkers = [];
       window.__lastSegments = []; // Store for zoom-based refresh
       let showMarkerLabels = false;
       let lastHeading = 0;
@@ -272,25 +275,6 @@ String buildKakaoMapHtml({
         marker.style.height = '72px';
         marker.style.pointerEvents = 'none';
 
-        if (showMarkerLabels) {
-          const startLabel = document.createElement('div');
-          startLabel.className = 'start-label';
-          startLabel.style.position = 'absolute';
-          startLabel.style.left = '50%';
-          startLabel.style.top = '10%';
-          startLabel.style.transform = 'translate(-50%, -100%)';
-          startLabel.style.background = '#22A06B';
-          startLabel.style.color = '#FFFFFF';
-          startLabel.style.padding = '4px 10px';
-          startLabel.style.borderRadius = '20px';
-          startLabel.style.fontSize = '12px';
-          startLabel.style.fontWeight = 'bold';
-          startLabel.style.boxShadow = '0 2px 6px rgba(0,0,0,0.2)';
-          startLabel.style.whiteSpace = 'nowrap';
-          startLabel.innerText = '출발';
-          marker.appendChild(startLabel);
-        }
-
         const headingLayer = document.createElement('div');
         headingLayer.style.position = 'absolute';
         headingLayer.style.left = '50%';
@@ -388,27 +372,10 @@ String buildKakaoMapHtml({
             content: marker,
             xAnchor: 0.5,
             yAnchor: 0.5,
-            zIndex: 10,
+            zIndex: 20, // Always on top
           });
           locationOverlay.setMap(map);
         } else {
-          // 라벨 상태가 바뀔 수 있으므로 content를 새로 생성해 갱신 (지연 로직 필요시 추가)
-          const { marker, headingLayer, fan, arrow } = createLocationMarkerContent();
-          locationHeadingLayer = headingLayer;
-          locationFovLayer = fan;
-          locationArrowLayer = arrow;
-          
-          // Apply current heading and FOV visibility to the new content
-          if (typeof lastHeading === 'number') {
-            locationHeadingLayer.style.transform = 'translate(-50%, -50%) rotate(' + lastHeading + 'deg)';
-          }
-          if (window.__fovVisible) {
-            locationFovLayer.style.opacity = '1';
-            locationFovLayer.style.transform = 'translate(-50%, -50%) scale(1)';
-            locationArrowLayer.style.opacity = '0';
-          }
-          
-          locationOverlay.setContent(marker);
           locationOverlay.setMap(map);
           locationOverlay.setPosition(position);
         }
@@ -456,6 +423,32 @@ String buildKakaoMapHtml({
           }
         }
       };
+
+      function createOrMoveStartMarker(lat, lng) {
+        const position = createLatLng(lat, lng);
+        if (!position || !map) {
+          return;
+        }
+
+        const labelHtml = showMarkerLabels 
+          ? '<div style="background:#22A06B;color:#FFFFFF;padding:4px 10px;border-radius:20px;font-size:12px;font-weight:bold;box-shadow:0 2px 6px rgba(0,0,0,0.2);white-space:nowrap;">출발</div>'
+          : '<div style="display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50% 50% 50% 0;background:#1A8754;transform:rotate(-45deg);box-shadow:0 4px 12px rgba(26,135,84,0.28);"><div style="width:9px;height:9px;border-radius:50%;background:#FFFFFF;transform:rotate(45deg);"></div></div>';
+
+        if (!startOverlay) {
+          startOverlay = new kakao.maps.CustomOverlay({
+            position: position,
+            content: labelHtml,
+            xAnchor: 0.5,
+            yAnchor: showMarkerLabels ? 1.5 : 1,
+            zIndex: 10,
+          });
+          startOverlay.setMap(map);
+        } else {
+          startOverlay.setContent(labelHtml);
+          startOverlay.setMap(map);
+          startOverlay.setPosition(position);
+        }
+      }
 
       function createOrMoveDestinationMarker(lat, lng) {
         const position = createLatLng(lat, lng);
@@ -521,9 +514,67 @@ String buildKakaoMapHtml({
             });
           }
           transitMarkers = [];
+
+          if (Array.isArray(busMarkers)) {
+            busMarkers.forEach(function(mk) {
+              if (mk && typeof mk.setMap === 'function') {
+                mk.setMap(null);
+              }
+            });
+          }
+          busMarkers = [];
         } catch (_) {
         }
       }
+
+      function clearRouteMarkers() {
+        if (startOverlay) {
+          startOverlay.setMap(null);
+          startOverlay = null;
+        }
+        if (destinationOverlay) {
+          destinationOverlay.setMap(null);
+          destinationOverlay = null;
+        }
+      }
+
+      window.__drawBusLocations = function(rawBuses) {
+        try {
+          if (!map || !window.kakao || !kakao.maps) return;
+          
+          let buses = rawBuses;
+          if (typeof rawBuses === 'string') buses = JSON.parse(rawBuses);
+          if (!Array.isArray(buses)) return;
+
+          // Clear old bus markers
+          if (Array.isArray(busMarkers)) {
+            busMarkers.forEach(function(mk) {
+              if (mk && typeof mk.setMap === 'function') mk.setMap(null);
+            });
+          }
+          busMarkers = [];
+
+          buses.forEach(function(bus) {
+            const lat = Number(bus.y || bus.lat);
+            const lng = Number(bus.x || bus.lng);
+            if (!lat || !lng) return;
+
+            const pos = new kakao.maps.LatLng(lat, lng);
+            const plate = bus.plainNo || bus.plateNo || '';
+            const content = '<div class="bus-marker" style="background:#FFFFFF; border:2.2px solid #E53935; border-radius:12px; padding:2px 7px; font-size:10px; font-weight:bold; color:#E53935; box-shadow:0 2.5px 6px rgba(0,0,0,0.22); white-space:nowrap; z-index:20;">🚌 ' + plate + '</div>';
+
+            const marker = new kakao.maps.CustomOverlay({
+              position: pos,
+              content: content,
+              xAnchor: 0.5,
+              yAnchor: 1.1,
+              zIndex: 20
+            });
+            marker.setMap(map);
+            busMarkers.push(marker);
+          });
+        } catch(e) {}
+      };
 
       window.__drawRoute = function(rawPoints) {
         try {
@@ -562,6 +613,7 @@ String buildKakaoMapHtml({
           }
 
           clearRouteLines();
+          clearRouteMarkers();
 
           // 0. Border Polyline (Outline)
           const borderPolyline = new kakao.maps.Polyline({
@@ -589,7 +641,7 @@ String buildKakaoMapHtml({
           const start = points[0];
           const end = points[points.length - 1];
           if (start) {
-            createOrMoveMarker(Number(start.lat), Number(start.lng));
+            createOrMoveStartMarker(Number(start.lat), Number(start.lng));
           }
           if (end) {
             createOrMoveDestinationMarker(Number(end.lat), Number(end.lng));
@@ -678,6 +730,7 @@ String buildKakaoMapHtml({
           }
 
           clearRouteLines();
+          clearRouteMarkers();
 
           // 0. Border Polyline (Outline)
           const borderPolyline = new kakao.maps.Polyline({
@@ -705,7 +758,7 @@ String buildKakaoMapHtml({
           const start = path[0];
           const end = path[path.length - 1];
           if (start) {
-            createOrMoveMarker(start.getLat(), start.getLng());
+            createOrMoveStartMarker(start.getLat(), start.getLng());
           }
           if (end) {
             createOrMoveDestinationMarker(end.getLat(), end.getLng());
@@ -739,6 +792,7 @@ String buildKakaoMapHtml({
           }
 
           clearRouteLines();
+          clearRouteMarkers();
 
           const bounds = new kakao.maps.LatLngBounds();
           let firstPoint = null;
@@ -917,7 +971,7 @@ String buildKakaoMapHtml({
             return;
           }
 
-          createOrMoveMarker(firstPoint.getLat(), firstPoint.getLng());
+          createOrMoveStartMarker(firstPoint.getLat(), firstPoint.getLng());
           createOrMoveDestinationMarker(lastPoint.getLat(), lastPoint.getLng());
 
           if (firstPoint.getLat() === lastPoint.getLat() && firstPoint.getLng() === lastPoint.getLng()) {
@@ -1050,7 +1104,9 @@ String buildKakaoMapHtml({
             window.__updateAdaptiveArrows(level);
           });
           window.__updateTransitMarkersVisibility = updateTransitMarkersVisibility;
-          createOrMoveMarker(initialLat, initialLng);
+          if ($showInitialUserMarker) {
+            createOrMoveMarker(initialLat, initialLng);
+          }
           resolveNearbyPlace(initialLat, initialLng);
           window.__mapReady = true;
           if (typeof MapReady !== 'undefined') {
@@ -1098,6 +1154,7 @@ String buildKakaoMapHtml({
           if (typeof zoom === 'number') {
             map.setLevel(zoom);
           }
+          createOrMoveDestinationMarker(lat, lng);
           map.panTo(position);
         } catch (e) {
           if (typeof MapError !== 'undefined') {

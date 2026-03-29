@@ -38,9 +38,9 @@ class RouteApiService {
   final String _realtimeBaseUrl;
 
   // 버스 실시간 API는 일일 쿼터가 낮아 프론트에서 강하게 호출을 제한한다.
-  static const Duration _busArrivalCacheTtl = Duration(seconds: 75);
-  static const Duration _busArrivalEmptyCacheTtl = Duration(seconds: 25);
-  static const Duration _busArrivalMinCallInterval = Duration(seconds: 15);
+  static const Duration _busArrivalCacheTtl = Duration(seconds: 15);
+  static const Duration _busArrivalEmptyCacheTtl = Duration(seconds: 10);
+  static const Duration _busArrivalMinCallInterval = Duration(seconds: 5);
   static const int _dailyBusRequestCap = 900;
   static final Map<String, _BusArrivalCacheEntry> _busArrivalCache = {};
   static final Map<String, Future<List<Map<String, dynamic>>>>
@@ -243,11 +243,15 @@ class RouteApiService {
     RouteApiException? lastError;
     for (final uri in uris) {
       try {
-        final response = await _client.get(uri);
+        final response = await _client.get(uri).timeout(
+          const Duration(seconds: 5),
+          onTimeout: () => throw const RouteApiException('연결 시간 초과', statusCode: 408),
+        );
         return _decodeJson(response, silent: true);
       } on RouteApiException catch (error) {
         lastError = error;
       } catch (_) {
+        // 네트워크 오류나 타임아웃 발생 시 다음 후보(URI) 시도
       }
     }
 
@@ -315,6 +319,18 @@ class RouteApiService {
       queryParameters: {'line': line.trim()},
     );
     return _extractList(decoded['data']);
+  }
+
+  /// 버스 ID로 버스 노선의 실시간 위치 정보를 조회한다. (노선 전체 버스 위치)
+  Future<List<Map<String, dynamic>>> searchBusLocation({
+    required String busId,
+  }) async {
+    final decoded = await _requestRealtimeJson(
+      endpointPath: '/realtime/bus/location',
+      queryParameters: {'bus_id': busId.trim()},
+    );
+    // ODSay realtimeRoute API 응답은 data["result"]["realtimeRouteList"]에 있음
+    return _extractRecordList(decoded['data']);
   }
 
   /// 정류장 ID로 실시간 버스 도착정보를 조회한다.
@@ -411,6 +427,7 @@ class RouteApiService {
         debugPrint(
           '[BUS-RT][API] response $requestKey records=${records.length}',
         );
+        debugPrint('[BUS-RT][API] Data: ${jsonEncode(records)}');
       }
     }
   }
@@ -449,7 +466,10 @@ class RouteApiService {
 
     for (final uri in uris) {
       try {
-        final response = await _client.get(uri);
+        final response = await _client.get(uri).timeout(
+          const Duration(seconds: 5),
+          onTimeout: () => throw const RouteApiException('연결 시간 초과', statusCode: 408),
+        );
         final decoded = _decodeJson(response, silent: true);
         final recordCount = _countRealtimeRecords(decoded['data']);
         if (recordCount > bestRecordCount) {
@@ -462,6 +482,7 @@ class RouteApiService {
       } on RouteApiException catch (error) {
         lastError = error;
       } catch (_) {
+        // 네트워크 오류나 타임아웃 발생 시 다음 후보(URI) 시도
       }
     }
 

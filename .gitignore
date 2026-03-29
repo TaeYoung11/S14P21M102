@@ -5,7 +5,15 @@
 *.iml
 *.iws
 *.ipr
+*.so
 
 # OS related
 .DS_Store
 Thumbs.db
+
+# Unity Export 빌드 캐시 (재생성 가능)
+ar_navigation/unity_export/unityLibrary/build/
+
+# Flutter 빌드 캐시
+ar_navigation/frontend/ar_navigation_app/android/build/
+ar_navigation/frontend/ar_navigation_app/build/

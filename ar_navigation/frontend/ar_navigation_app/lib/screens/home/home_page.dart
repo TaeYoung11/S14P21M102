@@ -399,9 +399,7 @@ class _HomePageState extends State<HomePage>
 
       // 2. 정확한 현재 위치를 비동기로 다시 가져와 갱신
       final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-        ),
+        desiredAccuracy: LocationAccuracy.high,
       );
 
       if (!mounted) {
@@ -697,6 +695,8 @@ class _HomePageState extends State<HomePage>
       title: isStart ? '출발지 검색' : '도착지 검색',
       hint: isStart ? '예: 강남역, 삼성역' : '예: 멀티캠퍼스, 코엑스',
       target: isStart ? 'start' : 'destination',
+      initialKeyword: isStart ? _startLabel : _destinationLabel,
+      showMyLocation: false, // 메인 페이지에서는 내 위치 버튼 비표시
       recentSearches: _recentPlaceSearches,
     );
 
@@ -710,18 +710,31 @@ class _HomePageState extends State<HomePage>
     }
 
     if (result.type == PlaceSearchDialogResultType.myLocation) {
-      // 우선 UI를 즉시 "현재 위치"로 변경하여 반응성을 높임
-      setState(() {
-        if (isStart) {
-          _startLabel = '현재 위치';
-          _isStartCustomized = false;
-        } else {
-          _destinationLabel = '현재 위치';
-        }
-      });
+      // 주소를 가져올 때까지 로딩 표시
+      if (mounted) {
+        showDialog(
+          context: context,
+          barrierDismissible: false,
+          builder: (context) => const Center(
+            child: Card(
+              shape: CircleBorder(),
+              child: Padding(
+                padding: EdgeInsets.all(12),
+                child: CircularProgressIndicator(),
+              ),
+            ),
+          ),
+        );
+      }
 
-      // 백그라운드에서 정확한 위치 정보를 가져와 업데이트 (내부에서 setState 호출)
-      _updateCurrentLocation();
+      try {
+        // 백그라운드에서 정확한 위치 정보를 가져와 업데이트
+        await _updateCurrentLocation();
+      } finally {
+        if (mounted) {
+          Navigator.of(context, rootNavigator: true).pop(); // 로딩 팝업 닫기
+        }
+      }
 
       if (mounted) {
         setState(() {
@@ -869,14 +882,27 @@ class _HomePageState extends State<HomePage>
                   onOpenRouteSelection: _openRouteSelection,
                 ),
                 const Spacer(),
-                Align(
-                  alignment: Alignment.bottomRight,
-                  child: LocationCard(
-                    onToggleMode: () => _toggleFovMode(),
-                    isFovMode: _isFovMode,
+                // 하단 퀵 액션 영역
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 100),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      // 출발지 검색 버튼
+                      _QuickAction(
+                        icon: Icons.trip_origin_rounded,
+                        label: '출발지',
+                        onTap: () => _onSearchPlacePressed(isStart: true),
+                      ),
+                      const SizedBox(width: 12),
+                      // GPS 모드 토글
+                      LocationCard(
+                        onToggleMode: () => _toggleFovMode(),
+                        isFovMode: _isFovMode,
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 120),
               ],
             ),
           ),
@@ -899,6 +925,86 @@ class _HomePageState extends State<HomePage>
             ),
           ),
       ],
+    );
+  }
+}
+
+class _QuickAction extends StatefulWidget {
+  const _QuickAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  State<_QuickAction> createState() => _QuickActionState();
+}
+
+class _QuickActionState extends State<_QuickAction>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _entry;
+
+  @override
+  void initState() {
+    super.initState();
+    _entry = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 500),
+    )..forward();
+  }
+
+  @override
+  void dispose() {
+    _entry.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: CurvedAnimation(parent: _entry, curve: Curves.easeOut),
+      child: SlideTransition(
+        position: Tween<Offset>(begin: const Offset(0.2, 0), end: Offset.zero)
+            .animate(CurvedAnimation(parent: _entry, curve: Curves.easeOutCubic)),
+        child: GestureDetector(
+          onTap: widget.onTap,
+          child: Container(
+            width: 60,
+            height: 60,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+              border: Border.all(color: AppColors.primary.withValues(alpha: 0.15)),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.primary.withValues(alpha: 0.12),
+                  blurRadius: 14,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(widget.icon, size: 22, color: AppColors.primary),
+                const SizedBox(height: 2),
+                Text(
+                  widget.label,
+                  style: TextStyle(
+                    fontSize: 9,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

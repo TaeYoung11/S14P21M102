@@ -13,27 +13,72 @@ class StatusModal {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text(entranceName, style: AppTextStyles.title16Bold),
-        content: const Text("해당 입구로 진입하시겠습니까?\n진입 시 실내 모드로 전환됩니다."),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Navigator.pop(context);
-              onChange();
-            },
-            child: const Text("변경하기", style: TextStyle(color: Colors.grey)),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+        titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+        title: Row(
+          children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                gradient: AppGradients.primary,
+                borderRadius: BorderRadius.circular(13),
+              ),
+              child: const Icon(Icons.door_front_door_rounded, color: Colors.white, size: 22),
             ),
-            onPressed: () {
-              Navigator.pop(context);
-              onConfirm();
-            },
-            child: const Text("진입하기", style: TextStyle(color: Colors.white)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(entranceName, style: AppTextStyles.title16Bold.copyWith(fontSize: 18)),
+            ),
+          ],
+        ),
+        content: Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            "해당 입구로 진입하시겠습니까?\n진입 시 실내 모드로 전환됩니다.",
+            style: AppTextStyles.muted14.copyWith(height: 1.5),
+          ),
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        actions: [
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () { Navigator.pop(context); onChange(); },
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.muted,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    side: BorderSide(color: AppColors.inputBorder),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  child: const Text("변경하기", style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Container(
+                  decoration: BoxDecoration(
+                    gradient: AppGradients.primary,
+                    borderRadius: BorderRadius.circular(14),
+                    boxShadow: [
+                      BoxShadow(color: AppColors.primary.withValues(alpha: 0.25), blurRadius: 8, offset: const Offset(0, 3)),
+                    ],
+                  ),
+                  child: ElevatedButton(
+                    onPressed: () { Navigator.pop(context); onConfirm(); },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.transparent,
+                      shadowColor: Colors.transparent,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                    child: const Text("진입하기", style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -50,52 +95,85 @@ class StatusModal {
     showModalBottomSheet(
       context: context,
       useSafeArea: true,
-      isScrollControlled: true, // 키보드 노출 시 시트 높이 조절
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(25))),
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
       builder: (context) => Padding(
         padding: EdgeInsets.only(
           bottom: MediaQuery.of(context).viewInsets.bottom +
               MediaQuery.viewPaddingOf(context).bottom,
-          left: 20, right: 20, top: 20,
+          left: 24, right: 24, top: 24,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text("진입 입구 번호 입력", style: AppTextStyles.title20Bold),
-            const SizedBox(height: 15),
+            Center(
+              child: Container(
+                width: 48, height: 5,
+                decoration: BoxDecoration(color: AppColors.mutedLight, borderRadius: BorderRadius.circular(99)),
+              ),
+            ),
+            const SizedBox(height: 20),
+            Row(
+              children: [
+                Container(
+                  width: 42, height: 42,
+                  decoration: BoxDecoration(gradient: AppGradients.violet, borderRadius: BorderRadius.circular(13)),
+                  child: const Icon(Icons.edit_location_alt_rounded, color: Colors.white, size: 22),
+                ),
+                const SizedBox(width: 12),
+                const Text("진입 입구 번호 입력", style: AppTextStyles.title20Bold),
+              ],
+            ),
+            const SizedBox(height: 18),
             TextField(
               controller: controller,
               keyboardType: TextInputType.number,
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
               decoration: InputDecoration(
                 hintText: "예: 2",
+                hintStyle: TextStyle(color: AppColors.mutedLight, fontSize: 17),
                 suffixText: "번 출구",
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                suffixStyle: AppTextStyles.muted14,
+                filled: true,
+                fillColor: AppColors.inputBg,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
                 focusedBorder: OutlineInputBorder(
-                  borderSide: const BorderSide(color: AppColors.primary),
-                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide(color: AppColors.primary, width: 2),
+                  borderRadius: BorderRadius.circular(16),
                 ),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
               ),
             ),
             const SizedBox(height: 20),
             SizedBox(
               width: double.infinity,
-              height: 50,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              height: 54,
+              child: Container(
+                decoration: BoxDecoration(
+                  gradient: AppGradients.primary,
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(color: AppColors.primary.withValues(alpha: 0.3), blurRadius: 10, offset: const Offset(0, 4)),
+                  ],
                 ),
-                onPressed: () {
-                  if (controller.text.isNotEmpty) {
-                    onSubmitted("${controller.text}번 출구");
-                    Navigator.pop(context);
-                  }
-                },
-                child: const Text("변경 완료", style: TextStyle(color: Colors.white, fontSize: 16)),
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.transparent,
+                    shadowColor: Colors.transparent,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  ),
+                  onPressed: () {
+                    if (controller.text.isNotEmpty) {
+                      onSubmitted("${controller.text}번 출구");
+                      Navigator.pop(context);
+                    }
+                  },
+                  child: const Text("변경 완료", style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
+                ),
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 24),
           ],
         ),
       ),

@@ -19,6 +19,7 @@ import 'screens/transport/riding_screen.dart';
 import 'screens/transport/alighting_notification_screen.dart';
 import 'screens/transport/subway_status_screen.dart';
 import 'screens/transport/subway_exit_confirm_screen.dart';
+import 'screens/ar/indoor_ar_demo_screen.dart';
 
 /// 중앙 집중형 라우터 및 경로 상수 모음
 /// 네비게이션을 모두 `Navigator.pushNamed` / `pushReplacementNamed` 형태로 바꿔
@@ -41,6 +42,7 @@ class Routes {
   static const String subwayExitConfirm = '/subway_exit_confirm';
   static const String routeSelection = '/route_selection';
   static const String routeDetail = '/route_detail';
+  static const String indoorArDemo = '/indoor_ar_demo';
 }
 
 /// 앱 전역 라우터.
@@ -283,6 +285,9 @@ class AppRouter {
         return MaterialPageRoute(
           builder: (_) => RouteDetailScreen(arguments: args),
         );
+
+      case Routes.indoorArDemo:
+        return MaterialPageRoute(builder: (_) => const IndoorArDemoScreen());
 
       default:
         return MaterialPageRoute(
