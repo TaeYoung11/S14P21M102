@@ -105,45 +105,29 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       theme: AppTheme.light,
       navigatorKey: RouteManager.instance.navigatorKey,
       builder: (context, child) {
-        return Stack(
-          children: [
-            MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: const TextScaler.linear(0.9)),
-              child: child!,
-            ),
-            // [테스트용] 단계별 이동 수동 버튼
-            ListenableBuilder(
-              listenable: RouteManager.instance,
-              builder: (context, _) {
-                if (!kDebugMode || !RouteManager.instance.isActive) return const SizedBox.shrink();
-                return Positioned(
-                  right: 16,
-                  bottom: 350,
-                  child: Material(
-                    color: Colors.transparent,
-                    child: Opacity(
-                      opacity: 0.85,
-                      child: FloatingActionButton.extended(
-                        heroTag: 'debug_next_step',
-                        onPressed: RouteManager.instance.isNavigating ? null : () async {
-                          if (kDebugMode) debugPrint('🚨 [DEBUG] Next Step button clicked manually at ${DateTime.now()}');
-                          await RouteManager.instance.nextStep();
-                        },
-                        backgroundColor: RouteManager.instance.isNavigating ? Colors.grey : Colors.redAccent,
-                        icon: const Icon(Icons.skip_next, color: Colors.white),
-                        label: Text(
-                          RouteManager.instance.isNavigating ? "전환 중..." : "테스트: 다음단계",
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ],
+        return MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: const TextScaler.linear(0.9)),
+          child: Stack(
+            children: [
+              child!,
+              /* 테스트용 다음 단계 이동 버튼 (필요시 주석 해제)
+              Positioned(
+                right: 20,
+                bottom: 150,
+                child: FloatingActionButton(
+                  mini: true,
+                  backgroundColor: Colors.redAccent.withValues(alpha: 0.7),
+                  onPressed: () {
+                    RouteManager.instance.nextStep();
+                  },
+                  child: const Icon(Icons.skip_next, color: Colors.white),
+                ),
+              ),
+              */
+            ],
+          ),
         );
       },
       onGenerateRoute: AppRouter.generateRoute,

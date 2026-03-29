@@ -95,11 +95,11 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
   bool _exitConfirmShown = false;
 
   // ── 적응형 도착 판정 (GPS 정확도 + 체류 시간 기반) ──
-  static const double _arrivalBaseRadius = 15.0;      // 기본 도착 반경(m)
-  static const double _arrivalMaxRadius = 30.0;       // 최대 도착 반경(m)
+  static const double _arrivalBaseRadius = 10.0;      // 기본 도착 반경(m) 15->10
+  static const double _arrivalMaxRadius = 20.0;       // 최대 도착 반경(m) 30->20
   static const double _arrivalAccuracyFactor = 0.5;   // accuracy 반영 계수
   static const Duration _arrivalDwellTime =
-      Duration(seconds: 3);                            // 체류 확정 시간
+      Duration(seconds: 5);                            // 체류 확정 시간 3->5초로 변경
   DateTime? _arrivalZoneEnteredAt;                     // 도착 반경 진입 시각
   // 오버레이 권한 안내 다이얼로그 표시 여부 (중복 방지)
   bool _overlayPermissionAsked = false;
@@ -705,9 +705,9 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
             DateTime.now().difference(_arrivalZoneEnteredAt!) >=
                 _arrivalDwellTime;
 
-        // [Optimized] 목적지 15m 반경 진입 시 즉시 자동 화면 전환 (사용자 요청 반영)
-        // 기존 3초 체류 시간 대신 15m 이내면 바로 다음 단계로 넘어갑니다.
-        final bool shouldTriggerNext = remainingDistance <= 15.0 || (inArrivalZone && dwellConfirmed);
+        // [수정] 길을 걷는 도중 갑자기 화면이 전환되는 문제를 해결하기 위해
+        // 즉시 전환 거리를 15m에서 5m로 축소하고, 체류 조건을 강화합니다.
+        final bool shouldTriggerNext = remainingDistance <= 5.0 || (inArrivalZone && dwellConfirmed);
 
         if (shouldTriggerNext) {
           debugPrint('[OutdoorAr] 도달 확인 - 거리: ${remainingDistance.toStringAsFixed(1)}m, 반경: ${arrivalRadius.toStringAsFixed(1)}m');
@@ -991,13 +991,13 @@ class _OutdoorArScreenState extends State<OutdoorArScreen>
       points.add({'lat': lat, 'lng': lng});
     }
 
-    addPoint(segment.startY, segment.startX);
+    addPoint(segment.startExitY ?? segment.startY, segment.startExitX ?? segment.startX);
     final orderedStations = [...segment.stations]
       ..sort((a, b) => a.index.compareTo(b.index));
     for (final station in orderedStations) {
       addPoint(station.y, station.x);
     }
-    addPoint(segment.endY, segment.endX);
+    addPoint(segment.endExitY ?? segment.endY, segment.endExitX ?? segment.endX);
 
     return points;
   }
