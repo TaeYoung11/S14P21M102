@@ -19,7 +19,10 @@ class RouteRealtimeAdapter {
       final targetSubwayId = _getSubwayId(laneName);
       if (targetSubwayId != null) {
         final lineRecords = filteredRecords
-            .where((r) => _toString(r['subwayId']) == targetSubwayId)
+            .where((r) {
+              final sid = _toString(r['subwayId'] ?? r['subway_id'] ?? r['subwayID']);
+              return sid == targetSubwayId;
+            })
             .toList();
         if (lineRecords.isNotEmpty) {
           filteredRecords = lineRecords;
@@ -60,24 +63,26 @@ class RouteRealtimeAdapter {
         //    해당 방면과 같은 'updnLine'을 가진 레코드들만 남긴다.
         if (overallMinIndex < 999) {
           final bestRecords = filteredRecords.where((r) => recordScores[r] == overallMinIndex).toList();
-          final bestDirection = _toString(bestRecords.first['updnLine'] ?? bestRecords.first['updn_line']);
-          
-          filteredRecords = filteredRecords.where((r) {
-            final dir = _toString(r['updnLine'] ?? r['updn_line']);
-            return dir == bestDirection;
-          }).toList();
+          if (bestRecords.isNotEmpty) {
+            final bestDirection = _toString(bestRecords.first['updnLine'] ?? bestRecords.first['updn_line']);
+            
+            filteredRecords = filteredRecords.where((r) {
+              final dir = _toString(r['updnLine'] ?? r['updn_line']);
+              return dir == bestDirection;
+            }).toList();
+          }
         }
       }
     }
 
     final sorted = [...filteredRecords]
-      ..sort((a, b) => _toInt(a['barvl_dt']).compareTo(_toInt(b['barvl_dt'])));
+      ..sort((a, b) => _toInt(a['barvl_dt'] ?? a['barvlDt']).compareTo(_toInt(b['barvl_dt'] ?? b['barvlDt'])));
 
     final first = sorted.first;
-    final topSeconds = _toInt(first['barvl_dt']);
+    final topSeconds = _toInt(first['barvl_dt'] ?? first['barvlDt']);
     final topMinutesCeil = _secondsToMinutesCeil(topSeconds);
     final topStops = _estimateSubwayStopsAway(first, topMinutesCeil);
-    final lineText = _toString(first['train_line_nm']);
+    final lineText = _toString(first['train_line_nm'] ?? first['trainLineNm']);
     final formatDirectionText = (lineText.isNotEmpty && !lineText.contains('방면')) 
         ? ' / $lineText 방면' 
         : (lineText.isNotEmpty ? ' / $lineText' : '');
@@ -102,14 +107,14 @@ class RouteRealtimeAdapter {
 
     // 상위 3개 도착 정보를 패널 상세 항목으로 구성.
     final details = sorted.take(3).map((item) {
-      final rawDt = _toInt(item['barvl_dt']);
+      final rawDt = _toInt(item['barvl_dt'] ?? item['barvlDt']);
       final minutes = rawDt > 0 
           ? _secondsToMinutesCeil(rawDt)
           : null;
       final stops = _estimateSubwayStopsAway(item, minutes ?? 0);
       final displayMinutes = minutes ?? (stops > 0 ? stops * 2 : 0);
       
-      final lane = _toString(item['train_line_nm']);
+      final lane = _toString(item['train_line_nm'] ?? item['trainLineNm']);
       final dirText = (lane.isNotEmpty && !lane.contains('방면')) 
           ? ' / $lane 방면' 
           : (lane.isNotEmpty ? ' / $lane' : '');
@@ -134,7 +139,7 @@ class RouteRealtimeAdapter {
 
     // snapshots 리스트를 BusArrivalSnapshot 모델로 채움 (차량 추적 용도)
     final snapshots = sorted.map((item) {
-      final rawDt = _toInt(item['barvl_dt']);
+      final rawDt = _toInt(item['barvl_dt'] ?? item['barvlDt']);
       final minutes = rawDt > 0 ? _secondsToMinutesCeil(rawDt) : 0;
       final stops = _estimateSubwayStopsAway(item, minutes);
       final msg = _toString(item['arvl_msg2']);
@@ -306,29 +311,30 @@ class RouteRealtimeAdapter {
     }
 
     final canonicalLaneName = canonicalRouteKey(laneName);
-    final filteredRecords = canonicalLaneName.isEmpty
-        ? records
-        : records.where((raw) {
-            final routeName = canonicalRouteKey(
-              _firstText(raw, const [
-                'routeNm',
-                'routeName',
-                'routeNo',
-                'route_name',
-                'busNo',
-                'route',
-              ]),
-            );
-            
-            // [Bug Fix] routeName이 비어있더라도 Gyeonggi/ODSay 데이터인 경우 무조건 true를 반환하던 로직을 수정.
-            // 요청된 canonicalLaneName이 있다면 반드시 일치해야 함.
-            if (routeName.isEmpty) {
-               // route_id가 있다면 보조적으로 활용 가능하지만, 
-               // 현재는 이름 기반 매칭이 주력이므로 이름이 비어있으면 매칭 실패로 간주하는 것이 안전함.
-               return false;
-            }
-            return routeName == canonicalLaneName;
-          }).toList();
+    
+    // [Resilient Check] records가 이미 해당 노선 정보만 담고 있을 경우(단일 레코드)에는 필터림 무시
+    List<Map<String, dynamic>> filteredRecords;
+    if (canonicalLaneName.isEmpty) {
+      filteredRecords = records;
+    } else if (records.length == 1) {
+      filteredRecords = records;
+    } else {
+      filteredRecords = records.where((raw) {
+        final routeName = canonicalRouteKey(
+          _firstText(raw, const [
+            'routeNm',
+            'rtNm',
+            'routeName',
+            'routeNo',
+            'route_name',
+            'busNo',
+            'route',
+          ]),
+        );
+        if (routeName.isEmpty) return false;
+        return routeName == canonicalLaneName;
+      }).toList();
+    }
 
     if (canonicalLaneName.isNotEmpty && filteredRecords.isEmpty) {
       return const RealtimePanelData.empty();
@@ -341,9 +347,8 @@ class RouteRealtimeAdapter {
     }
 
     if (snapshots.isEmpty) {
-      if (kDebugMode && filteredRecords.isNotEmpty) {
-        debugPrint('[BUS-RT] records found but no arrival information extracted (could be no bus running): ${filteredRecords.first}');
-      }
+      // 이제 _buildBusSnapshotsFromRecord에서 최소 한 개의 placeholder를 생성하므로 
+      // 여기에 도달했다면 정말 데이터가 없는 경우입니다.
       return const RealtimePanelData.empty();
     }
 
@@ -351,16 +356,22 @@ class RouteRealtimeAdapter {
 
     final first = snapshots.first;
     final lane = laneName?.trim() ?? '';
-    final headRoute = first.routeNo.isNotEmpty ? first.routeNo : lane;
+    final headRoute = (first.routeNo.isNotEmpty) ? first.routeNo : lane;
     final plate = (first.plateNo != null && first.plateNo!.isNotEmpty) ? ' (${first.plateNo})' : '';
     
-    final headline = headRoute.isNotEmpty
-        ? '$headRoute$plate ${_formatRealtimeStatus(first.stationsLeft, first.remainMinutes)}'
-        : '$plate ${_formatRealtimeStatus(first.stationsLeft, first.remainMinutes)}'.trim();
+    final bool hasTiming = first.remainMinutes > 0 || first.stationsLeft > 0 || first.isArrivingSoon;
+    
+    final headline = hasTiming
+        ? (headRoute.isNotEmpty
+            ? '$headRoute$plate ${_formatRealtimeStatus(first.stationsLeft, first.remainMinutes)}'
+            : '$plate ${_formatRealtimeStatus(first.stationsLeft, first.remainMinutes)}'.trim())
+        : (headRoute.isNotEmpty ? '$headRoute 정보 없음' : '도착 정보 없음');
 
     String? message;
-    if (first.isArrivingSoon || (first.remainMinutes <= 0 && first.stationsLeft <= 0)) {
+    if (hasTiming && (first.isArrivingSoon || (first.remainMinutes <= 0 && first.stationsLeft <= 0))) {
       message = '곧 도착';
+    } else if (!hasTiming) {
+      message = '운행 정보 없음';
     }
 
     final details = snapshots.take(8).map((item) {
@@ -370,7 +381,6 @@ class RouteRealtimeAdapter {
           : _formatRealtimeStatus(item.stationsLeft, item.remainMinutes);
       final congestion = item.congestion ?? '';
       
-      // 버스 번호 뒤에 차량 번호(plateNo)의 마지막 4자리만 표시
       String plate = '';
       if (item.plateNo != null && item.plateNo!.isNotEmpty) {
         final rawPlate = item.plateNo!.trim();
@@ -424,19 +434,16 @@ class RouteRealtimeAdapter {
       }
     }
 
-    // 매칭된 특정 차량이 없으면 첫 번째 스냅샷을 기본값으로 사용
     best ??= data.snapshots.first;
 
     final status = (best.isArrivingSoon || (best.remainMinutes <= 0 && best.stationsLeft <= 0))
         ? '곧 도착'
         : _formatRealtimeStatus(best.stationsLeft, best.remainMinutes);
         
-    // extraInfo가 이미 방향 정보를 담고 있을 수 있으므로 (지하철의 경우) 중복 피하며 병합
     final originalExtra = data.extraInfo ?? '';
     final plate = best.plateNo ?? '';
     final congestion = best.congestion ?? '';
     
-    // 이미 포함되어 있는지 체크하며 필드 구성
     final infoParts = <String>[];
     if (originalExtra.isNotEmpty) infoParts.add(originalExtra);
     if (congestion.isNotEmpty && !originalExtra.contains(congestion)) infoParts.add(congestion);
@@ -553,8 +560,6 @@ class RouteRealtimeAdapter {
       result = normalized.substring(0, normalized.length - 1);
     }
     
-    // 너무 잦은 호출이므로 상세 디버깅 시에만 주석 해제하여 사용
-    // debugPrint('[Normalize] "$text" -> "$result"');
     return result;
   }
 
@@ -580,12 +585,10 @@ class RouteRealtimeAdapter {
     return null;
   }
 
-  /// 특정 세그먼트와 현재 역 정보를 기반으로, 해당 세그먼트 내에서 가야 할 미래 역 목록을 추출한다.
   static List<String> buildFutureStationNames(RouteSegmentDetail segment, String currentStation) {
     final normalizedCurrent = normalizeStationName(currentStation);
     final targets = <String>[];
     
-    // 1) segment.stations 리스트에서 현재 역 이후 역들을 모두 포함
     bool foundCurrent = false;
     for (final station in segment.stations) {
       final normalized = normalizeStationName(station.name);
@@ -596,7 +599,6 @@ class RouteRealtimeAdapter {
       }
     }
 
-    // 2) endName이 현재 역이 아니면 가야 할 곳으로 추가
     if (segment.endName != null) {
       final normalizedEnd = normalizeStationName(segment.endName);
       if (normalizedEnd != normalizedCurrent && !targets.contains(segment.endName)) {
@@ -613,8 +615,17 @@ class RouteRealtimeAdapter {
       return '';
     }
 
-    final match = RegExp(r'^[0-9]+[A-Z]?').firstMatch(normalized);
-    return match?.group(0) ?? normalized;
+    final match = RegExp(r'([0-9]+)([A-Z]?)').firstMatch(normalized);
+    if (match != null) {
+      final numPart = match.group(1) ?? '';
+      final alphaPart = match.group(2) ?? '';
+      final numeric = int.tryParse(numPart);
+      if (numeric != null) {
+        return '$numeric$alphaPart';
+      }
+      return '$numPart$alphaPart';
+    }
+    return normalized;
   }
 
   static String? _parseCongestion(Map<String, dynamic> source) {
@@ -638,6 +649,7 @@ class RouteRealtimeAdapter {
   }) {
     String routeNo = _firstText(raw, const [
       'routeNm',
+      'rtNm',
       'routeNo',
       'busNo',
       'route_name',
@@ -650,20 +662,18 @@ class RouteRealtimeAdapter {
 
     final snapshots = <BusArrivalSnapshot>[];
 
-    // 1) 서울 표준 포맷: arrival1 / arrival2 nested map
     for (final key in ['arrival1', 'arrival2']) {
       final s = _buildBusSnapshot(raw[key], routeNo: routeNo, fallbackLaneName: fallbackLaneName);
       if (s.remainMinutes > 0 || s.stationsLeft > 0 || s.isArrivingSoon) {
         snapshots.add(s);
       }
     }
-    // 2) 서울 평탄 포맷: arrival1.arrivalSec / arrival2.arrivalSec
     for (final suffix in ['1', '2']) {
       final s = _buildBusSnapshot(
         {
           'arrivalSec': raw['arrival$suffix.arrivalSec'],
           'leftStation': raw['arrival$suffix.leftStation'],
-          'plainNo': raw['arrival$suffix.plainNo'], // 서울 버스 차량 번호 누락 수정
+          'plainNo': raw['arrival$suffix.plainNo'],
           'plateNo': raw['arrival$suffix.plateNo'],
         },
         routeNo: routeNo,
@@ -673,23 +683,19 @@ class RouteRealtimeAdapter {
         snapshots.add(s);
       }
     }
-    // 3) 경기도 표준 포맷: predict_time_sec1/2 + location_no1/2
     for (final idx in ['1', '2']) {
       final timeSec = raw['predict_time_sec$idx'] ?? raw['predictTimeSec$idx'];
       final timeMin = raw['predict_time$idx'] ?? raw['predictTime$idx'];
       final locNo = raw['location_no$idx'] ?? raw['locationNo$idx'];
       final congestion = raw['crowded$idx'];
 
-      // 시간 및 정류장 데이터가 하나라도 존재하면 snapshot 생성
       if (timeSec != null || timeMin != null || locNo != null) {
-        // 초 단위 우선, 없으면 분 단위
         final int seconds = _toInt(timeSec);
         final int minutes = seconds > 0
             ? _secondsToMinutesCeil(seconds)
-            : _toInt(timeMin); // predict_time1 등은 이미 분 단위
+            : _toInt(timeMin);
         final int stations = _toInt(locNo);
 
-        // 모두 0이면 곳 도착 실제 '0정거장 0분' vs null로 인한 0 구분
         final bool dataExists = timeSec != null || timeMin != null;
         final bool isArrivingSoon = dataExists && minutes <= 0 && stations <= 0;
 
@@ -708,7 +714,6 @@ class RouteRealtimeAdapter {
       }
     }
 
-    // 4) 전혁 fallback: 위에서 아무것도 파싱되지 않은 경우
     if (snapshots.isEmpty) {
       final minutes = _firstMinute(raw);
       final stations = _firstNonNegativeInt(raw, const [
@@ -728,6 +733,18 @@ class RouteRealtimeAdapter {
             plateNo: _toString(raw['plainNo'] ?? raw['plateNo'] ?? raw['busPlateNo'] ?? raw['bus_plate_no'] ?? raw['plain_no']),
             vehId: _toString(raw['vehId'] ?? raw['veh_id'] ?? raw['busId'] ?? raw['veh_Id']),
             timeToSlot: _toString(raw['timeToSlot'] ?? raw['time_to_slot']),
+          ),
+        );
+      } else {
+        // [Info Placeholder] 도착 시간 데이터는 없지만 매칭된 노선 정보가 있다면 
+        // 빈 데이터라도 추가하여 "운행 정보 없음"을 표시할 수 있게 함
+        snapshots.add(
+          BusArrivalSnapshot(
+            routeNo: routeNo.isNotEmpty ? routeNo : (fallbackLaneName?.trim() ?? ''),
+            remainMinutes: 0,
+            stationsLeft: 0,
+            isArrivingSoon: false,
+            plateNo: '',
           ),
         );
       }
@@ -775,18 +792,16 @@ class RouteRealtimeAdapter {
     );
   }
 
-  // location_no 등 0이 의미있는 값일 수 있는 필드를 읽는다.
   static int _firstNonNegativeInt(Map<String, dynamic> source, List<String> keys) {
     for (final key in keys) {
       final value = source[key];
       if (value == null) continue;
       final parsed = _toInt(value);
-      // 0 이상이면 유효한 값으로 처리 (경기도 location_no=0 : 곧 도착)
       if (value is int || value is double || (value is String && value.isNotEmpty)) {
         return parsed;
       }
     }
-    return -1; // 데이터 자체가 없음
+    return -1;
   }
 
   static String? _parseCongestionFromValue(dynamic congestion, {Map<String, dynamic>? source}) {
@@ -794,10 +809,6 @@ class RouteRealtimeAdapter {
     final code = _toInt(congestion);
     if (code == 0) return null;
 
-    // 소스 판별 (서울 vs ODSay/경기)
-    // 서울: congestion 3(여유), 4(보통), 5(혼잡)
-    // 경기/ODSay: congestion 1(여유), 2(보통), 3(혼잡)
-    
     final isSeoul = source != null && (
       source.containsKey('rerideNum') || 
       source.containsKey('reride_Num1') || 
@@ -810,7 +821,6 @@ class RouteRealtimeAdapter {
       if (code == 4) return '보통';
       if (code >= 5) return '혼잡';
     } else {
-      // 전국/ODSay 표준
       if (code == 1) return '여유';
       if (code == 2) return '보통';
       if (code >= 3) return '혼잡';
@@ -843,7 +853,6 @@ class RouteRealtimeAdapter {
     final message = _toString(source['arvl_msg2']);
     final code = _toString(source['arvl_cd']);
 
-    // [N]번째 전역 형식 추출
     final specialMatch = RegExp(r'\[(\d+)\]번째\s*전역').firstMatch(message);
     if (specialMatch != null) {
       return int.tryParse(specialMatch.group(1) ?? '') ?? 0;
@@ -878,11 +887,14 @@ class RouteRealtimeAdapter {
 
   static String _normalizeRouteName(dynamic value) {
     final text = _toString(value).toUpperCase();
-    if (text.isEmpty) {
-      return '';
-    }
-
     return text
+        .replaceAll('버스', '')
+        .replaceAll('마을', '')
+        .replaceAll('경기', '')
+        .replaceAll('서울', '')
+        .replaceAll('지선', '')
+        .replaceAll('간선', '')
+        .replaceAll('광역', '')
         .replaceAll('번', '')
         .replaceAll(RegExp(r'\s+'), '')
         .replaceAll('-', '')
